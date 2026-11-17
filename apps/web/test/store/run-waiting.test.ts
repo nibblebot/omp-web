@@ -104,10 +104,33 @@ describe("awaitingAsyncWork", () => {
 		applyEvent(end({ isTerminal: true, yielded: true }));
 		expect(state.awaitingAsyncWork).toBe(false);
 
+		// A resync loads the history again, then primes again.
+		loadHistory([]);
 		dispatch({
 			type: "state",
 			state: { isStreaming: false, runActive: true } as WebSessionState,
 		});
+		expect(state.awaitingAsyncWork).toBe(true);
+		dispatch({
+			type: "state",
+			state: { isStreaming: false, runActive: false } as WebSessionState,
+		});
+		expect(state.awaitingAsyncWork).toBe(false);
+	});
+
+	test("a live pause the session resumes itself is not restored by the state frame that follows it", () => {
+		dispatch(attached("session-a"));
+		loadHistory([]);
+		dispatch({ type: "state", state: { isStreaming: true, runActive: true } as WebSessionState });
+		applyEvent(start);
+		applyEvent(end({ isTerminal: false, yielded: true }));
+		dispatch({
+			type: "state",
+			state: { isStreaming: false, runActive: true } as WebSessionState,
+		});
+		expect(state.awaitingAsyncWork).toBe(false);
+		// A closed run still clears at any time.
+		applyEvent(end(PAUSED_ON_WORK));
 		expect(state.awaitingAsyncWork).toBe(true);
 		dispatch({
 			type: "state",

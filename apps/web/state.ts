@@ -809,6 +809,8 @@ function applyState(s: WebSessionState, stats?: SessionStats): void {
 	// Only while the plan feature is on: its sheet is not mounted otherwise, so opening it would leave an empty modal layer.
 	const reviewOpened =
 		s.planReviewPending === true && !state.planReviewPending && featurePreferences().plan;
+	// The first state frame after a history load: `modelSynced` drops with every load.
+	const priming = !state.modelSynced;
 	setState({
 		sessionScope: s.sessionScope,
 		capabilities: s.capabilities ?? {},
@@ -846,12 +848,14 @@ function applyState(s: WebSessionState, stats?: SessionStats): void {
 		// is stale; an in-flight turn keeps it (the next tool_execution_start or
 		// agent_end will refresh/clear).
 		...(s.isStreaming ? { awaitingAsyncWork: false } : { workingIntent: undefined }),
-		// An idle snapshot of an open run is a paused run (an attach after a reload, a
-		// resync): restore the paused state the lost agent_end would have set. A closed
-		// run clears it. A session without the field leaves the flag to the events.
-		...(!s.isStreaming && typeof s.runActive === "boolean"
-			? { awaitingAsyncWork: s.runActive }
-			: {}),
+		// A snapshot taken while a run is open and idle restores the paused state the lost
+		// agent_end would have set, but only as the priming of a loaded transcript (an
+		// attach after a reload, a resync): afterwards the loop-end events own the flag,
+		// since every pause is followed by a state frame and one the session resumes by
+		// itself must not flash "waiting". A closed run clears it at any time. A session
+		// without the field leaves the flag to the events.
+		...(!s.isStreaming && s.runActive === false ? { awaitingAsyncWork: false } : {}),
+		...(!s.isStreaming && s.runActive === true && priming ? { awaitingAsyncWork: true } : {}),
 		...(stats !== undefined ? { stats } : {}),
 	});
 	// No tool is in flight once the turn is idle: settle what a replayed transcript left running.
