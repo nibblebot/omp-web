@@ -35,6 +35,8 @@ export type ModelBrowserEntry = Pick<Model, "provider" | "id" | "contextWindow" 
 	thinkingEfforts?: string[];
 	/** The model's own default effort (SDK `thinking.defaultLevel`); only on models with `thinkingEfforts`. */
 	thinkingDefault?: string;
+	/** The model's SDK `thinking.effortMap` (an unserved effort answered as a served one); only when non-empty and the model has `thinkingEfforts`. */
+	thinkingEffortMap?: Record<string, string>;
 	/** Explicit level of the first role that resolves to this model: what a session-only switch applies unasked. */
 	roleThinking?: string;
 	/** Present (true) only when the session has a model scope and this row is in it; the `^` completion follows the scope. */

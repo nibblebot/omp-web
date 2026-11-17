@@ -810,6 +810,11 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 					...(thinkingEfforts.length > 0 && model.thinking?.defaultLevel !== undefined
 						? { thinkingDefault: model.thinking.defaultLevel }
 						: {}),
+					...(thinkingEfforts.length > 0 &&
+					model.thinking?.effortMap !== undefined &&
+					Object.keys(model.thinking.effortMap).length > 0
+						? { thinkingEffortMap: { ...model.thinking.effortMap } as Record<string, string> }
+						: {}),
 					...(thinkingEfforts.length > 0 && roleLevels.has(`${provider}/${id}`)
 						? { roleThinking: roleLevels.get(`${provider}/${id}`) }
 						: {}),

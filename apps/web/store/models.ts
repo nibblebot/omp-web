@@ -150,6 +150,16 @@ export async function switchSessionModel(selector: string, thinking?: string): P
 		};
 		const label = `${data.provider}/${data.id}`;
 		recordRecentModel(label);
+		// A session process that predates the level argument ignores it and answers the level it
+		// resolved on its own: apply the user's choice so it is not silently lost.
+		if (thinking !== undefined && data.thinkingLevel !== thinking) {
+			try {
+				await call("setThinkingLevel", [thinking]);
+				data.thinkingLevel = thinking;
+			} catch (err) {
+				pushNotice("error", `Thinking change failed: ${errorText(err)}`);
+			}
+		}
 		pushNotice(
 			"info",
 			`Session-only model: ${label}${data.thinkingLevel ? ` (thinking ${data.thinkingLevel})` : ""}. Roles unchanged.`,

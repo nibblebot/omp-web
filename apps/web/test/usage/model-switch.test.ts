@@ -84,9 +84,21 @@ describe("switchThinking default", () => {
 		expect(switchThinking(gemini, undefined, "high").value).toBe("high");
 		// medium is not on gemini's ladder: the nearest lower step.
 		expect(switchThinking(gemini, undefined, "medium").value).toBe("low");
-		// inherit and an unfittable level read as off.
+		// inherit reads as off; an effort below everything the model offers fits to its lowest one.
 		expect(switchThinking(gemini, undefined, "inherit").value).toBe("off");
-		expect(switchThinking(gemini, undefined, "minimal").value).toBe("off");
+		expect(switchThinking(gemini, undefined, "minimal").value).toBe("low");
+	});
+
+	test("an effort the model answers as another follows its effortMap, as the SDK clamps it", () => {
+		const mapped = {
+			...gemini,
+			thinkingEfforts: ["low", "high"],
+			thinkingEffortMap: { medium: "high" },
+		};
+		expect(switchThinking(mapped, "medium", "inherit").value).toBe("high");
+		// A map target that itself maps elsewhere is not a unchanged wire tier: fall back to climbing down.
+		const chained = { ...mapped, thinkingEffortMap: { medium: "high", high: "xhigh" } };
+		expect(switchThinking(chained, "medium", "inherit").value).toBe("low");
 	});
 
 	test("the user's pending level overrides the default", () => {

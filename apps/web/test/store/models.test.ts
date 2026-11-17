@@ -73,6 +73,31 @@ describe("switchSessionModel", () => {
 		expect(notices()[0]?.message).toContain("(thinking high)");
 	});
 
+	test("applies the picked level itself when the session answers another (an older process ignores it)", async () => {
+		respond = (method) => (method === "switchModel" ? { provider: "a", id: "b" } : undefined);
+		expect(await switchSessionModel("a/b", "low")).toBe(true);
+		expect(calls).toEqual([
+			{ method: "switchModel", args: ["a/b", "low"] },
+			{ method: "setThinkingLevel", args: ["low"] },
+		]);
+		expect(notices()[0]?.message).toContain("(thinking low)");
+	});
+
+	test("does not repeat a level the session already applied", async () => {
+		respond = () => ({ provider: "a", id: "b", thinkingLevel: "high" });
+		await switchSessionModel("a/b", "high");
+		expect(calls.map((c) => c.method)).toEqual(["switchModel"]);
+	});
+
+	test("keeps the switch but reports a level the session then rejects", async () => {
+		respond = (method) => {
+			if (method === "setThinkingLevel") throw new Error('Thinking "low" is not supported');
+			return { provider: "a", id: "b" };
+		};
+		expect(await switchSessionModel("a/b", "low")).toBe(true);
+		expect(notices().map((n) => n.level)).toEqual(["error", "info"]);
+	});
+
 	test("surfaces the server's real error text, never 'undefined'", async () => {
 		respond = () => {
 			throw new Error('Model "zzz" not found. Use --list-models to see available models.');

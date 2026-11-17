@@ -125,7 +125,12 @@ function modelCalls(): CallHandlers {
 	// The picker's level (second argument) lands with the model, as the real call does.
 	const switchTo = (selector: string, picked?: string) => {
 		const { model, level: suffix } = modelFor(selector);
-		const level = picked ?? suffix;
+		// The real server's order: the picker's level, a `:level` suffix, then the model's role level.
+		const level =
+			picked ??
+			suffix ??
+			demoBrowserEntries.find((row) => row.provider === model.provider && row.id === model.id)
+				?.roleThinking;
 		setState({
 			model,
 			...(level ? { autoThinking: level === "auto" } : {}),

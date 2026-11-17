@@ -144,6 +144,16 @@ export const ModelSearchList: Component<{
 			currentThinkingSelector(state.autoThinking, state.thinkingLevel),
 		);
 	});
+	// One options array per distinct ladder: a new array each time the slider re-evaluates would
+	// remount the segmented buttons and drop the focus on the one just stepped to.
+	const stepsKey = createMemo(() => slider()?.steps.join("\n") ?? "");
+	const stepOptions = createMemo(() =>
+		stepsKey() === ""
+			? []
+			: stepsKey()
+					.split("\n")
+					.map((step) => ({ value: step, label: switchStepLabel(step) })),
+	);
 	const stepLevel = (delta: -1 | 1): void => {
 		const current = slider();
 		const next = current && stepSwitchLevel(current, delta);
@@ -184,10 +194,9 @@ export const ModelSearchList: Component<{
 		// The provider select keeps its own arrow keys.
 		if (e.target instanceof HTMLSelectElement) return;
 		if (props.thinking && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
-			// In the search box the arrows move the caret, so they step the level only while it is
-			// empty or with Alt/Ctrl held; anywhere else in the list they always do.
-			const typing = e.target === inputEl && inputEl.value !== "";
-			if (e.metaKey || e.shiftKey || (typing && !e.altKey && !e.ctrlKey)) return;
+			// As in the SDK picker, plain left and right always step the level, the search box
+			// included; with Alt, Ctrl, Shift or Meta held they keep their caret and word-jump meaning.
+			if (e.altKey || e.ctrlKey || e.shiftKey || e.metaKey) return;
 			e.preventDefault();
 			stepLevel(e.key === "ArrowRight" ? 1 : -1);
 			return;
@@ -323,10 +332,7 @@ export const ModelSearchList: Component<{
 						>
 							<SettingSegmented
 								label="Thinking level"
-								options={current().steps.map((step) => ({
-									value: step,
-									label: switchStepLabel(step),
-								}))}
+								options={stepOptions()}
 								value={current().value}
 								onChange={setPendingLevel}
 							/>

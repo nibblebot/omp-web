@@ -465,9 +465,12 @@ describe("switchModel with a thinking level", () => {
 		await expect(methodsTable().switchModel!(entry, ["anthropic/opus", "max"])).rejects.toThrow(
 			'Thinking "max" is not supported by anthropic/opus. Supported: auto, off, low, medium, high.',
 		);
-		await expect(methodsTable().switchModel!(entry, ["openai/gpt", "low"])).rejects.toThrow(
-			"Supported: none.",
-		);
+		// A model that does not reason offers no level, auto and off included.
+		for (const level of ["low", "auto", "off"]) {
+			await expect(methodsTable().switchModel!(entry, ["openai/gpt", level])).rejects.toThrow(
+				"Supported: none.",
+			);
+		}
 		expect(calls).toEqual([]);
 	});
 
@@ -493,7 +496,12 @@ describe("getModelBrowser switch defaults", () => {
 			name: "opus",
 			contextWindow: 1,
 			reasoning: true,
-			thinking: { mode: "effort", efforts: ["low", "medium", "high"], defaultLevel: "medium" },
+			thinking: {
+				mode: "effort",
+				efforts: ["low", "medium", "high"],
+				defaultLevel: "medium",
+				effortMap: { xhigh: "high" },
+			},
 		};
 		const other = {
 			provider: "anthropic",
@@ -519,7 +527,12 @@ describe("getModelBrowser switch defaults", () => {
 		const rows = (await methodsTable().getModelBrowser!(entry, [])) as Array<
 			Record<string, unknown>
 		>;
-		expect(rows[0]).toMatchObject({ thinkingDefault: "medium", roleThinking: "high" });
+		expect(rows[0]).toMatchObject({
+			thinkingDefault: "medium",
+			roleThinking: "high",
+			thinkingEffortMap: { xhigh: "high" },
+		});
+		expect(rows[1]).not.toHaveProperty("thinkingEffortMap");
 		expect(rows[1]).not.toHaveProperty("thinkingDefault");
 		expect(rows[1]).not.toHaveProperty("roleThinking");
 	});

@@ -40,7 +40,7 @@ function stepsOf(model: ModelBrowserEntry): { steps: readonly string[]; disabled
 
 /**
  * `level` as one of `model`'s steps: unset or `inherit` as the model's own default (else off),
- * an effort the model lacks as the nearest lower one it has (off when none is lower).
+ * an effort the model lacks as the SDK clamps it (`clampEffort`).
  */
 function stepFor(
 	model: ModelBrowserEntry,
@@ -50,12 +50,33 @@ function stepFor(
 	const wanted =
 		level === undefined || level === "inherit" ? (model.thinkingDefault ?? "off") : level;
 	if (steps.includes(wanted)) return wanted;
-	const rank = EFFORT_ORDER.indexOf(wanted as (typeof EFFORT_ORDER)[number]);
-	if (rank < 0) return "off";
-	for (let at = rank - 1; at >= 0; at--) {
-		if (steps.includes(EFFORT_ORDER[at])) return EFFORT_ORDER[at];
+	return clampEffort(model, wanted) ?? "off";
+}
+
+/**
+ * The SDK's `clampThinkingLevelForModel` over the browser row: an unserved effort follows the
+ * model's `effortMap` when that names a served tier reaching the wire unchanged, else climbs down
+ * to the nearest lower tier the model has, else takes its lowest. Undefined for a level that is not an effort.
+ */
+function clampEffort(model: ModelBrowserEntry, requested: string): string | undefined {
+	const efforts = model.thinkingEfforts ?? [];
+	const map = model.thinkingEffortMap;
+	const aliased = map?.[requested];
+	if (
+		aliased !== undefined &&
+		efforts.includes(aliased) &&
+		(map?.[aliased] ?? aliased) === aliased
+	) {
+		return aliased;
 	}
-	return "off";
+	const rank = EFFORT_ORDER.indexOf(requested as (typeof EFFORT_ORDER)[number]);
+	if (rank < 0) return undefined;
+	let clamped: string | undefined;
+	for (const effort of efforts) {
+		if (EFFORT_ORDER.indexOf(effort as (typeof EFFORT_ORDER)[number]) > rank) break;
+		clamped = effort;
+	}
+	return clamped ?? efforts[0];
 }
 
 /**
