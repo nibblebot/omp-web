@@ -91,6 +91,40 @@ describe("awaitingAsyncWork", () => {
 		expect(state.awaitingAsyncWork).toBe(false);
 	});
 
+	test("a state frame of an open run restores it after a reload; a closed run clears it", () => {
+		dispatch(attached("session-a"));
+		loadHistory([]);
+		dispatch({
+			type: "state",
+			state: { isStreaming: false, runActive: true } as WebSessionState,
+		});
+		expect(state.streaming).toBe(false);
+		expect(state.awaitingAsyncWork).toBe(true);
+		expect(rowActivity({ workspaceId: "session-a", status: "ready" })).toBe("in_progress");
+		applyEvent(end({ isTerminal: true, yielded: true }));
+		expect(state.awaitingAsyncWork).toBe(false);
+
+		dispatch({
+			type: "state",
+			state: { isStreaming: false, runActive: true } as WebSessionState,
+		});
+		expect(state.awaitingAsyncWork).toBe(true);
+		dispatch({
+			type: "state",
+			state: { isStreaming: false, runActive: false } as WebSessionState,
+		});
+		expect(state.awaitingAsyncWork).toBe(false);
+	});
+
+	test("a state frame from a session without runActive leaves the flag to the events", () => {
+		applyEvent(end(PAUSED_ON_WORK));
+		dispatch({ type: "state", state: { isStreaming: false } as WebSessionState });
+		expect(state.awaitingAsyncWork).toBe(true);
+		setState("awaitingAsyncWork", false);
+		dispatch({ type: "state", state: { isStreaming: false } as WebSessionState });
+		expect(state.awaitingAsyncWork).toBe(false);
+	});
+
 	test("an attach of another session clears it", () => {
 		dispatch(attached("session-a"));
 		applyEvent(end(PAUSED_ON_WORK));

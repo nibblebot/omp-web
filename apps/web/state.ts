@@ -846,6 +846,12 @@ function applyState(s: WebSessionState, stats?: SessionStats): void {
 		// is stale; an in-flight turn keeps it (the next tool_execution_start or
 		// agent_end will refresh/clear).
 		...(s.isStreaming ? { awaitingAsyncWork: false } : { workingIntent: undefined }),
+		// An idle snapshot of an open run is a paused run (an attach after a reload, a
+		// resync): restore the paused state the lost agent_end would have set. A closed
+		// run clears it. A session without the field leaves the flag to the events.
+		...(!s.isStreaming && typeof s.runActive === "boolean"
+			? { awaitingAsyncWork: s.runActive }
+			: {}),
 		...(stats !== undefined ? { stats } : {}),
 	});
 	// No tool is in flight once the turn is idle: settle what a replayed transcript left running.
