@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { parseReadOutput } from "../../components/chat/tools/read-view";
-import { parseGrepOutput } from "../../components/chat/tools/search-view";
+import {
+	binaryMatchText,
+	parseBinaryMatches,
+	parseGrepOutput,
+	withoutBinaryNote,
+} from "../../components/chat/tools/search-view";
 
 describe("parseReadOutput", () => {
 	test("hashline output: header dropped, SDK numbers kept, indent preserved", () => {
@@ -101,6 +106,63 @@ describe("parseGrepOutput", () => {
 	test("errors and limit messages stay text rows", () => {
 		expect(parseGrepOutput("regex parse error: unclosed group")).toEqual([
 			{ kind: "text", text: "regex parse error: unclosed group" },
+		]);
+	});
+});
+
+describe("grep binary matches", () => {
+	test("details.binaryMatches lists the files; the shown list is capped with a count", () => {
+		expect(parseBinaryMatches({ binaryMatches: ["a.bin", "b/c.wasm"] })).toEqual({
+			shown: ["a.bin", "b/c.wasm"],
+			more: 0,
+		});
+		const seven = Array.from({ length: 7 }, (_, i) => `f${i}.bin`);
+		const capped = parseBinaryMatches({ binaryMatches: seven });
+		expect(capped).toEqual({ shown: seven.slice(0, 5), more: 2 });
+		expect(binaryMatchText(capped!)).toBe(
+			"Binary files also match: f0.bin, f1.bin, f2.bin, f3.bin, f4.bin and 2 more files",
+		);
+		expect(binaryMatchText({ shown: ["a.bin"], more: 1 })).toBe(
+			"Binary files also match: a.bin and 1 more file",
+		);
+		expect(binaryMatchText({ shown: ["a.bin"], more: 0 })).toBe("Binary files also match: a.bin");
+	});
+
+	test("absent, empty or malformed details yield no warning", () => {
+		for (const details of [
+			undefined,
+			null,
+			"text",
+			42,
+			{},
+			{ binaryMatches: undefined },
+			{ binaryMatches: [] },
+			{ binaryMatches: "a.bin" },
+			{ binaryMatches: { 0: "a.bin" } },
+			{ binaryMatches: [1, null, {}, "", "  "] },
+		]) {
+			expect(parseBinaryMatches(details)).toBeNull();
+		}
+	});
+
+	test("non-string and blank entries are dropped, usable ones kept", () => {
+		expect(parseBinaryMatches({ binaryMatches: ["a.bin", 7, null, "", "b.bin"] })).toEqual({
+			shown: ["a.bin", "b.bin"],
+			more: 0,
+		});
+	});
+
+	test("the SDK's text note is dropped from rows, other notes stay", () => {
+		const rows = parseGrepOutput(
+			[
+				"No matches in text files",
+				"Binary files also match (name one as `path` to search it as text): a.bin, b.bin",
+				"Skipped missing paths: nope/",
+			].join("\n"),
+		);
+		expect(withoutBinaryNote(rows)).toEqual([
+			{ kind: "text", text: "No matches in text files" },
+			{ kind: "text", text: "Skipped missing paths: nope/" },
 		]);
 	});
 });

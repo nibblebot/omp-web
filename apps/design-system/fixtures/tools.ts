@@ -1541,6 +1541,63 @@ export const globDoneTool: ToolItem = tool(
 		"apps/web/components/chat/tools/LspToolCard.tsx",
 	),
 );
+/** SearchToolCard: a directory search whose only matches are in binary files (SDK 18.20.0+); `details.binaryMatches` carries the full list, the text note caps it at five. */
+export const grepBinaryOnlyTool: ToolItem = {
+	...tool(
+		"grep",
+		"done",
+		{ pattern: "OMP_PROTO", path: "dist" },
+		lines(
+			"No matches in text files",
+			"Binary files also match (name one as `path` to search it as text): omp-web.exe, assets/app.wasm, assets/fonts/mono.woff2",
+		),
+	),
+	details: {
+		scopePath: "dist",
+		searchPath: "/home/dev/omp-web/dist",
+		cwd: "/home/dev/omp-web",
+		matchCount: 0,
+		fileCount: 0,
+		files: [],
+		truncated: false,
+		binaryMatches: ["omp-web.exe", "assets/app.wasm", "assets/fonts/mono.woff2"],
+	},
+};
+/** SearchToolCard: text hits plus seven matching binary files, so the warning row caps its list and counts the rest. */
+export const grepBinaryAlsoTool: ToolItem = {
+	...tool(
+		"grep",
+		"done",
+		{ pattern: "OMP_PROTO", path: "build" },
+		lines(
+			"# build/",
+			"## manifest.ts#9a1c",
+			"*12:export const OMP_PROTO = 6;",
+			" 13:",
+			"",
+			"Binary files also match (name one as `path` to search it as text): out/a.bin, out/b.bin, out/c.bin, out/d.bin, out/e.bin and 2 more files",
+		),
+	),
+	details: {
+		scopePath: "build",
+		searchPath: "/home/dev/omp-web/build",
+		cwd: "/home/dev/omp-web",
+		matchCount: 1,
+		fileCount: 1,
+		files: ["manifest.ts"],
+		fileMatches: [{ path: "manifest.ts", count: 1 }],
+		truncated: false,
+		binaryMatches: [
+			"out/a.bin",
+			"out/b.bin",
+			"out/c.bin",
+			"out/d.bin",
+			"out/e.bin",
+			"out/f.bin",
+			"out/g.bin",
+		],
+	},
+};
 /** SearchToolCard: search in flight with no results yet. */
 export const grepRunningTool: ToolItem = tool(
 	"grep",

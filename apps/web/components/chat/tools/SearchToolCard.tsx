@@ -4,7 +4,13 @@ import { pushToast } from "../../../store/toasts";
 import { copyText } from "../../../text/clipboard";
 import { highlightLines, languageForPath } from "../../../text/highlight";
 import { HighlightedLine } from "./HighlightedLine";
-import { parseGrepOutput, type SearchRow } from "./search-view";
+import {
+	binaryMatchText,
+	parseBinaryMatches,
+	parseGrepOutput,
+	withoutBinaryNote,
+	type SearchRow,
+} from "./search-view";
 import { ToolCardShell } from "./ToolCardShell";
 
 type HitRow = Extract<SearchRow, { kind: "line" }>;
@@ -61,11 +67,17 @@ export const SearchToolCard: Component<{ item: ToolItem }> = (props) => {
 		props.item.args as { pattern?: string; query?: string; glob?: string; path?: string } | null;
 	const summary = () => args()?.pattern ?? args()?.query ?? args()?.glob ?? "";
 	const plainLines = () => props.item.output.split("\n").filter((l) => l.length > 0);
-	const grepRows = createMemo(() =>
-		props.item.name === "grep" && props.item.status !== "error"
-			? withHighlight(parseGrepOutput(props.item.output, args()?.path))
+	// Only a finished grep result carries the list; the warning row replaces the SDK's text note.
+	const binary = createMemo(() =>
+		props.item.name === "grep" && props.item.status === "done"
+			? parseBinaryMatches(props.item.details)
 			: null,
 	);
+	const grepRows = createMemo(() => {
+		if (props.item.name !== "grep" || props.item.status === "error") return null;
+		const parsed = parseGrepOutput(props.item.output, args()?.path);
+		return withHighlight(binary() ? withoutBinaryNote(parsed) : parsed);
+	});
 	return (
 		<ToolCardShell
 			name={props.item.name}
@@ -110,6 +122,9 @@ export const SearchToolCard: Component<{ item: ToolItem }> = (props) => {
 							)}
 						</For>
 					)}
+				</Show>
+				<Show when={binary()}>
+					{(files) => <div class="search-line search-binary">{binaryMatchText(files())}</div>}
 				</Show>
 			</div>
 		</ToolCardShell>

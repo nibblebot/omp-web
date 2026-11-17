@@ -89,3 +89,46 @@ export function parseGrepOutput(output: string, fallbackPath?: string): SearchRo
 	}
 	return rows;
 }
+
+/** Binary files named in the warning row before the rest collapse into a count (the SDK's own note caps at the same number). */
+export const BINARY_MATCH_SHOWN = 5;
+
+export interface BinaryMatches {
+	/** The first `BINARY_MATCH_SHOWN` paths, as the SDK reported them (relative to the search scope). */
+	shown: string[];
+	/** Paths past the cap; 0 when every one is shown. */
+	more: number;
+}
+
+/**
+ * The binary files a grep result says also match (`details.binaryMatches`, SDK 18.20.0+: native grep
+ * skips binary files unless named and lists those whose content matches). Details are untrusted and
+ * absent on older transcripts: anything but an array yields `null`, non-string and blank entries are
+ * dropped, and an array with no usable path yields `null` (no warning).
+ */
+export function parseBinaryMatches(details: unknown): BinaryMatches | null {
+	if (typeof details !== "object" || details === null || !("binaryMatches" in details)) return null;
+	const raw = details.binaryMatches;
+	if (!Array.isArray(raw)) return null;
+	const paths = raw.filter((p): p is string => typeof p === "string" && p.trim() !== "");
+	if (paths.length === 0) return null;
+	return {
+		shown: paths.slice(0, BINARY_MATCH_SHOWN),
+		more: Math.max(0, paths.length - BINARY_MATCH_SHOWN),
+	};
+}
+
+/** The warning row's text: `Binary files also match: a, b and 3 more files`. */
+export function binaryMatchText(binary: BinaryMatches): string {
+	const list = binary.shown.join(", ");
+	if (binary.more === 0) return `Binary files also match: ${list}`;
+	return `Binary files also match: ${list} and ${binary.more} more ${binary.more === 1 ? "file" : "files"}`;
+}
+
+/** The SDK's own `Binary files also match (...)` note line, which the structured warning row replaces. */
+const BINARY_NOTE = /^Binary files also match\b/;
+
+/** Drop the SDK's text note for binary matches from parsed rows once the structured warning row stands in for it. */
+export function withoutBinaryNote(rows: SearchRow[]): SearchRow[] {
+	return rows.filter((row) => row.kind !== "text" || !BINARY_NOTE.test(row.text));
+}

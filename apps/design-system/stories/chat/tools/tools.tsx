@@ -57,6 +57,8 @@ import {
 	genericMcpProgressTool,
 	genericRunningTool,
 	globDoneTool,
+	grepBinaryAlsoTool,
+	grepBinaryOnlyTool,
 	grepDoneTool,
 	grepSingleFileTool,
 	grepSymbolTool,
@@ -599,6 +601,18 @@ const stories: Story[] = [
 				name: "grep, single file (plain mode)",
 				description: "No file header; rows use the search path from the call's arguments.",
 				render: () => <SearchToolCard item={grepSingleFileTool} />,
+			},
+			{
+				name: "grep, binary files only",
+				description:
+					"No text matches, but binary files in the scope match: a muted warning names them.",
+				render: () => <SearchToolCard item={grepBinaryOnlyTool} />,
+			},
+			{
+				name: "grep, hits and binary files",
+				description:
+					"Text hits plus seven matching binary files: the warning lists five and counts the rest.",
+				render: () => <SearchToolCard item={grepBinaryAlsoTool} />,
 			},
 			{ name: "glob listing", render: () => <SearchToolCard item={globDoneTool} /> },
 			{ name: "Running", render: () => <SearchToolCard item={grepRunningTool} /> },
