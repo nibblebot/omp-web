@@ -1,4 +1,5 @@
 import { lookup } from "@oh-my-pi/pi-coding-agent/config/registry";
+import { loadBundledAgents } from "@oh-my-pi/pi-coding-agent/task/agents";
 import { createSettingsHost } from "@oh-my-pi/pi-coding-agent/config/settings-ui";
 import { Settings, type RawSettings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import {
@@ -16,6 +17,12 @@ import {
 	TAB_SECTION_ORDER,
 	WEB_TRUE_CONDITIONS,
 } from "#lib/sdk-settings/settings-layout";
+import {
+	validateWebSettingValue,
+	WEB_SETTING_ROWS,
+	webSettingRow,
+	type WebSettingRow,
+} from "#lib/sdk-settings/web-setting-rows";
 import { MAX_SETTING_VALUE_PATHS } from "#lib/wire/protocol";
 import type {
 	SettingsGroup,
@@ -97,6 +104,9 @@ export function coerceSettingValue(
 ): unknown {
 	const setting = lookup(path);
 	if (!setting) throw new Error(`Unknown setting: ${path}`);
+	// Web-owned rows validate the way the SDK does, so a bad value never reaches config.yml.
+	const webRow = webSettingRow(path);
+	if (webRow) return validateWebSettingValue(webRow, value);
 	const schemaType = setting.type;
 
 	// "default" resets the threshold to the schema default (-1) regardless of type.
@@ -395,6 +405,66 @@ function entryToItem(
 		: { ...base, type: "text", secret: false };
 }
 
+let bundledAgentNames: string[] | undefined;
+
+/** Names of the SDK's bundled subagents, sorted: the suggestions of a per-agent record row. */
+function agentNameSuggestions(): string[] {
+	bundledAgentNames ??= loadBundledAgents()
+		.map((agent) => agent.name)
+		.sort((a, b) => a.localeCompare(b));
+	return bundledAgentNames;
+}
+
+/**
+ * Wire item for a web-owned row (lib/sdk-settings/web-setting-rows.ts). It reads value,
+ * source and scope through settingView like an SDK row, so reset, search and the write
+ * path need nothing special. A number edits as text for an older client; a name-to-value
+ * record edits as JSON there.
+ */
+function webRowToItem(
+	row: WebSettingRow,
+	options: SettingsModelOptions,
+	global: RawSettings,
+	project: RawSettings,
+): SettingsItem {
+	const view = settingView(
+		row.path,
+		options.settings ?? Settings.instance,
+		options,
+		global,
+		project,
+	);
+	const base = {
+		path: row.path,
+		label: row.label,
+		description: row.description,
+		value: view.effective,
+		changed: settingChanged(view.effective, lookup(row.path)?.default),
+		view,
+	};
+	const control = row.control;
+	if (control.kind === "number") {
+		const { min, max, minExclusive, step, placeholder } = control;
+		return {
+			...base,
+			type: "text",
+			secret: false,
+			range: { min, max, ...(minExclusive ? { minExclusive } : {}), step, placeholder },
+		};
+	}
+	return {
+		...base,
+		type: "record",
+		keyedValues: {
+			keyLabel: control.keyLabel,
+			keySuggestions: [...agentNameSuggestions()],
+			valueLabel: control.valueLabel,
+			valuePlaceholder: control.valuePlaceholder,
+			valueOptions: control.valueOptions.map((option) => ({ ...option })),
+		},
+	};
+}
+
 /** SDK gate for a row. WEB_TRUE_CONDITIONS forces the terminal probes true for the web client. */
 function rowVisible(entry: SettingsDisplayEntry): boolean {
 	const name = entry.ui?.condition;
@@ -416,6 +486,11 @@ function buildGroups(
 	);
 	// Visible rows bucketed by section. SDK order is kept inside each section.
 	const buckets = new Map<string, SettingsItem[]>();
+	const bucket = (section: string): SettingsItem[] => {
+		let items = buckets.get(section);
+		if (!items) buckets.set(section, (items = []));
+		return items;
+	};
 	for (const entry of settingsHost.entries) {
 		const ui = entry.ui;
 		if (!ui || ui.tab !== tab || HIDDEN_SETTING_PATHS[entry.path]) continue;
@@ -424,10 +499,18 @@ function buildGroups(
 		const item = def
 			? defToItem(def, session, themes, providers, options, global, project)
 			: entryToItem(entry, ui, options, global, project);
-		const section = ADVANCED_SETTING_PATHS[entry.path] ? ADVANCED_GROUP : (ui.group ?? "");
-		const items = buckets.get(section);
-		if (items) items.push(item);
-		else buckets.set(section, [item]);
+		bucket(ADVANCED_SETTING_PATHS[entry.path] ? ADVANCED_GROUP : (ui.group ?? "")).push(item);
+	}
+	// Web-owned rows for settings the SDK registers without `ui`, placed after their anchor.
+	for (const row of WEB_SETTING_ROWS) {
+		if (row.tab !== tab || HIDDEN_SETTING_PATHS[row.path]) continue;
+		// The SDK's own metadata wins once it gives the path `ui`.
+		if (settingsHost.entries.some((entry) => entry.path === row.path && entry.ui !== undefined))
+			continue;
+		const items = bucket(row.group);
+		const item = webRowToItem(row, options, global, project);
+		const anchor = row.after === undefined ? -1 : items.findIndex((it) => it.path === row.after);
+		items.splice(anchor < 0 ? items.length : anchor + 1, 0, item);
 	}
 	// Ungrouped first, then the manifest's section order, then sections the manifest
 	// does not list (new SDK sections, in SDK order), then Advanced last.

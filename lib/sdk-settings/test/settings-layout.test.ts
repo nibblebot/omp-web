@@ -8,6 +8,7 @@ import {
 	TAB_SECTION_ORDER,
 	WEB_TRUE_CONDITIONS,
 } from "#lib/sdk-settings/settings-layout";
+import { WEB_SETTING_ROWS } from "#lib/sdk-settings/web-setting-rows";
 import { buildSettingsModel, type SettingsSession } from "#lib/sdk-settings/settings-model";
 
 // The model reads the shared Settings singleton for gates and values. Keep it in-memory.
@@ -92,6 +93,17 @@ describe("settings layout manifest", () => {
 				path: entry.path,
 				shown: expected,
 			});
+		}
+	});
+
+	test("every web-owned row is emitted and none is also a hidden or advanced path", () => {
+		for (const row of WEB_SETTING_ROWS) {
+			expect({ path: row.path, shown: emitted.has(row.path) }).toEqual({
+				path: row.path,
+				shown: true,
+			});
+			expect(Object.hasOwn(HIDDEN_SETTING_PATHS, row.path)).toBe(false);
+			expect(Object.hasOwn(ADVANCED_SETTING_PATHS, row.path)).toBe(false);
 		}
 	});
 

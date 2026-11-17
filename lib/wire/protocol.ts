@@ -268,6 +268,28 @@ export type SettingsItemType =
 	| "record"
 	| "list";
 
+/** Bounds of a numeric row; an older client ignores it and edits the row as text. */
+export interface SettingsRange {
+	min: number;
+	max: number;
+	/** The lower bound itself is invalid. */
+	minExclusive?: boolean;
+	step: number;
+	/** The value in effect while the row is unset. */
+	placeholder: string;
+}
+
+/** How a record row of name to value strings is edited; an older client edits the row as JSON. */
+export interface SettingsKeyedValues {
+	keyLabel: string;
+	/** Names worth suggesting (the SDK's bundled subagents); any other name can be typed. */
+	keySuggestions: string[];
+	valueLabel: string;
+	valuePlaceholder: string;
+	/** Quick choices for a value; any other non-empty text is accepted. */
+	valueOptions: SettingsOption[];
+}
+
 export interface SettingsItem {
 	view?: SettingView;
 	path: string;
@@ -290,6 +312,10 @@ export interface SettingsItem {
 	options?: SettingsOption[];
 	/** providerLimits only */
 	providers?: string[];
+	/** text rows holding a number in a bounded range: the web shows a stepper and refuses an out-of-range value */
+	range?: SettingsRange;
+	/** record rows of name to value strings: the web shows one row per entry instead of JSON */
+	keyedValues?: SettingsKeyedValues;
 }
 
 export interface SettingsGroup {

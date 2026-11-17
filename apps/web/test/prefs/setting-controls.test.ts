@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import type { SettingsItem } from "#lib/wire/protocol";
+import type { SettingsItem, SettingsRange } from "#lib/wire/protocol";
 import {
 	applyProviderLimit,
 	controlKind,
 	hasWideSelection,
+	inRange,
+	keyedEntries,
 	moveSelected,
 	numberUnit,
 	numericOptionValue,
@@ -12,8 +14,11 @@ import {
 	parseJsonDraft,
 	parseNumberInput,
 	reorderSelected,
+	stepInRange,
 	stepNumber,
 	toggleSelected,
+	withKeyedEntry,
+	withoutKeyedEntry,
 } from "../../prefs/setting-controls";
 
 function item(type: SettingsItem["type"], extra: Partial<SettingsItem> = {}): SettingsItem {
@@ -78,6 +83,25 @@ describe("controlKind", () => {
 		expect(controlKind(item("providerLimits", { providers: ["p"] }))).toBe("providerLimits");
 		expect(controlKind(item("list", { value: [] }))).toBe("json");
 		expect(controlKind(item("record", { value: {} }))).toBe("json");
+	});
+
+	test("a bounded text row is a number even while unset; a keyed record edits as rows", () => {
+		const range: SettingsRange = {
+			min: 0,
+			max: 1,
+			minExclusive: true,
+			step: 0.05,
+			placeholder: "0.2",
+		};
+		expect(controlKind(item("text", { value: undefined, range }))).toBe("number");
+		const keyedValues = {
+			keyLabel: "Subagent",
+			keySuggestions: ["task"],
+			valueLabel: "Hand-off",
+			valuePlaceholder: "on",
+			valueOptions: [],
+		};
+		expect(controlKind(item("record", { value: {}, keyedValues }))).toBe("keyedValues");
 	});
 });
 
@@ -226,5 +250,79 @@ describe("applyProviderLimit", () => {
 
 	test("an empty input removes that provider's limit", () => {
 		expect(applyProviderLimit({ a: 1, b: 2 }, "b", "")).toEqual({ a: 1 });
+	});
+});
+
+describe("bounded numbers", () => {
+	const range: SettingsRange = {
+		min: 0,
+		max: 1,
+		minExclusive: true,
+		step: 0.05,
+		placeholder: "0.2",
+	};
+
+	test("inRange honors an exclusive lower bound and an inclusive upper bound", () => {
+		expect(inRange(0, range)).toBe(false);
+		expect(inRange(0.01, range)).toBe(true);
+		expect(inRange(1, range)).toBe(true);
+		expect(inRange(1.01, range)).toBe(false);
+		expect(inRange(0, { ...range, minExclusive: false })).toBe(true);
+	});
+
+	test("stepping an unset row starts from the placeholder and never drifts", () => {
+		expect(stepInRange(undefined, 1, range)).toBe(0.25);
+		expect(stepInRange(undefined, -1, range)).toBe(0.15);
+		expect(stepInRange(0.35, 1, range)).toBe(0.4);
+		let value = 0.05;
+		for (let i = 0; i < 3; i++) value = stepInRange(value, 1, range)!;
+		expect(value).toBe(0.2);
+	});
+
+	test("stepping stops at the bounds; an exclusive lower bound is never reached", () => {
+		expect(stepInRange(1, 1, range)).toBeUndefined();
+		expect(stepInRange(0.97, 1, range)).toBe(1);
+		expect(stepInRange(0.05, -1, range)).toBeUndefined();
+		expect(stepInRange(0.03, -1, range)).toBeUndefined();
+		expect(stepInRange(0.5, -1, { ...range, minExclusive: false, min: 0.5 })).toBeUndefined();
+		expect(stepInRange(0.52, -1, { ...range, minExclusive: false, min: 0.5 })).toBe(0.5);
+	});
+});
+
+describe("keyed values", () => {
+	test("entries keep stored order and read non-strings as blank", () => {
+		expect(keyedEntries({ task: "on", explore: 3 })).toEqual([
+			["task", "on"],
+			["explore", ""],
+		]);
+		expect(keyedEntries(undefined)).toEqual([]);
+		expect(keyedEntries([1])).toEqual([]);
+	});
+
+	test("adding trims, appends, and refuses blank or repeated names and blank values", () => {
+		expect(withKeyedEntry({ task: "on" }, " plan ", " off ")).toEqual({
+			ok: true,
+			record: { task: "on", plan: "off" },
+		});
+		expect(withKeyedEntry({}, "  ", "on")).toEqual({ ok: false, error: "Enter a name." });
+		expect(withKeyedEntry({}, "task", " ")).toEqual({
+			ok: false,
+			error: "Enter on, off or a model pattern.",
+		});
+		expect(withKeyedEntry({ task: "on" }, "task", "off")).toEqual({
+			ok: false,
+			error: "task is already listed.",
+		});
+	});
+
+	test("editing a row keeps its position and may keep its own name", () => {
+		expect(withKeyedEntry({ a: "on", b: "off", c: "on" }, "b", "anthropic/haiku", "b")).toEqual({
+			ok: true,
+			record: { a: "on", b: "anthropic/haiku", c: "on" },
+		});
+	});
+
+	test("removing drops only the named entry", () => {
+		expect(withoutKeyedEntry({ a: "on", b: "off" }, "a")).toEqual({ b: "off" });
 	});
 });

@@ -12,6 +12,7 @@ import { settingValue, unsetSetting, updateSetting } from "../../store/settings"
 import { state } from "../../state";
 import { ResetIcon, WarningIcon } from "../ui/icons";
 import { SettingJsonField } from "./controls/SettingJsonField";
+import { SettingKeyedValues } from "./controls/SettingKeyedValues";
 import { SettingOrderedList } from "./controls/SettingOrderedList";
 import { SettingProviderLimits } from "./controls/SettingProviderLimits";
 import { SettingSegmented } from "./controls/SettingSegmented";
@@ -140,6 +141,7 @@ export function SettingsRow(props: { item: SettingsItem; compact?: boolean }) {
 				kind() === "secret" ||
 				kind() === "json" ||
 				kind() === "orderedList" ||
+				kind() === "keyedValues" ||
 				(kind() === "select" && hasWideSelection(item()))
 			}
 			reset={
@@ -190,6 +192,7 @@ export function SettingsRow(props: { item: SettingsItem; compact?: boolean }) {
 						path={item().path}
 						value={item().value}
 						options={kind() === "stepper" ? item().options : undefined}
+						range={item().range}
 						disabled={setByProject()}
 						onChange={(value) => updateSetting(item().path, value)}
 					/>
@@ -220,6 +223,21 @@ export function SettingsRow(props: { item: SettingsItem; compact?: boolean }) {
 						disabled={setByProject()}
 						onCommit={(value) => updateSetting(item().path, value)}
 					/>
+				</Match>
+				<Match when={item().keyedValues}>
+					{(keyed) => (
+						<SettingKeyedValues
+							label={item().label}
+							value={item().value}
+							keyLabel={keyed().keyLabel}
+							keySuggestions={keyed().keySuggestions}
+							valueLabel={keyed().valueLabel}
+							valuePlaceholder={keyed().valuePlaceholder}
+							valueOptions={keyed().valueOptions}
+							disabled={setByProject()}
+							onCommit={(value) => updateSetting(item().path, value)}
+						/>
+					)}
 				</Match>
 				<Match when={kind() === "json"}>
 					<SettingJsonField

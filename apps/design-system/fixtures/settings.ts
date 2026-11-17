@@ -5,6 +5,7 @@ import type {
 	SettingValues,
 	SettingView,
 } from "#lib/wire/protocol";
+import { webSettingRow } from "#lib/sdk-settings/web-setting-rows";
 import type { CallHandlers } from "../session";
 
 /**
@@ -31,6 +32,39 @@ function row(item: Row, effect: SettingView["effect"]): SettingsItem {
 		},
 	};
 }
+
+/**
+ * A web-owned row (lib/sdk-settings/web-setting-rows.ts) as `buildSettingsModel` emits it,
+ * label and description from the same table; `bundledAgents` stands for the SDK's subagent names.
+ */
+function webRow(path: string, value: unknown): SettingsItem {
+	const meta = webSettingRow(path);
+	if (!meta) throw new Error(`No web-owned settings row for ${path}`);
+	const base = { path, label: meta.label, description: meta.description, value };
+	const control = meta.control;
+	if (control.kind === "number") {
+		const { min, max, minExclusive, step, placeholder } = control;
+		return live({
+			...base,
+			type: "text",
+			secret: false,
+			range: { min, max, ...(minExclusive ? { minExclusive } : {}), step, placeholder },
+		});
+	}
+	return live({
+		...base,
+		type: "record",
+		keyedValues: {
+			keyLabel: control.keyLabel,
+			keySuggestions: bundledAgents,
+			valueLabel: control.valueLabel,
+			valuePlaceholder: control.valuePlaceholder,
+			valueOptions: control.valueOptions.map((option) => ({ ...option })),
+		},
+	});
+}
+
+const bundledAgents = ["designer", "explore", "librarian", "plan", "reviewer", "task"];
 
 const live = (item: Row): SettingsItem => row(item, "live");
 const nextSession = (item: Row): SettingsItem => row(item, "next-session");
@@ -803,6 +837,21 @@ const sessionSettingsTabs: SettingsTab[] = [
 				],
 			},
 			{
+				name: "Find",
+				items: [
+					live({
+						path: "find.verifyModel",
+						label: "Find Verification Model",
+						description:
+							"Model selector tried first for find's passage verification, before the judge role. Unset: the judge role verifies too",
+						value: "",
+						type: "text",
+						secret: false,
+					}),
+					webRow("find.hitThreshold", undefined),
+				],
+			},
+			{
 				name: "Execution",
 				items: [
 					live({
@@ -879,6 +928,7 @@ const sessionSettingsTabs: SettingsTab[] = [
 							{ value: "64", label: "64 tasks" },
 						],
 					}),
+					webRow("task.agentPrewalkAuto", {}),
 				],
 			},
 			{

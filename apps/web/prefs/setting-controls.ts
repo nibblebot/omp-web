@@ -1,4 +1,4 @@
-import type { SettingsItem, SettingsOption } from "#lib/wire/protocol";
+import type { SettingsItem, SettingsOption, SettingsRange } from "#lib/wire/protocol";
 import { displayOptionValue } from "./settings";
 
 /**
@@ -16,6 +16,7 @@ export type ControlKind =
 	| "secret"
 	| "orderedList"
 	| "providerLimits"
+	| "keyedValues"
 	| "json";
 
 /** Longest option label a segmented control may carry before a select pill reads better. */
@@ -65,6 +66,7 @@ export function controlKind(item: SettingsItem): ControlKind {
 		}
 		case "text":
 			if (item.secret) return "secret";
+			if (item.range) return "number";
 			// Advanced numeric rows arrive as text; the value type says they are numbers.
 			return typeof item.value === "number" ? "number" : "text";
 		case "multiselect":
@@ -72,6 +74,7 @@ export function controlKind(item: SettingsItem): ControlKind {
 		case "providerLimits":
 			return "providerLimits";
 		case "record":
+			return item.keyedValues ? "keyedValues" : "json";
 		case "list":
 			return "json";
 	}
@@ -252,4 +255,84 @@ export function applyProviderLimit(
 	if (raw.trim() === "") delete next[provider];
 	else next[provider] = n ?? raw;
 	return next;
+}
+
+// ---------------------------------------------------------------------------
+// Bounded number (rows with a `range`, such as find.hitThreshold).
+// ---------------------------------------------------------------------------
+
+/** Whether `n` lies inside the row's range: a number the SDK would accept. */
+export function inRange(n: number, range: SettingsRange): boolean {
+	return (range.minExclusive ? n > range.min : n >= range.min) && n <= range.max;
+}
+
+/**
+ * Next value for a bounded stepper, or undefined at an edge. An unset row steps from its
+ * placeholder (the value the SDK uses meanwhile). The result is rounded to the step's
+ * precision so repeated steps never drift, and is never outside the range.
+ */
+export function stepInRange(
+	current: number | undefined,
+	direction: -1 | 1,
+	range: SettingsRange,
+): number | undefined {
+	const from = current ?? Number(range.placeholder);
+	if (!Number.isFinite(from)) return undefined;
+	const next = Math.round((from + direction * range.step) * 1e6) / 1e6;
+	if (inRange(next, range)) return next;
+	// Overshooting an edge lands on the bound itself when the bound is valid.
+	const bound = direction < 0 ? range.min : range.max;
+	return !(direction < 0 && range.minExclusive) && bound !== from && inRange(bound, range)
+		? bound
+		: undefined;
+}
+
+// ---------------------------------------------------------------------------
+// Name-to-value record editor (task.agentPrewalkAuto and its sibling records).
+// ---------------------------------------------------------------------------
+
+/** Entries of a name-to-value record in stored order; non-string values read as blank. */
+export function keyedEntries(value: unknown): Array<[string, string]> {
+	return Object.entries(asRecord(value)).map(([key, entry]) => [
+		key,
+		typeof entry === "string" ? entry : "",
+	]);
+}
+
+/**
+ * Record after adding or changing one entry, or an error message when the name or value
+ * is blank or the name is already listed (`replacing` names the row being renamed or
+ * edited). The SDK trims values and folds on/off spellings; the session does the same,
+ * so this only refuses what the session would.
+ */
+export function withKeyedEntry(
+	record: Record<string, string>,
+	name: string,
+	value: string,
+	replacing?: string,
+): { ok: true; record: Record<string, string> } | { ok: false; error: string } {
+	const key = name.trim();
+	const text = value.trim();
+	if (key === "") return { ok: false, error: "Enter a name." };
+	if (text === "") return { ok: false, error: "Enter on, off or a model pattern." };
+	if (key !== replacing && Object.hasOwn(record, key))
+		return { ok: false, error: `${key} is already listed.` };
+	const next: Record<string, string> = {};
+	let placed = false;
+	for (const [existing, entry] of Object.entries(record)) {
+		if (existing === replacing) {
+			next[key] = text;
+			placed = true;
+		} else next[existing] = entry;
+	}
+	if (!placed) next[key] = text;
+	return { ok: true, record: next };
+}
+
+/** Record without one entry. */
+export function withoutKeyedEntry(
+	record: Record<string, string>,
+	name: string,
+): Record<string, string> {
+	return Object.fromEntries(Object.entries(record).filter(([key]) => key !== name));
 }

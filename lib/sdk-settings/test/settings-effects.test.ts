@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { Settings } from "@oh-my-pi/pi-coding-agent";
 import { createSettingsHost } from "@oh-my-pi/pi-coding-agent/config/settings-ui";
 import { HIDDEN_SETTING_PATHS } from "#lib/sdk-settings/settings-layout";
+import { WEB_SETTING_ROWS } from "#lib/sdk-settings/web-setting-rows";
 import {
 	buildSettingsModel,
 	NEXT_SESSION_PATHS,
@@ -19,10 +20,14 @@ const session: SettingsSession = {
 };
 
 // Every web-reachable row, including rows whose gate is closed in this environment:
-// a gated row can become visible later, so it needs a classification too.
-const webPaths = createSettingsHost()
-	.entries.filter((entry) => entry.ui !== undefined && !HIDDEN_SETTING_PATHS[entry.path])
-	.map((entry) => entry.path);
+// a gated row can become visible later, so it needs a classification too. The web-owned
+// rows (settings the SDK registers without `ui`) are as reachable as the SDK's own.
+const webPaths = [
+	...createSettingsHost()
+		.entries.filter((entry) => entry.ui !== undefined && !HIDDEN_SETTING_PATHS[entry.path])
+		.map((entry) => entry.path),
+	...WEB_SETTING_ROWS.map((row) => row.path),
+];
 const webPathSet = new Set(webPaths);
 
 describe("settingEffect classification", () => {

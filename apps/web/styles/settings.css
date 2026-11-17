@@ -548,6 +548,9 @@
 	border: none;
 	font-variant-numeric: tabular-nums;
 }
+.settings-stepper:has(input[aria-invalid="true"]) {
+	border-color: var(--error);
+}
 .settings-stepper-unit {
 	padding-right: var(--space-3);
 	color: var(--muted);
@@ -605,6 +608,9 @@
 }
 .settings-item.stacked .settings-json-summary {
 	flex: 1 1 0;
+}
+.settings-item.stacked .settings-keyed-values {
+	width: 100%;
 }
 .settings-item.stacked .settings-ordered-list {
 	width: 100%;
@@ -789,6 +795,59 @@
 	color: var(--muted-3);
 	font-family: var(--font-mono);
 	font-size: var(--fs-sm);
+}
+.settings-keyed-values {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3);
+	width: 100%;
+	min-width: 0;
+}
+.settings-keyed-list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+}
+.settings-keyed-row,
+.settings-keyed-add {
+	display: flex;
+	align-items: center;
+	gap: var(--space-3);
+	min-width: 0;
+}
+.settings-keyed-name {
+	flex: 0 0 11rem;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--muted-3);
+	font-family: var(--font-mono);
+	font-size: var(--fs-sm);
+}
+.settings-keyed-values .settings-text-input {
+	flex: 1 1 0;
+	width: auto;
+}
+.settings-keyed-add .settings-keyed-new-name {
+	flex: 0 0 11rem;
+}
+.settings-keyed-empty {
+	color: var(--muted);
+	font-size: var(--fs-sm);
+}
+@media (max-width: 767px) {
+	.settings-keyed-row,
+	.settings-keyed-add {
+		flex-wrap: wrap;
+	}
+	.settings-keyed-name,
+	.settings-keyed-add .settings-keyed-new-name {
+		flex-basis: 100%;
+	}
 }
 
 .settings-font {
