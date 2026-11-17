@@ -413,6 +413,118 @@ describe("getModelBrowser thinkingEfforts", () => {
 	});
 });
 
+describe("switchModel with a thinking level", () => {
+	const reasoning = {
+		provider: "anthropic",
+		id: "opus",
+		name: "opus",
+		contextWindow: 1,
+		reasoning: true,
+		thinking: { mode: "effort", efforts: ["low", "medium", "high"], defaultLevel: "medium" },
+	};
+	const plain = { provider: "openai", id: "gpt", name: "gpt", contextWindow: 1, reasoning: false };
+
+	function switchEntry(settings = Settings.isolated(), roleLevel?: string) {
+		const calls: Array<{ model: unknown; level: unknown }> = [];
+		const entry = {
+			session: {
+				settings,
+				scopedModels: [],
+				setModelTemporary: async (model: unknown, level: unknown) => {
+					calls.push({ model, level });
+					return true;
+				},
+				resolveTemporaryModelThinkingLevel: () => roleLevel,
+				modelRegistry: {
+					awaitBackgroundRefresh: async () => {},
+					getAll: () => [reasoning, plain],
+					getAvailable: () => [reasoning, plain],
+				},
+			},
+		} as unknown as SessionEntry;
+		return { entry, calls };
+	}
+
+	test("applies the model and the picked level in one session call", async () => {
+		const { entry, calls } = switchEntry();
+		const result = await methodsTable().switchModel!(entry, ["anthropic/opus", "high"]);
+		expect(calls).toEqual([{ model: reasoning, level: "high" }]);
+		expect(result).toEqual({ provider: "anthropic", id: "opus", thinkingLevel: "high" });
+	});
+
+	test("accepts auto and off, which every reasoning model offers", async () => {
+		for (const level of ["auto", "off"]) {
+			const { entry, calls } = switchEntry();
+			await methodsTable().switchModel!(entry, ["anthropic/opus", level]);
+			expect(calls[0]!.level).toBe(level);
+		}
+	});
+
+	test("rejects a level the model lacks without switching", async () => {
+		const { entry, calls } = switchEntry();
+		await expect(methodsTable().switchModel!(entry, ["anthropic/opus", "max"])).rejects.toThrow(
+			'Thinking "max" is not supported by anthropic/opus. Supported: auto, off, low, medium, high.',
+		);
+		await expect(methodsTable().switchModel!(entry, ["openai/gpt", "low"])).rejects.toThrow(
+			"Supported: none.",
+		);
+		expect(calls).toEqual([]);
+	});
+
+	test("without a level resolves the role level as the SDK picker does", async () => {
+		const { entry, calls } = switchEntry(Settings.isolated(), "high");
+		const result = await methodsTable().switchModel!(entry, ["anthropic/opus"]);
+		expect(calls[0]!.level).toBe("high");
+		expect(result).toMatchObject({ thinkingLevel: "high" });
+	});
+
+	test("a selector suffix still beats the role level", async () => {
+		const { entry, calls } = switchEntry(Settings.isolated(), "high");
+		await methodsTable().switchModel!(entry, ["anthropic/opus:low"]);
+		expect(calls[0]!.level).toBe("low");
+	});
+});
+
+describe("getModelBrowser switch defaults", () => {
+	test("carries the model default effort and the role level a bare switch applies", async () => {
+		const reasoning = {
+			provider: "anthropic",
+			id: "opus",
+			name: "opus",
+			contextWindow: 1,
+			reasoning: true,
+			thinking: { mode: "effort", efforts: ["low", "medium", "high"], defaultLevel: "medium" },
+		};
+		const other = {
+			provider: "anthropic",
+			id: "sonnet",
+			name: "sonnet",
+			contextWindow: 1,
+			reasoning: true,
+			thinking: { mode: "effort", efforts: ["low", "high"] },
+		};
+		const settings = Settings.isolated();
+		settings.setModelRole("smol", "anthropic/opus:high");
+		const entry = {
+			session: {
+				settings,
+				scopedModels: [],
+				modelRegistry: {
+					awaitBackgroundRefresh: async () => {},
+					getAll: () => [reasoning, other],
+					getAvailable: () => [reasoning, other],
+				},
+			},
+		} as unknown as SessionEntry;
+		const rows = (await methodsTable().getModelBrowser!(entry, [])) as Array<
+			Record<string, unknown>
+		>;
+		expect(rows[0]).toMatchObject({ thinkingDefault: "medium", roleThinking: "high" });
+		expect(rows[1]).not.toHaveProperty("thinkingDefault");
+		expect(rows[1]).not.toHaveProperty("roleThinking");
+	});
+});
+
 describe("getModelPresets", () => {
 	test("lists contents with the owning layer and the SDK reason for a malformed preset", async () => {
 		const agentDir = tempDir("omp-presets-agent-");

@@ -374,6 +374,38 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
+/* Search box with the provider select beside it. */
+.model-search-bar {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--space-3);
+}
+.model-search-bar .picker-filter {
+	flex: 1 1 auto;
+	min-width: 0;
+	width: auto;
+}
+.model-search-bar .settings-select {
+	flex: none;
+	max-width: 45%;
+	min-height: 2.25rem;
+}
+/* The highlighted model's thinking-level selector under the list. */
+.model-switch-thinking {
+	display: flex;
+	flex: none;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-3);
+	padding-top: var(--space-3);
+	border-top: 1px solid var(--border);
+}
+.model-switch-thinking-label {
+	color: var(--muted-2);
+	font-size: var(--fs-sm);
+	text-transform: uppercase;
+	letter-spacing: var(--ls-micro);
+}
 .model-dialog-all {
 	display: flex;
 	flex: 1 1 auto;

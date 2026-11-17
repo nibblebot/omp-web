@@ -14,8 +14,26 @@ import { isImeKey } from "../../prompt/key-input";
 import { recentModels } from "../../store/models";
 import { searchAutofocus } from "../../store/integrations";
 import { formatCtx } from "../../usage/model-options";
-import { filterByKinds, virtualWindow } from "../../usage/model-query";
-import { lockMessage, rankModels, type RankedModel } from "../../usage/model-search";
+import {
+	filterByKinds,
+	filterByProvider,
+	providerScopes,
+	virtualWindow,
+} from "../../usage/model-query";
+import {
+	pendingSwitchLevel,
+	stepSwitchLevel,
+	switchStepLabel,
+	switchThinking,
+} from "../../usage/model-switch";
+import {
+	currentThinkingSelector,
+	lockMessage,
+	rankModels,
+	type RankedModel,
+} from "../../usage/model-search";
+import { SettingSegmented } from "../settings/controls/SettingSegmented";
+import { SettingSelect } from "../settings/controls/SettingSelect";
 import { PickerRow } from "../ui/PickerRow";
 
 /** Next keyboard cursor over `count` selectable rows; wraps at both ends, 0 when there are none. */
@@ -31,7 +49,10 @@ export function moveCursor(cursor: number, count: number, step: 1 | -1): number 
  * arrow-key reach. Every keystroke re-ranks (a few ms over thousands of models);
  * rows are one line each at a fixed pitch and only the ones near the viewport are
  * mounted, so filtering and scrolling a large catalog stay cheap. `kinds` limits
- * the rows to those model kinds; absent shows all.
+ * the rows to those model kinds; absent shows all. A provider select limits the list to
+ * one provider and goes back to all. With `thinking`, the highlighted model's thinking
+ * level shows as a selector (auto, off, its efforts; left and right arrow keys step it)
+ * and a pick carries the level the user chose, so model and level apply together.
  * `onPick` resolves true when the pick was applied; `onPicked` runs only then.
  * The browser must be loaded by the owner.
  */
@@ -40,13 +61,20 @@ export const ModelSearchList: Component<{
 	placeholder: string;
 	currentSelector?: string;
 	kinds?: readonly string[];
-	onPick: (selector: string) => Promise<boolean>;
+	/** Provider the list opens limited to; absent lists every provider. */
+	initialProvider?: string;
+	/** Show the thinking-level selector; `onPick` then receives the level the user chose (absent when untouched). */
+	thinking?: boolean;
+	onPick: (selector: string, thinking?: string) => Promise<boolean>;
 	onPicked: () => void;
 	onEscape?: () => void;
 }> = (props) => {
 	const [query, setQuery] = createSignal("");
 	const [cursor, setCursor] = createSignal(0);
 	const [scrollTop, setScrollTop] = createSignal(0);
+	const [provider, setProvider] = createSignal<string | undefined>(props.initialProvider);
+	// The level the user stepped to; undefined until they do, so an untouched pick lets the server resolve it.
+	const [pendingLevel, setPendingLevel] = createSignal<string | undefined>();
 	// Estimates until the first rows mount and get measured.
 	const [viewportHeight, setViewportHeight] = createSignal(600);
 	const [rowPitch, setRowPitch] = createSignal(34);
@@ -60,7 +88,14 @@ export const ModelSearchList: Component<{
 		setScrollTop(0);
 	};
 
-	const pool = createMemo(() => filterByKinds(state.modelBrowser ?? [], props.kinds));
+	const kindPool = createMemo(() => filterByKinds(state.modelBrowser ?? [], props.kinds));
+	const scopes = createMemo(() => providerScopes(kindPool()));
+	// A provider that lost its models (the catalog reloaded) falls back to all, as the SDK picker does.
+	const activeProvider = (): string | undefined => {
+		const chosen = provider();
+		return scopes().some((scope) => scope.provider === chosen) ? chosen : undefined;
+	};
+	const pool = createMemo(() => filterByProvider(kindPool(), activeProvider()));
 	const rows = createMemo(() => rankModels(pool(), query(), recentModels(), props.currentSelector));
 	const rowIndex = createMemo(
 		() => new Map(rows().map((row, index) => [row.selector, index] as const)),
@@ -99,8 +134,25 @@ export const ModelSearchList: Component<{
 	});
 	onCleanup(() => resizes.disconnect());
 
+	const highlighted = (): RankedModel | undefined => selectable()[activeIndex()];
+	const slider = createMemo(() => {
+		const row = highlighted();
+		if (!props.thinking || !row) return undefined;
+		return switchThinking(
+			row.model,
+			pendingLevel(),
+			currentThinkingSelector(state.autoThinking, state.thinkingLevel),
+		);
+	});
+	const stepLevel = (delta: -1 | 1): void => {
+		const current = slider();
+		const next = current && stepSwitchLevel(current, delta);
+		if (next !== undefined) setPendingLevel(next);
+	};
+
 	const activate = async (row: RankedModel): Promise<void> => {
-		if (await props.onPick(row.selector)) props.onPicked();
+		const level = props.thinking ? pendingSwitchLevel(row.model, pendingLevel()) : undefined;
+		if (await props.onPick(row.selector, level)) props.onPicked();
 	};
 
 	/**
@@ -129,6 +181,17 @@ export const ModelSearchList: Component<{
 			props.onEscape();
 			return;
 		}
+		// The provider select keeps its own arrow keys.
+		if (e.target instanceof HTMLSelectElement) return;
+		if (props.thinking && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+			// In the search box the arrows move the caret, so they step the level only while it is
+			// empty or with Alt/Ctrl held; anywhere else in the list they always do.
+			const typing = e.target === inputEl && inputEl.value !== "";
+			if (e.metaKey || e.shiftKey || (typing && !e.altKey && !e.ctrlKey)) return;
+			e.preventDefault();
+			stepLevel(e.key === "ArrowRight" ? 1 : -1);
+			return;
+		}
 		if (e.key === "ArrowDown" || e.key === "ArrowUp") {
 			e.preventDefault();
 			setCursor(moveCursor(activeIndex(), selectable().length, e.key === "ArrowDown" ? 1 : -1));
@@ -155,19 +218,38 @@ export const ModelSearchList: Component<{
 
 	return (
 		<div class="model-search" onKeyDown={onKeyDown}>
-			<input
-				ref={(el) => {
-					inputEl = el;
-				}}
-				class="picker-filter"
-				type="search"
-				placeholder={props.placeholder}
-				autocomplete="off"
-				autocapitalize="off"
-				spellcheck={false}
-				aria-label={props.label}
-				onInput={(e) => applyQuery(e.currentTarget.value)}
-			/>
+			<div class="model-search-bar">
+				<input
+					ref={(el) => {
+						inputEl = el;
+					}}
+					class="picker-filter"
+					type="search"
+					placeholder={props.placeholder}
+					autocomplete="off"
+					autocapitalize="off"
+					spellcheck={false}
+					aria-label={props.label}
+					onInput={(e) => applyQuery(e.currentTarget.value)}
+				/>
+				<Show when={scopes().length > 1}>
+					<SettingSelect
+						label="Provider"
+						options={[
+							{ value: "", label: `All providers (${kindPool().length})` },
+							...scopes().map((scope) => ({
+								value: scope.provider,
+								label: `${scope.provider} (${scope.count})`,
+							})),
+						]}
+						value={activeProvider() ?? ""}
+						onChange={(value) => {
+							setProvider(value === "" ? undefined : value);
+							applyQuery(query());
+						}}
+					/>
+				</Show>
+			</div>
 			<Show when={state.modelBrowser} fallback={<p class="picker-detail">Loading models...</p>}>
 				<Show when={rows().length > 0} fallback={<p class="picker-detail">No models match.</p>}>
 					<div
@@ -230,6 +312,28 @@ export const ModelSearchList: Component<{
 						</div>
 					</div>
 				</Show>
+			</Show>
+			<Show when={slider()}>
+				{(current) => (
+					<div class="model-switch-thinking">
+						<span class="model-switch-thinking-label">Thinking</span>
+						<Show
+							when={current().disabled === undefined}
+							fallback={<span class="picker-detail">{current().disabled}</span>}
+						>
+							<SettingSegmented
+								label="Thinking level"
+								options={current().steps.map((step) => ({
+									value: step,
+									label: switchStepLabel(step),
+								}))}
+								value={current().value}
+								onChange={setPendingLevel}
+							/>
+							<span class="picker-detail">Left and right arrow keys adjust it.</span>
+						</Show>
+					</div>
+				)}
 			</Show>
 		</div>
 	);

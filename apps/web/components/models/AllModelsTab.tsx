@@ -10,13 +10,14 @@ import { ModelSearchList } from "./ModelSearchList";
 
 /**
  * All models tab: the searchable list of chat models. A pick switches this session
- * only (roles unchanged), or sets the Task subagent model while the Task toggle is on.
+ * only (roles unchanged) at the thinking level the list's selector shows, or sets the Task
+ * subagent model while the Task toggle is on (which has no thinking level).
  */
 export const AllModelsTab: Component<{ onClose: () => void }> = (props) => {
 	const currentSelector = (): string | undefined =>
 		state.model ? `${state.model.provider}/${state.model.id}` : undefined;
-	const pick = (selector: string): Promise<boolean> =>
-		state.modelPickerTask ? pickTaskModel(selector) : switchSessionModel(selector);
+	const pick = (selector: string, thinking?: string): Promise<boolean> =>
+		state.modelPickerTask ? pickTaskModel(selector) : switchSessionModel(selector, thinking);
 
 	return (
 		<div class="model-dialog-all">
@@ -45,6 +46,7 @@ export const AllModelsTab: Component<{ onClose: () => void }> = (props) => {
 					placeholder={state.modelPickerTask ? "Search models for Task" : "Search models"}
 					currentSelector={currentSelector()}
 					kinds={["chat"]}
+					thinking={!state.modelPickerTask}
 					onPick={pick}
 					onPicked={props.onClose}
 				/>

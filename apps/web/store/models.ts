@@ -136,10 +136,14 @@ export async function loadModelBrowser(): Promise<void> {
 
 /** Session-only switch to a model selector (`:level` suffix allowed): a bare id matches
  * fuzzily, a `provider/id` selector must name an exact id or alias. Roles and persisted
- * settings are untouched. */
-export async function switchSessionModel(selector: string): Promise<boolean> {
+ * settings are untouched. `thinking` (auto, off or one of the model's efforts) switches the
+ * level in the same call; absent, the server resolves it as the SDK's picker does. */
+export async function switchSessionModel(selector: string, thinking?: string): Promise<boolean> {
 	try {
-		const data = (await call("switchModel", [selector])) as {
+		const data = (await call(
+			"switchModel",
+			thinking === undefined ? [selector] : [selector, thinking],
+		)) as {
 			provider: string;
 			id: string;
 			thinkingLevel?: string;

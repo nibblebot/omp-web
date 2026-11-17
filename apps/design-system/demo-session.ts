@@ -122,9 +122,15 @@ function modelCalls(): CallHandlers {
 		setState("modelRoleCatalog", (catalog) =>
 			(catalog ?? []).map((entry) => (entry.role === role ? { ...entry, ...patch } : entry)),
 		);
-	const switchTo = (selector: string) => {
-		const { model, level } = modelFor(selector);
-		setState({ model, ...(level ? { thinkingLevel: level as Effort } : {}) });
+	// The picker's level (second argument) lands with the model, as the real call does.
+	const switchTo = (selector: string, picked?: string) => {
+		const { model, level: suffix } = modelFor(selector);
+		const level = picked ?? suffix;
+		setState({
+			model,
+			...(level ? { autoThinking: level === "auto" } : {}),
+			...(level && level !== "auto" ? { thinkingLevel: level as Effort } : {}),
+		});
 		return { provider: model.provider, id: model.id, thinkingLevel: level };
 	};
 	return {
@@ -134,7 +140,8 @@ function modelCalls(): CallHandlers {
 				.filter((entry) => entry.kind === "chat")
 				.map((entry) => ({ provider: entry.provider, id: entry.id })),
 		}),
-		switchModel: (args) => switchTo(String(args[0])),
+		switchModel: (args) =>
+			switchTo(String(args[0]), typeof args[1] === "string" ? args[1] : undefined),
 		setThinkingLevel: (args) => {
 			setState("thinkingLevel", String(args[0]) as Effort);
 			return undefined;

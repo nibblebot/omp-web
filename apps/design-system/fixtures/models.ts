@@ -12,6 +12,9 @@ export const browserEntries: ModelBrowserEntry[] = modelInfos.map((model, index)
 	contextWindow: model.contextWindow,
 	reasoning: model.reasoning,
 	thinkingEfforts: model.thinking ? [...model.thinking.efforts] : undefined,
+	// The default and plan roles of the fixture catalog name these two with an explicit level.
+	...(model.id === "claude-opus-5-5" ? { roleThinking: "high" } : {}),
+	...(model.id === "gpt-5.2" ? { roleThinking: "medium", thinkingDefault: "low" } : {}),
 	...(index === 3 ? { locked: "credentials" as const } : {}),
 }));
 const recentSelectors = modelInfos.slice(1, 3).map((model) => `${model.provider}/${model.id}`);

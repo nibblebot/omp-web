@@ -1,14 +1,11 @@
-import type { ModelBrowserEntry } from "#lib/wire/protocol";
+import type { Effort } from "@oh-my-pi/pi-catalog/effort";
 import { ModelSearchList } from "../../../web/components/models/ModelSearchList";
 import { seedRecentModels } from "../../../web/store/models";
+import { browserEntries } from "../../fixtures/models";
 import { modelInfos, sessionModel } from "../../fixtures/overlays";
 import { defineStory } from "../../registry";
 import { setState } from "../../../web/state";
 
-/** Browser rows: every fixture model usable, except row 3 locked to show the disabled state. */
-const browserEntries: ModelBrowserEntry[] = modelInfos.map((model, index) =>
-	index === 3 ? { ...model, locked: "credentials" } : model,
-);
 const recentSelectors = modelInfos.slice(1, 3).map((model) => `${model.provider}/${model.id}`);
 const accept = async (): Promise<boolean> => true;
 const current = `${sessionModel.provider}/${sessionModel.id}`;
@@ -31,6 +28,42 @@ export default defineStory({
 					label="Search models"
 					placeholder="Search models"
 					currentSelector={current}
+					onPick={accept}
+					onPicked={() => undefined}
+				/>
+			),
+		},
+		{
+			name: "Thinking selector",
+			description:
+				"The highlighted model's thinking levels (auto, off, its efforts) start at its role's level; left and right arrow keys step them. A model with no effort to pick shows why instead.",
+			seed: () => {
+				seedRecentModels(["anthropic/claude-opus-5-5", "google/gemini-3-pro"]);
+				setState("modelBrowser", browserEntries);
+				setState("thinkingLevel", "medium" as Effort);
+			},
+			render: () => (
+				<ModelSearchList
+					label="Search models"
+					placeholder="Search models"
+					currentSelector={current}
+					thinking
+					onPick={accept}
+					onPicked={() => undefined}
+				/>
+			),
+		},
+		{
+			name: "Provider filter",
+			description: "The list limited to one provider; the select returns to all providers.",
+			seed: () => setState("modelBrowser", browserEntries),
+			render: () => (
+				<ModelSearchList
+					label="Search models"
+					placeholder="Search models"
+					currentSelector={current}
+					initialProvider="anthropic"
+					thinking
 					onPick={accept}
 					onPicked={() => undefined}
 				/>

@@ -42,6 +42,7 @@ import { hasQueuedCompaction, removeQueuedCommand } from "./command-queue";
 import { holdsFollowUps, queuedCompactionCommand } from "./queued-compaction";
 import type { DaemonBroker } from "./daemon-broker";
 import { repinModelRole, retakeModelRolePin } from "./model-role-pin";
+import { parseSwitchLevel, roleThinkingBySelector } from "./model-switch-levels";
 import { holdOutRepliesDefault } from "./out-replies-default";
 import type { SessionEntry } from "./session-entry";
 import {
@@ -761,11 +762,18 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 				preferences: getModelMatchPreferences(session.settings),
 			});
 			if (!resolved.model) throw new Error(resolved.error ?? `Unknown model: ${selector}`);
-			await session.setModelTemporary(resolved.model, resolved.thinkingLevel);
+			// The picker's slider level (a[1]) wins, then a `:level` suffix, then what the SDK
+			// resolves for a session-only switch (the model's role level). Model and level
+			// land in one call, so the session never runs the model at a stale level.
+			const thinkingLevel: ConfiguredThinkingLevel | undefined =
+				a[1] !== undefined && a[1] !== null
+					? parseSwitchLevel(resolved.model, a[1])
+					: (resolved.thinkingLevel ?? session.resolveTemporaryModelThinkingLevel(resolved.model));
+			await session.setModelTemporary(resolved.model, thinkingLevel);
 			return {
 				provider: resolved.model.provider,
 				id: resolved.model.id,
-				thinkingLevel: resolved.thinkingLevel,
+				thinkingLevel,
 			};
 		},
 		getModelBrowser: async (entry): Promise<ModelBrowserEntry[]> => {
@@ -780,6 +788,9 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 			const scope = new Set(
 				session.scopedModels.map(({ model }) => `${model.provider}/${model.id}`),
 			);
+			// Explicit role levels per model, resolved once for the whole catalog; the
+			// switch slider defaults to them as the SDK's own picker does.
+			const roleLevels = roleThinkingBySelector(session);
 			return session.modelRegistry.getAll().map((model) => {
 				const { provider, id, contextWindow, reasoning } = model;
 				const locked: ModelLockReason | undefined = disabled.has(provider)
@@ -796,6 +807,12 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 					reasoning,
 					kind: modelKind(model),
 					...(thinkingEfforts.length > 0 ? { thinkingEfforts: [...thinkingEfforts] } : {}),
+					...(thinkingEfforts.length > 0 && model.thinking?.defaultLevel !== undefined
+						? { thinkingDefault: model.thinking.defaultLevel }
+						: {}),
+					...(thinkingEfforts.length > 0 && roleLevels.has(`${provider}/${id}`)
+						? { roleThinking: roleLevels.get(`${provider}/${id}`) }
+						: {}),
 					...(locked ? { locked } : {}),
 					...(scope.has(`${provider}/${id}`) ? { scoped: true as const } : {}),
 				};

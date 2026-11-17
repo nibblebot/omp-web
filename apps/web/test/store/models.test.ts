@@ -66,6 +66,13 @@ describe("switchSessionModel", () => {
 		]);
 	});
 
+	test("sends the picked thinking level with the model in the one call", async () => {
+		respond = () => ({ provider: "a", id: "b", thinkingLevel: "high" });
+		expect(await switchSessionModel("a/b", "high")).toBe(true);
+		expect(calls).toEqual([{ method: "switchModel", args: ["a/b", "high"] }]);
+		expect(notices()[0]?.message).toContain("(thinking high)");
+	});
+
 	test("surfaces the server's real error text, never 'undefined'", async () => {
 		respond = () => {
 			throw new Error('Model "zzz" not found. Use --list-models to see available models.');

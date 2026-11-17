@@ -27,7 +27,8 @@ export default defineStory({
 	variants: [
 		{
 			name: "Session switch",
-			description: "Recents first, one locked row, the session model marked current.",
+			description:
+				"Recents first, one locked row, the session model marked current; the highlighted model's thinking level shows under the list and a provider select limits it.",
 			seed: seedDialog({ tab: "all" }),
 			render,
 		},

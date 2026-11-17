@@ -8,6 +8,29 @@ export function filterByKinds(
 	return kinds ? models.filter((model) => kinds.includes(model.kind)) : models;
 }
 
+/** One provider's slice of a model list. */
+export interface ProviderScope {
+	provider: string;
+	count: number;
+}
+
+/** One scope per provider that has rows, alphabetical. */
+export function providerScopes(models: readonly ModelBrowserEntry[]): ProviderScope[] {
+	const counts = new Map<string, number>();
+	for (const model of models) counts.set(model.provider, (counts.get(model.provider) ?? 0) + 1);
+	return [...counts]
+		.map(([provider, count]) => ({ provider, count }))
+		.sort((a, b) => a.provider.localeCompare(b.provider));
+}
+
+/** Rows of `provider`; `undefined` keeps every provider. */
+export function filterByProvider(
+	models: readonly ModelBrowserEntry[],
+	provider: string | undefined,
+): readonly ModelBrowserEntry[] {
+	return provider === undefined ? models : models.filter((model) => model.provider === provider);
+}
+
 /** Rows kept mounted above and below the visible ones, so fast scrolling never shows a gap. */
 const OVERSCAN_ROWS = 8;
 

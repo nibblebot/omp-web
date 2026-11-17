@@ -111,7 +111,7 @@ Subagent control, background jobs, model presets and roles, settings and themes 
 <td valign="top" width="50%"><b>Composer</b><br>Slash commands, <code>@</code> file mentions, prompt history and image paste.<br><br><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/composer-autocomplete-dark.webp"><img src="docs/screenshots/composer-autocomplete-light.webp" alt="Composer" width="100%"></picture></td>
 </tr>
 <tr>
-<td valign="top" width="50%"><b>Models</b><br>Presets, roles and every model your providers offer (Alt+M).<br><br><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/model-presets-dark.webp"><img src="docs/screenshots/model-presets-light.webp" alt="Models" width="100%"></picture></td>
+<td valign="top" width="50%"><b>Models</b><br>Presets, roles and every model your providers offer (Alt+M), filtered by provider, each switched to at the thinking level you pick.<br><br><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/model-presets-dark.webp"><img src="docs/screenshots/model-presets-light.webp" alt="Models" width="100%"></picture></td>
 <td valign="top" width="50%"><b>Usage</b><br>Rate-limit windows for every provider account, beside your sessions.<br><br><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/sidebar-usage-dark.webp"><img src="docs/screenshots/sidebar-usage-light.webp" alt="Usage" width="100%"></picture></td>
 </tr>
 <tr>

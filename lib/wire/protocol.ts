@@ -33,6 +33,10 @@ export type ModelBrowserEntry = Pick<Model, "provider" | "id" | "contextWindow" 
 	locked?: ModelLockReason;
 	/** Concrete thinking efforts the model supports, SDK order; absent when the model does not reason. */
 	thinkingEfforts?: string[];
+	/** The model's own default effort (SDK `thinking.defaultLevel`); only on models with `thinkingEfforts`. */
+	thinkingDefault?: string;
+	/** Explicit level of the first role that resolves to this model: what a session-only switch applies unasked. */
+	roleThinking?: string;
 	/** Present (true) only when the session has a model scope and this row is in it; the `^` completion follows the scope. */
 	scoped?: true;
 };
