@@ -1061,9 +1061,7 @@ export function dequeueLastQueued(): void {
  *  messages pause for Resume queue. */
 export function stopTurn(): Promise<void> {
 	return call("abort")
-		.then(() => {
-			setState("awaitingAsyncWork", false);
-		})
+		.then(() => undefined)
 		.catch(reportError);
 }
 

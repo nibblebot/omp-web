@@ -2538,6 +2538,16 @@ describe("attached session reconciliation against roster truth", () => {
 		restartSessionById("workspace-a");
 	});
 
+	test("a user stop of a paused run keeps the transcript but drops the waiting text", () => {
+		attachAndPrime();
+		setState("awaitingAsyncWork", true);
+		stopSessionById("workspace-a");
+		dispatch({ type: "roster", entries: [session("workspace-a", { status: "asleep" })] });
+		expect(state.currentWorkspaceId).toBe("workspace-a");
+		expect(state.awaitingAsyncWork).toBe(false);
+		restartSessionById("workspace-a");
+	});
+
 	test("restarting a ready process waits for the roster to show it asleep before waking", () => {
 		attachAndPrime();
 		dispatch({ type: "roster", entries: [session("workspace-a", { status: "ready" })] });

@@ -407,8 +407,9 @@ export const [state, setState] = createStore({
 	// The run is paused with only outside work (a background job, a child agent, a
 	// peer message) able to resume it: the wire's `agent_end` with `isTerminal: false`
 	// and `awaitingAsyncWork` (apps/web/store/chat.ts). `streaming` is false meanwhile.
-	// Cleared by the next agent_start, the run's terminal agent_end, Stop, a transcript
-	// reset or resync and a session switch. Drives the activity bar's waiting text only.
+	// Cleared by the next agent_start, the run's terminal agent_end, a state frame of a
+	// streaming session, a transcript reset or resync, a session switch and a user stop
+	// of the attached process. Drives the activity bar's waiting text only.
 	awaitingAsyncWork: false,
 	compacting: false,
 	model: undefined as WebSessionState["model"],
@@ -1377,9 +1378,10 @@ function reconcileAttachedSession(): void {
 	// A removed entry is not a stop: drop its mark; the view clears without going offline.
 	if (entry === undefined) clearUserStopped(id);
 	// A user stop keeps the transcript behind the stopped strip; readiness drops,
-	// and so does a compacting flag the dead process can no longer clear.
+	// and so do a compacting flag and a paused-run wait the dead process can no longer clear
+	// (disposing it abandons an open run without an agent_end).
 	else if (isUserStopped(id)) {
-		setState({ readyAt: undefined, compacting: false });
+		setState({ readyAt: undefined, compacting: false, awaitingAsyncWork: false });
 		return;
 	}
 	// Phase first: the transcript view is still mounted and reads it to fade

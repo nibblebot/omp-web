@@ -1,21 +1,19 @@
 /**
  * A run paused on outside work (the wire's `agent_end` with `isTerminal: false` and
  * `awaitingAsyncWork`) is not idle: the store flags it so the activity bar can say so.
- * The flag starts only at that frame and clears when the run resumes or ends, on Stop and on a
- * transcript reset.
+ * The flag starts only at that frame and clears when the run resumes or ends, on a streaming state
+ * frame and on a transcript reset or session switch.
  */
-import { afterEach, describe, expect, test } from "bun:test";
-import type { WireSessionEvent } from "#lib/wire/protocol";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import type { WebSessionState, WireSessionEvent } from "#lib/wire/protocol";
 import { connect, loadHistory, setState, state } from "../../state";
-import { applyEvent, stopTurn } from "../../store/chat";
+import { applyEvent } from "../../store/chat";
 import { rejectPendingCalls } from "../../store/transport";
 import {
 	FakeWebSocket,
-	callResult,
+	attached,
 	dispatch,
-	flushMicrotasks,
 	installTransportStubs,
-	posted,
 	restoreBrowserGlobals,
 } from "../web.testkit";
 
@@ -24,6 +22,12 @@ const end = (fields: Record<string, unknown>): WireSessionEvent =>
 	({ type: "agent_end", ...fields }) as unknown as WireSessionEvent;
 
 const PAUSED_ON_WORK = { isTerminal: false, yielded: true, awaitingAsyncWork: true };
+
+beforeEach(() => {
+	installTransportStubs();
+	connect();
+	FakeWebSocket.instances.at(-1)!.onopen?.();
+});
 
 afterEach(() => {
 	rejectPendingCalls(new Error("test teardown"));
@@ -77,18 +81,19 @@ describe("awaitingAsyncWork", () => {
 		expect(state.awaitingAsyncWork).toBe(false);
 	});
 
-	test("Stop clears it once the abort is answered, not before", async () => {
-		installTransportStubs();
-		connect();
-		FakeWebSocket.instances.at(-1)!.onopen?.();
-		posted.length = 0;
+	test("a state frame of a streaming session clears it; an idle one keeps it", () => {
 		applyEvent(end(PAUSED_ON_WORK));
-		const stopped = stopTurn();
-		await flushMicrotasks();
+		dispatch({ type: "state", state: { isStreaming: false } as WebSessionState });
 		expect(state.awaitingAsyncWork).toBe(true);
-		const abort = posted.find((c) => c.type === "call" && c.method === "abort");
-		dispatch(callResult(abort!.id, undefined));
-		await stopped;
+		dispatch({ type: "state", state: { isStreaming: true } as WebSessionState });
+		expect(state.awaitingAsyncWork).toBe(false);
+	});
+
+	test("an attach of another session clears it", () => {
+		dispatch(attached("session-a"));
+		applyEvent(end(PAUSED_ON_WORK));
+		expect(state.awaitingAsyncWork).toBe(true);
+		dispatch(attached("session-b"));
 		expect(state.awaitingAsyncWork).toBe(false);
 	});
 });
