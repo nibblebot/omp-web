@@ -1646,6 +1646,31 @@ export type UiApprovalAnswer =
 	| "deny"
 	| { grant: UiApprovalGrant["scope"]; always: boolean };
 
+/** A saved /btw turn as the session answers it. Attached images never ride the wire; `imageCount` says how many the turn carries. */
+export interface WireBtwTurn {
+	question: string;
+	answer: string;
+	status: "running" | "complete" | "cancelled" | "error" | "interrupted";
+	createdAt: number;
+	updatedAt: number;
+	error?: string;
+	imageCount?: number;
+	/** The turn's steering prompt (its closed `<inject>` block): `pending` can be sent, `sending` is in flight, `sent` was admitted by the main session. Absent when the turn offers none. */
+	inject?: "pending" | "sending" | "sent";
+}
+
+/**
+ * A saved /btw topic: its own fields are the first turn, `followUps[i]` is turn `i + 1`.
+ * `leafId` is the session entry the question was asked at (null before any entry); `title`
+ * heads a topic that a command (`/sitrep`) asked instead of its question.
+ */
+export interface WireBtwRecord extends WireBtwTurn {
+	id: string;
+	leafId: string | null;
+	title?: string;
+	followUps?: WireBtwTurn[];
+}
+
 /**
  * Session-scoped frames as the server composes them, before broadcastTo
  * stamps the session handle. A bare omp-session sends them unstamped; the
@@ -1664,8 +1689,15 @@ export type SessionScopedFrame =
 	| { type: "bash_chunk"; id: number; text: string }
 	| { type: "python_chunk"; id: number; text: string }
 	// Phase 11: live output of an in-flight /btw side question (id = the
-	// client's btw streamId); broadcast session-scoped like bash_chunk.
-	| { type: "ephemeral_delta"; id: number; text: string }
+	// client's btw streamId); broadcast session-scoped like bash_chunk. `recordId` (additive)
+	// names the saved record the text belongs to, so a tab that did not ask can stream the
+	// transcript note too; the saved record frame that opened the turn always precedes it.
+	| { type: "ephemeral_delta"; id: number; text: string; recordId?: string }
+	// A /btw record's latest saved state (additive): sent when a side turn is checkpointed
+	// running, settles (complete, cancelled, error) or has its steering prompt sent. Every tab
+	// upserts the transcript note of `record.id` from it; `streamId` (the asking call's stream
+	// id) lets the asking tab tell its own record from another tab's. Ringed, idempotent.
+	| { type: "btw_record"; record: WireBtwRecord; streamId?: number }
 	// A queued slash command starts running: its typed text is echoed into the transcript.
 	| { type: "command_echo"; text: string }
 	// Unicast answer to a "call" command.
@@ -1712,6 +1744,7 @@ export const SESSION_SCOPED_FRAME_LIST = [
 	"bash_chunk",
 	"python_chunk",
 	"ephemeral_delta",
+	"btw_record",
 	"command_echo",
 	"call_result",
 	"available_commands",
@@ -1759,6 +1792,7 @@ const RINGED_FRAME_TYPES: Record<string, true> = {
 	bash_chunk: true,
 	python_chunk: true,
 	ephemeral_delta: true,
+	btw_record: true,
 	command_echo: true,
 	settings_changed: true,
 	skills_changed: true,

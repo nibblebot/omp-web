@@ -12,9 +12,9 @@ import {
 	refreshBtwHistory,
 	selectBtwRecord,
 	syncTranscriptInject,
-	type BtwRecordView,
 	type BtwTranscriptTurnView,
 } from "../../store/btw-history";
+import type { BtwRecordView } from "../../store/slices/btw";
 import {
 	FakeWebSocket,
 	attached,

@@ -1,6 +1,8 @@
 import type { BrowserUiContribution } from "#lib/wire/browser-ui-contract";
 import type { BrowserUiRequest } from "../../web/store/browser-ui";
-import type { BtwRecordView, BtwTranscriptTurnView } from "../../web/store/btw-history";
+import type { BtwTranscriptTurnView } from "../../web/store/btw-history";
+import { applyBtwNoteDelta, applyBtwRecordFrame } from "../../web/store/btw-notes";
+import type { BtwRecordView } from "../../web/store/slices/btw";
 import {
 	createCompactionState,
 	type CompactionSnapshot,
@@ -622,6 +624,12 @@ let nextAskedId = 1;
 const BTW_CANNED_ANSWER =
 	"The session answers side questions on its own model without touching the main transcript; promote one when it belongs there.";
 
+/** The saved side questions the demo transcript shows as notes (asked ones join as they are asked). */
+const NOTE_IDS: ReadonlySet<string> = new Set(["btw_41", "btw_42"]);
+
+/** Wait `ms`: the canned answer arrives in pieces, as a model's would. */
+const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
 /** The saved records as the session reports them now: a sent prompt reads as sent. */
 function currentBtwRecords(): BtwRecordView[] {
 	return [...askedRecords, ...btwHistoryRecords].map((record) =>
@@ -687,13 +695,22 @@ export function btwTranscriptFor(recordId: string): BtwTranscriptTurnView[] {
 export function btwCalls(injectRefusal?: string): CallHandlers {
 	const find = (recordId: unknown) => currentBtwRecords().find((r) => r.id === String(recordId));
 	return {
-		btwList: () => ({ records: currentBtwRecords(), total: currentBtwRecords().length }),
+		btwList: (args) => {
+			// The transcript's notes ask for the topics of the current branch only.
+			const onBranch = (args[0] as { onBranch?: boolean } | undefined)?.onBranch === true;
+			const records = currentBtwRecords().filter(
+				(record) => !onBranch || NOTE_IDS.has(record.id) || record.id.startsWith("btw_demo_"),
+			);
+			return { records, total: records.length };
+		},
 		btwSearch: () => ({ records: currentBtwRecords(), total: currentBtwRecords().length }),
 		btwPage: (args) => {
 			const turns = btwTranscriptFor(String(args[0]));
 			return { turns, total: turns.length };
 		},
-		btwStart: (args) => {
+		// The session opens the saved record, streams its answer and settles it as frames every tab
+		// follows; the demo drives the same store reducers those frames reach.
+		btwStart: async (args) => {
 			const record: BtwRecordView = {
 				id: `btw_demo_${nextAskedId++}`,
 				leafId: "leaf_131",
@@ -703,10 +720,21 @@ export function btwCalls(injectRefusal?: string): CallHandlers {
 				createdAt: at(0),
 				updatedAt: at(0),
 			};
+			applyBtwRecordFrame({ record: { ...record, answer: "", status: "running" } });
+			for (const piece of BTW_CANNED_ANSWER.match(/.{1,40}/g) ?? []) {
+				await pause(60);
+				applyBtwNoteDelta(record.id, piece);
+			}
+			await pause(120);
 			askedRecords = [record, ...askedRecords];
+			applyBtwRecordFrame({ record });
 			return { record };
 		},
-		btwFollowUp: (args) => ({ record: followUpRecord(String(args[0]), String(args[1] ?? "")) }),
+		btwFollowUp: (args) => {
+			const record = followUpRecord(String(args[0]), String(args[1] ?? ""));
+			if (record) applyBtwRecordFrame({ record });
+			return { record };
+		},
 		btwCancel: (args) => ({ record: find(args[0]) }),
 		btwCopy: (args) => ({ text: find(args[0])?.answer ?? null }),
 		btwPromote: () => ({}),
@@ -733,7 +761,9 @@ export function btwCalls(injectRefusal?: string): CallHandlers {
 			if (injectRefusal !== undefined) throw new Error(injectRefusal);
 			const recordId = String(args[0]);
 			injectedIds.add(recordId);
-			return { record: currentBtwRecords().find((r) => r.id === recordId) };
+			const record = currentBtwRecords().find((r) => r.id === recordId);
+			if (record) applyBtwRecordFrame({ record });
+			return { record };
 		},
 	};
 }

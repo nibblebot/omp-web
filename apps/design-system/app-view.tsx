@@ -3,6 +3,7 @@ import { unwrap } from "solid-js/store";
 import { App } from "../web/App";
 import { type ChatItem, setState, state } from "../web/state";
 import { nextChatId, resetChatIds } from "../web/store/chat";
+import { loadBtwNotes } from "../web/store/btw-notes";
 import { LAST_ROUTE_KEY } from "../web/store/deep-link";
 import { formatRoute, parseRoute } from "../web/store/route";
 import { settleAttachmentState } from "../web/store/transport";
@@ -115,6 +116,8 @@ export const AppView: Component = () => {
 	});
 	answerCannedTurns();
 	answerDemoSession();
+	// A real attach reads the session's side questions once its history is in; the page seeds the transcript itself.
+	loadBtwNotes();
 
 	const visited = new Map<string, AppSession>();
 	// `on`'s previous-input argument is unset on the first run after `defer`,
@@ -165,6 +168,7 @@ export const AppView: Component = () => {
 					}
 					setState({ transcriptPhase: "loaded", transcriptError: null, transcriptTarget: null });
 					settleAttachmentState();
+					loadBtwNotes();
 				});
 			},
 			{ defer: true },

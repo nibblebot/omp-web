@@ -16,29 +16,18 @@ import { createSignal } from "solid-js";
 import { state } from "../state";
 import { copyText } from "../text/clipboard";
 import { call, isSessionSwitchSupersession } from "./transport";
-import type { BtwInjectState } from "../text/btw-inject";
+import {
+	asBtwObject,
+	latestBtwTurn,
+	normalizeBtwRecord,
+	normalizeBtwTurn,
+	type BtwRecordView,
+	type BtwTurnView,
+} from "./slices/btw";
 
 // ---------------------------------------------------------------------------
 // View shapes (normalized from untrusted server payloads; never thrown).
 // ---------------------------------------------------------------------------
-
-export type BtwTurnStatus = "running" | "complete" | "cancelled" | "error" | "interrupted";
-
-export interface BtwTurnView {
-	question: string;
-	answer: string;
-	status: BtwTurnStatus;
-	createdAt: number;
-	updatedAt: number;
-	error?: string;
-	inject?: BtwInjectState;
-}
-
-export interface BtwRecordView extends BtwTurnView {
-	id: string;
-	leafId: string | null;
-	followUps?: BtwTurnView[];
-}
 
 export interface BtwTranscriptTurnView extends BtwTurnView {
 	key: string;
@@ -55,74 +44,16 @@ export interface BtwPromotePreviewView {
 	turns: number;
 }
 
-const TURN_STATUSES: ReadonlyArray<BtwTurnStatus> = [
-	"running",
-	"complete",
-	"cancelled",
-	"error",
-	"interrupted",
-];
-
-const INJECT_STATES: ReadonlyArray<BtwInjectState> = ["pending", "sending", "sent"];
-
 function errText(err: unknown): string {
 	return err instanceof Error ? err.message : String(err);
 }
 
-function asRecord(value: unknown): Record<string, unknown> | null {
-	return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : null;
-}
-
-function normalizeTurn(value: unknown): BtwTurnView | null {
-	const record = asRecord(value);
-	if (!record || typeof record.question !== "string" || typeof record.answer !== "string") {
-		return null;
-	}
-	const status =
-		typeof record.status === "string" &&
-		(TURN_STATUSES as ReadonlyArray<string>).includes(record.status)
-			? (record.status as BtwTurnStatus)
-			: "error";
-	const turn: BtwTurnView = {
-		question: record.question,
-		answer: record.answer,
-		status,
-		createdAt: typeof record.createdAt === "number" ? record.createdAt : 0,
-		updatedAt: typeof record.updatedAt === "number" ? record.updatedAt : 0,
-	};
-	if (typeof record.error === "string" && record.error) turn.error = record.error;
-	if ((INJECT_STATES as ReadonlyArray<unknown>).includes(record.inject)) {
-		turn.inject = record.inject as BtwInjectState;
-	}
-	return turn;
-}
-
-function normalizeRecord(value: unknown): BtwRecordView | null {
-	const turn = normalizeTurn(value);
-	const record = asRecord(value);
-	if (!turn || !record || typeof record.id !== "string" || !record.id) return null;
-	const view: BtwRecordView = {
-		...turn,
-		id: record.id,
-		leafId: typeof record.leafId === "string" ? record.leafId : null,
-	};
-	if (Array.isArray(record.followUps)) {
-		const turns: BtwTurnView[] = [];
-		for (const item of record.followUps) {
-			const followUp = normalizeTurn(item);
-			if (followUp) turns.push(followUp);
-		}
-		if (turns.length > 0) view.followUps = turns;
-	}
-	return view;
-}
-
 function normalizeRecords(data: unknown): { records: BtwRecordView[]; total: number } {
-	const root = asRecord(data);
+	const root = asBtwObject(data);
 	const list = root !== null && Array.isArray(root.records) ? root.records : [];
 	const records: BtwRecordView[] = [];
 	for (const item of list) {
-		const view = normalizeRecord(item);
+		const view = normalizeBtwRecord(item);
 		if (view) records.push(view);
 	}
 	const total = root !== null && typeof root.total === "number" ? root.total : records.length;
@@ -130,8 +61,8 @@ function normalizeRecords(data: unknown): { records: BtwRecordView[]; total: num
 }
 
 function normalizeTranscriptTurn(value: unknown): BtwTranscriptTurnView | null {
-	const turn = normalizeTurn(value);
-	const record = asRecord(value);
+	const turn = normalizeBtwTurn(value);
+	const record = asBtwObject(value);
 	if (!turn || !record || typeof record.key !== "string" || typeof record.index !== "number") {
 		return null;
 	}
@@ -139,7 +70,7 @@ function normalizeTranscriptTurn(value: unknown): BtwTranscriptTurnView | null {
 }
 
 function normalizePreview(data: unknown, recordId: string): BtwPromotePreviewView | null {
-	const record = asRecord(data);
+	const record = asBtwObject(data);
 	if (!record || typeof record.eligible !== "boolean") return null;
 	return {
 		recordId: typeof record.recordId === "string" ? record.recordId : recordId,
@@ -157,7 +88,7 @@ function readTranscriptPage(data: unknown): {
 	total: number;
 	nextAfter?: string;
 } {
-	const root = asRecord(data);
+	const root = asBtwObject(data);
 	const list = root !== null && Array.isArray(root.turns) ? root.turns : [];
 	const turns: BtwTranscriptTurnView[] = [];
 	for (const item of list) {
@@ -173,13 +104,8 @@ function readTranscriptPage(data: unknown): {
 
 /** The record id from a btwStart / btwFollowUp result (`{record}`), or null. */
 export function btwRecordId(data: unknown): string | null {
-	const record = asRecord(asRecord(data)?.record);
+	const record = asBtwObject(asBtwObject(data)?.record);
 	return record !== null && typeof record.id === "string" && record.id ? record.id : null;
-}
-
-/** The newest turn of a record: its last follow-up, else the record itself. */
-export function latestBtwTurn(record: BtwRecordView): BtwTurnView {
-	return record.followUps?.at(-1) ?? record;
 }
 
 // ---------------------------------------------------------------------------
@@ -394,7 +320,7 @@ export function copyBtw(recordId: string): void {
 	setBtwHistoryNotice(null);
 	void call("btwCopy", [recordId])
 		.then((data) => {
-			const root = asRecord(data);
+			const root = asBtwObject(data);
 			const text = root !== null && typeof root.text === "string" ? root.text : "";
 			if (!text) {
 				setBtwHistoryNotice("Nothing to copy: this side question has no answer text yet.");
@@ -441,7 +367,7 @@ export async function promoteBtw(recordId: string): Promise<boolean> {
 	setBtwHistoryError(null);
 	try {
 		const data = await call("btwPromote", [recordId], 60_000);
-		if (asRecord(data)?.cancelled === true) {
+		if (asBtwObject(data)?.cancelled === true) {
 			setBtwHistoryNotice("A session hook cancelled the promotion; the transcript is unchanged.");
 			return false;
 		}
@@ -501,7 +427,7 @@ export async function injectBtw(recordId: string): Promise<boolean> {
 	try {
 		const data = await call("btwInject", [recordId], 60_000);
 		if (state.sessionId !== scope) return true;
-		const sent = normalizeRecord(asRecord(data)?.record);
+		const sent = normalizeBtwRecord(asBtwObject(data)?.record);
 		if (sent) {
 			setBtwHistoryRecords((records) =>
 				records.map((candidate) => (candidate.id === sent.id ? sent : candidate)),

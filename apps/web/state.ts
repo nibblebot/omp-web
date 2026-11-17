@@ -123,7 +123,19 @@ import {
 	settleCallResult,
 } from "./store/transport";
 import { createReviewState, resetReviewState } from "./store/slices/review";
-import { applyBtwEphemeralDelta, createBtwState } from "./store/slices/btw";
+import {
+	applyBtwEphemeralDelta,
+	createBtwNotesState,
+	createBtwState,
+	type BtwNoteItem,
+} from "./store/slices/btw";
+import {
+	applyBtwNoteDelta,
+	applyBtwRecordFrame,
+	clearBtwNotes,
+	loadBtwNotes,
+	withBtwNotes,
+} from "./store/btw-notes";
 import { createGoalState } from "./store/slices/goals";
 import { createIntegrationState, skillsPatch } from "./store/slices/integrations";
 import { createResumeState } from "./store/resume";
@@ -227,7 +239,8 @@ export type ChatItem =
 	| AdvisorItem
 	| { kind: "guestPrompt"; id: number; from: string; text: string }
 	| AgentMessageItem
-	| { kind: "notice"; id: number; level: string; message: string; command?: string };
+	| { kind: "notice"; id: number; level: string; message: string; command?: string }
+	| BtwNoteItem;
 
 export type ToolItem = Extract<ChatItem, { kind: "tool" }>;
 
@@ -690,6 +703,8 @@ export const [state, setState] = createStore({
 	// Phase 11: /btw side-panel session. streamId routes ephemeral_delta
 	// frames to this panel; the panel never appears in the transcript.
 	btw: createBtwState(),
+	// The side questions the transcript shows as notes, by record id (see store/btw-notes.ts).
+	btwNotes: createBtwNotesState(),
 	// finding #P1: aria-live announcement text, rendered into the always-mounted
 	// role="status" region in App.tsx. announce() dedupes identical consecutive
 	// text so a burst of the same transition doesn't re-announce.
@@ -793,11 +808,13 @@ export function loadHistory(messages: AgentMessage[]): void {
 	// store re-walk every prior item on each push: quadratic, ~400ms of main
 	// thread on a 2 MB transcript before the chat could paint.
 	const built = createHistoryBuilder(nextChatId).append(messages);
+	// The side questions asked in this session go back in where they were asked.
+	const builtItems = withBtwNotes(built.items);
 	// A re-attach of the session on screen (every reconnect that cannot resume,
 	// a history resync) sends the transcript again: items that did not change
 	// keep their objects, so their cards stay mounted (a switch emptied `items` first).
 	const shown = unwrap(state.items);
-	const items = shown.length === 0 ? built.items : keepUnchangedPrefix(shown, built.items);
+	const items = shown.length === 0 ? builtItems : keepUnchangedPrefix(shown, builtItems);
 	setState({
 		items,
 		live: { active: false, blocks: [] },
@@ -815,6 +832,8 @@ export function loadHistory(messages: AgentMessage[]): void {
 	});
 	// Calls still parked on a running job learn their outcome from the session's job list.
 	void reconcileBackgroundCards();
+	// The session says which side questions its transcript shows.
+	loadBtwNotes();
 }
 
 function applyState(s: WebSessionState, stats?: SessionStats): void {
@@ -1356,6 +1375,7 @@ function resetSessionView(): void {
 	});
 	clearSubagentTranscripts();
 	clearPendingDeltas();
+	clearBtwNotes();
 	// Same rationale as loadHistory: ids must not collide across transcripts.
 	resetChatIds();
 	setState({
@@ -1714,8 +1734,13 @@ export function connect(): void {
 				// rAF flush by streamId (frames append); the flush re-checks
 				// that this stream is still the panel's live one.
 				applyBtwEphemeralDelta(state.btw, frame, pendingEphemeral, scheduleFlush);
+				// A frame that names its record also streams the note, in every tab.
+				if (frame.recordId !== undefined) applyBtwNoteDelta(frame.recordId, frame.text);
 				break;
 			}
+			case "btw_record":
+				applyBtwRecordFrame(frame);
+				break;
 			case "call_result":
 				settleCallResult(frame);
 				break;

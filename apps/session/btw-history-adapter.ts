@@ -109,6 +109,8 @@ function toBtwRecordDto(record: BtwHistoryRecord): BtwRecordDto {
 export interface BtwPageCursor {
 	afterId?: string;
 	limit?: number;
+	/** Only topics asked on the session's current branch (the transcript notes): a branch of the session the topic was not asked on leaves it out. */
+	onBranch?: boolean;
 }
 
 export interface BtwRecordPage {
@@ -215,7 +217,10 @@ interface ActiveTurn {
 }
 
 export interface BtwTurnOptions {
-	onDelta?: (text: string) => void;
+	/** Streamed answer text, with the id of the record the turn belongs to. */
+	onDelta?: (text: string, recordId: string) => void;
+	/** The record's saved state after each checkpoint of this turn: running once it opens, then its settled state. */
+	onRecord?: (record: BtwRecordDto) => void;
 	signal?: AbortSignal;
 }
 
@@ -242,9 +247,19 @@ export class BtwHistoryService {
 		this.#sessionId = sessionId;
 	}
 
-	/** Stable id-paged record list, newest first (the store snapshot order). */
-	listBtwRecords(cursor?: BtwPageCursor): BtwRecordPage {
-		return pageRecords(this.#store.getRecords(), cursor);
+	/**
+	 * Stable id-paged record list, newest first (the store snapshot order). With
+	 * `cursor.onBranch`, `branchEntryIds` (the entry ids of the session's current branch)
+	 * limit it to topics asked there, as the TUI does when it puts notes back into the transcript.
+	 */
+	listBtwRecords(cursor?: BtwPageCursor, branchEntryIds?: ReadonlySet<string>): BtwRecordPage {
+		const records = this.#store.getRecords();
+		return pageRecords(
+			cursor?.onBranch === true && branchEntryIds
+				? records.filter((record) => record.leafId === null || branchEntryIds.has(record.leafId))
+				: records,
+			cursor,
+		);
 	}
 
 	/** Case-insensitive search across question/answer (plus follow-up turns),
@@ -361,6 +376,7 @@ export class BtwHistoryService {
 			// Initial checkpoint owns the topic lease; a rejection here never
 			// dispatched a model, so surface it directly (conflict = reopen).
 			await this.#store.upsert(record);
+			options.onRecord?.(toBtwRecordDto(this.findRecord(record.id) ?? record));
 			if (abort.signal.aborted || options.signal?.aborted) {
 				await this.#settleRunning(record.id, { status: "cancelled", updatedAt: Date.now() });
 				throw new Error("BTW turn aborted before it started.");
@@ -372,7 +388,7 @@ export class BtwHistoryService {
 				conversationKey,
 				onTextDelta: (delta) => {
 					partialAnswer += delta;
-					options.onDelta?.(delta);
+					options.onDelta?.(delta, record.id);
 				},
 				signal: abort.signal,
 			});
@@ -391,15 +407,18 @@ export class BtwHistoryService {
 					injects.set(getBtwTurnKey(settled), "ready");
 				}
 			}
-			return toBtwRecordDto(settled ?? this.findRecord(record.id)!);
+			const result = toBtwRecordDto(settled ?? this.findRecord(record.id)!);
+			options.onRecord?.(result);
+			return result;
 		} catch (error) {
 			const cancelled = abort.signal.aborted || options.signal?.aborted;
-			await this.#settleRunning(record.id, {
+			const failed = await this.#settleRunning(record.id, {
 				answer: partialAnswer,
 				status: cancelled ? "cancelled" : "error",
 				updatedAt: Date.now(),
 				...(cancelled ? {} : { error: error instanceof Error ? error.message : String(error) }),
 			});
+			if (failed) options.onRecord?.(toBtwRecordDto(failed));
 			throw cancelled ? new Error("BTW turn cancelled.") : error;
 		} finally {
 			options.signal?.removeEventListener("abort", onExternalAbort);

@@ -89,7 +89,7 @@ import {
 	spawnVibeWorker,
 	waitVibeWorkers,
 } from "./vibe-service";
-import { serviceFor } from "./btw-history-adapter";
+import { serviceFor, type BtwPageCursor, type BtwTurnOptions } from "./btw-history-adapter";
 import {
 	abortCompactionRun,
 	compactionRequestRefusal,
@@ -152,6 +152,34 @@ function activeRoleOf(session: AgentSession): string | undefined {
 	);
 	const cycle = session.getRoleModelCycle([...MODEL_ROLE_IDS, ...customRoles]);
 	return cycle?.models[cycle.currentIndex]?.role;
+}
+
+/**
+ * What a side turn streams to the attached tabs: its answer text as `ephemeral_delta` frames
+ * (keyed by the asking call's stream id, and by the record id so every tab's note can follow),
+ * and each saved state of its record as `btw_record` frames.
+ */
+function btwStreamHooks(
+	entry: SessionEntry,
+	streamId: number | undefined,
+): Pick<BtwTurnOptions, "onDelta" | "onRecord"> {
+	return {
+		onDelta: (text, recordId) => {
+			broadcastTo(entry.handle, {
+				type: "ephemeral_delta",
+				id: streamId ?? 0,
+				text,
+				recordId,
+			});
+		},
+		onRecord: (record) => {
+			broadcastTo(entry.handle, {
+				type: "btw_record",
+				record,
+				...(streamId !== undefined ? { streamId } : {}),
+			});
+		},
+	};
 }
 
 // ---------------------------------------------------------------------------
@@ -1039,7 +1067,15 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 			const reason = (a[0] as { reason?: unknown } | undefined)?.reason;
 			return abortCompactionRun(entry.session, reason);
 		},
-		btwList: async (entry, a) => (await serviceFor(entry.session)).listBtwRecords(a[0] as never),
+		btwList: async (entry, a) => {
+			const cursor = a[0] as BtwPageCursor | undefined;
+			// `onBranch` asks for the transcript's notes: only topics asked on the current branch.
+			const branch =
+				cursor?.onBranch === true
+					? new Set(entry.session.sessionManager.getBranch().map((node) => node.id))
+					: undefined;
+			return (await serviceFor(entry.session)).listBtwRecords(cursor, branch);
+		},
 		btwSearch: async (entry, a) =>
 			(await serviceFor(entry.session)).listBtwSearch(String(a[0] ?? ""), a[1] as never),
 		btwPage: async (entry, a) =>
@@ -1047,10 +1083,7 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 		btwStart: async (entry, a, streamId) => {
 			const service = await serviceFor(entry.session);
 			const record = await service.startBtwTurn(entry.session, String(a[0] ?? ""), {
-				onDelta: (text) => {
-					if (streamId !== undefined)
-						broadcastTo(entry.handle, { type: "ephemeral_delta", id: streamId, text });
-				},
+				...btwStreamHooks(entry, streamId),
 			});
 			return { record };
 		},
@@ -1058,23 +1091,23 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 			const service = await serviceFor(entry.session);
 			const record = await service.startBtwTurn(entry.session, String(a[1] ?? ""), {
 				recordId: String(a[0]),
-				onDelta: (text) => {
-					if (streamId !== undefined)
-						broadcastTo(entry.handle, { type: "ephemeral_delta", id: streamId, text });
-				},
+				...btwStreamHooks(entry, streamId),
 			});
 			return { record };
 		},
 		btwCancel: async (entry, a) => ({
 			record: await (await serviceFor(entry.session)).cancelBtwTurn(String(a[0])),
 		}),
-		btwInject: async (entry, a) => ({
-			record: await (
+		btwInject: async (entry, a) => {
+			const record = await (
 				await serviceFor(entry.session)
 			).injectBtw(entry.session, String(a[0]), {
 				onLateError: (err) => broadcast({ type: "error", error: String(err) }),
-			}),
-		}),
+			});
+			// Every tab's note shows the block as sent.
+			broadcastTo(entry.handle, { type: "btw_record", record });
+			return { record };
+		},
 		btwCopy: async (entry, a) => ({
 			text: (await serviceFor(entry.session)).copyBtwText(String(a[0])) ?? null,
 		}),

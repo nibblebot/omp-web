@@ -54,6 +54,10 @@ import {
 	UserCard,
 	UserCommandCard,
 } from "./cards";
+import { lazyComponent } from "../../ui/lazy";
+
+// Side-question notes are rare and not on the first paint: their card and its thread view load on first use.
+const BtwNoteCard = lazyComponent(() => import("./cards/BtwNoteCard").then((m) => m.BtwNoteCard));
 
 /** How many viewports of mounted content the reader keeps above the top of the screen before older items mount. */
 const LOAD_AHEAD_SCREENS = 2;
@@ -318,6 +322,9 @@ export const TranscriptStream: Component<{
 								</Match>
 								<Match when={item.kind === "advisor" && item}>
 									{(a) => <AdvisorCard item={a()} />}
+								</Match>
+								<Match when={item.kind === "btw" && item}>
+									{(note) => <BtwNoteCard item={note()} />}
 								</Match>
 								<Match when={item.kind === "guestPrompt" && item}>
 									{(guest) => <GuestPromptCard item={guest()} />}

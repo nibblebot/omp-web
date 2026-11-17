@@ -1,4 +1,5 @@
 import { setState, state } from "../state";
+import { pushToast } from "./toasts";
 import { call, isSessionSwitchSupersession } from "./transport";
 import { btwRecordId, refreshBtwHistory, selectBtwRecord } from "./btw-history";
 
@@ -42,9 +43,16 @@ function runBtwTurn(method: "btwStart" | "btwFollowUp", args: unknown[], questio
 		.catch((err) => {
 			if (state.sessionId !== scope || isSessionSwitchSupersession(err)) return;
 			if (state.btw?.streamId === streamId) {
-				setState("btw", (prev) =>
-					prev ? { ...prev, streaming: false, error: String(err) } : prev,
-				);
+				// The sheet shows its own live error; with it closed, a question that never
+				// started (no model, another one still answering) has no note, so say so.
+				if (state.modal === "btw") {
+					setState("btw", (prev) =>
+						prev ? { ...prev, streaming: false, error: String(err) } : prev,
+					);
+				} else {
+					setState("btw", null);
+					pushToast(`Side question failed: ${err instanceof Error ? err.message : String(err)}`);
+				}
 			}
 			refreshBtwHistory();
 		});

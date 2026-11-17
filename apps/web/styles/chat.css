@@ -1110,6 +1110,59 @@ pre {
 	text-decoration: underline;
 }
 
+/* --- Side questions (/btw notes in the transcript) --- */
+
+.btw-note {
+	align-self: stretch;
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3);
+	border: 1px solid var(--accent-border);
+	border-radius: var(--r-xl);
+	padding: var(--space-3) var(--space-5);
+}
+.btw-note-head {
+	display: flex;
+	align-items: baseline;
+	gap: var(--space-3);
+	min-width: 0;
+	background: none;
+	border: none;
+	padding: 0;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+.btw-note-label {
+	flex: none;
+	color: var(--accent);
+	font-weight: 600;
+}
+.btw-note-title {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.btw-note-status {
+	flex: none;
+	color: var(--muted);
+	font-size: var(--fs-sm);
+}
+.btw-note-head:hover .btw-note-label {
+	text-decoration: underline;
+}
+.btw-note-body {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3);
+}
+.btw-note-compose {
+	margin: 0;
+}
+
 /* --- Agent messages (another agent's IRC message to this session) --- */
 
 .agent-message {

@@ -522,12 +522,13 @@ export const LOCAL_COMMANDS: Record<string, (args: string) => void> = {
 	hotkeys: () => setState("modal", "hotkeys"),
 	exit: () => pushNotice("info", "Close this browser tab; the session persists."),
 	quit: () => pushNotice("info", "Close this browser tab; the session persists."),
-	// `/btw [question]`: a question starts a saved side turn and opens the sheet to
-	// show it; bare `/btw` opens the sheet on its history. Arguments never reach the transcript.
+	// `/btw [question]`: a question starts a saved side turn, answered in a note in the
+	// transcript where it was asked (the sheet stays shut); bare `/btw` opens the sheet on its
+	// history. Arguments never reach the transcript as a message.
 	btw: (args) => {
 		const d = btwDispatch(args);
 		if (d.kind === "ask") askBtw(d.question);
-		setState("modal", "btw");
+		else setState("modal", "btw");
 	},
 	goal: goalRouteArgs,
 	// Bare `/mcp` opens the Extensions dialog on the MCP tab; arguments follow the SDK's /mcp grammar and go to the agent.
