@@ -53,7 +53,7 @@ bun run install:omp-web             # build, pack, install into ~/.omp-web/insta
 
 | Path | Ownership |
 | --- | --- |
-| `apps/cli/` | Installed entrypoint, update, standalone collab relay (`relay.ts`) |
+| `apps/cli/` | Installed entrypoint, update, standalone collab relay (`relay.ts`), SDK-free fleet clients for scripts (`worktree.ts`, `prompt.ts`; address and sign-in in `fleet-client.ts` over `lib/runtime/fleet-endpoint.ts`) |
 | `apps/session/` | Session process, dispatch, client delivery (`client-delivery.ts`), callback/log mirroring |
 | `apps/fleet/` | Registry, workspace lifecycle (clone and host runtimes), callback pair (session dial-out), browser edge, control API, stats, project git sync |
 | `apps/web/` | `state.ts` facade, actions in `store/`, feature logic (`chat/`, `prompt/`, `subagents/`, `fleet-ui/`, ...), `ModalHost.tsx`, presentational `components/`, optional feature entries in `features/` (see Frontend invariants) |

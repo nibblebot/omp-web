@@ -102,6 +102,7 @@ import { createStatsApp } from "./stats-app";
 import type { StatsConfig } from "./stats-config";
 import { BrowserAuthStore, clearSessionCookie } from "./browser-auth";
 import { browserRequestAllowed, isLoopbackIp } from "#lib/runtime/browser-guard";
+import { DEFAULT_FLEET_PORT } from "#lib/runtime/fleet-endpoint";
 import { isJsonRequest, PRE_AUTH_IDLE_TIMEOUT_S } from "./browser-guard";
 import { SessionTransportRegistry } from "./session-transport";
 import { fleetWebSocket, type FleetSocketData } from "./fleet-websocket";
@@ -125,7 +126,7 @@ import { CloneControlApi, lifecycleStatus } from "./clone-control";
 import { compressJson } from "./http-compress";
 import { FleetOperations, OperationError, parseCloneSource } from "./operations";
 
-export const DEFAULT_PORT = 4722;
+export const DEFAULT_PORT = DEFAULT_FLEET_PORT;
 // Fleet log-store ack batching ("Session log
 // streaming"): log_ack controls ride the reserved transport stream once per
 // batch. Batches flush when the accumulated-chunk budget is hit or the

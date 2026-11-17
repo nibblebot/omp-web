@@ -20,7 +20,6 @@ describe("classifyCommand", () => {
 		[["rm-project"], "fleet"],
 		[["add-worktree"], "fleet"],
 		[["rm-worktree"], "fleet"],
-		[["prompt"], "fleet"],
 		[["preflight"], "fleet"],
 		[["control", "--port", "0"], "fleet"],
 		[["sessions", "--port", "4722"], "fleet"],
@@ -45,6 +44,14 @@ describe("classifyCommand", () => {
 	test("routes relay to the standalone collab relay", () => {
 		expect(classifyCommand(["relay"])).toBe("relay");
 		expect(classifyCommand(["relay", "--port", "4731"])).toBe("relay");
+	});
+
+	test("routes worktree and prompt to their own client targets", () => {
+		expect(classifyCommand(["worktree", "create", "--project", "/p", "--branch", "b"])).toBe(
+			"worktree",
+		);
+		expect(classifyCommand(["prompt"])).toBe("prompt");
+		expect(classifyCommand(["prompt", "d1", "hi", "--wait", "100"])).toBe("prompt");
 	});
 
 	test("routes update to its own target", () => {

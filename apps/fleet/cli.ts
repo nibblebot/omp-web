@@ -29,7 +29,8 @@
  *   omp-web rm-project <selector>
  *   omp-web add-worktree <project> <name> [--base ref] [--branch existing] [--no-start]
  *   omp-web rm-worktree <workspace-id> [--delete-branch <name>]
- *   omp-web prompt <selector> <text> [--wait <ms>]
+ *   omp-web prompt <selector> <text> [--wait <ms>]   (fan-out form; the
+ *                        single-session form is apps/cli/prompt.ts)
  *
  * Port resolution: `--port` flag, else OMP_FLEET_PORT, else 4722. For `ui`,
  * `--port` is the UI listen port (default 4723; OMP_FLEET_PORT does not apply)
@@ -48,6 +49,7 @@
 import { realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { LockHeldError } from "#lib/platform/file-lock";
+import { fleetPortFromEnv } from "#lib/runtime/fleet-endpoint";
 import { isInteractiveDesktop, openBrowser } from "#lib/platform/open-browser";
 import { loadConfig, resolveConfigPath } from "./config";
 import { offerFirstRunSetup } from "./first-run";
@@ -200,11 +202,11 @@ function portFlag(flags: Map<string, FlagValue>, name: string): number | undefin
 
 /** OMP_FLEET_PORT as a port (0-65535); undefined when unset or empty. */
 function envPort(): number | undefined {
-	const env = process.env.OMP_FLEET_PORT;
-	if (env === undefined || env === "") return undefined;
-	const n = Number(env);
-	if (Number.isInteger(n) && n >= 0 && n <= 65535) return n;
-	throw new CliError(`invalid OMP_FLEET_PORT: ${env}`);
+	try {
+		return fleetPortFromEnv();
+	} catch (err) {
+		throw new CliError(err instanceof Error ? err.message : String(err));
+	}
 }
 
 function isConnRefused(err: unknown): boolean {

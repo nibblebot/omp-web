@@ -9,9 +9,14 @@
  *
  *   omp-web [options] | omp-web control|ui|sessions|projects|profiles|spawn|
  *           add-project|add-clone|start|stop|remove|rm-project|
- *           add-worktree|rm-worktree|prompt|preflight
+ *           add-worktree|rm-worktree|preflight
  *                                     → fleet control-plane CLI (apps/fleet/cli.ts;
  *                                       bare = control plane + UI)
+ *   omp-web worktree create ...       → create a worktree + session through a running
+ *                                       fleet (apps/cli/worktree.ts)
+ *   omp-web prompt <workspace> <text> → send one prompt over the browser socket
+ *                                       (apps/cli/prompt.ts; fan-out selectors and
+ *                                       --wait stay in the fleet CLI)
  *   omp-web session [options]         → the omp-session process (apps/session/index.ts;
  *                                       the dynamic import IS the session process; wire
  *                                       API only, no web UI)
@@ -46,7 +51,6 @@ const FLEET_SUBCOMMANDS: Record<string, true> = {
 	"rm-project": true,
 	"add-worktree": true,
 	"rm-worktree": true,
-	prompt: true,
 	preflight: true,
 };
 
@@ -58,6 +62,8 @@ export type DispatchTarget =
 	| "log-relay"
 	| "update"
 	| "theme"
+	| "worktree"
+	| "prompt"
 	| "version"
 	| "help"
 	| "usage";
@@ -74,6 +80,8 @@ export function classifyCommand(argv: string[]): DispatchTarget {
 	if (cmd === "log-relay") return "log-relay";
 	if (cmd === "update") return "update";
 	if (cmd === "theme") return "theme";
+	if (cmd === "worktree") return "worktree";
+	if (cmd === "prompt") return "prompt";
 	if (cmd === undefined || cmd === "" || cmd.startsWith("-") || FLEET_SUBCOMMANDS[cmd])
 		return "fleet";
 	return "usage";
@@ -89,9 +97,16 @@ const USAGE = `usage: omp-web [options] | omp-web <command> [options]
   sessions | projects          list sessions / registered projects
   profiles                     list provider profiles
   spawn | add-project | add-clone | start | stop | remove
-  rm-project | add-worktree | rm-worktree | prompt | preflight
+  rm-project | add-worktree | rm-worktree | preflight
                                fleet control plane (missing arguments print
                                the command's usage)
+  worktree create --project <path> --branch <name> [--base <ref>] [--json]
+                               create a worktree + session through a running fleet;
+                               an existing worktree for the branch is reused
+  prompt <workspace-id | --cwd <path>> (<text> | --file <path> | -) [--json] [--timeout <s>]
+                               send one prompt to a session (woken if asleep) and
+                               exit once it is accepted. Fan-out: prompt <selector>
+                               <text> [--wait <ms>] with all, project:name or a glob
   session [options]            run one agent session process (no web UI)
   relay --port <n> [options]   run the collab relay that sessions publish rooms to
   update [--check] [--force] [--version x.y.z]
@@ -107,6 +122,13 @@ options (bare, control, ui):
                                opens only from an interactive local terminal
   --verbose                    bare, control: state/config paths and every
                                lifecycle event
+
+options (worktree, prompt):
+  --fleet <url>                fleet to talk to (env OMP_FLEET_URL; default loopback)
+  --port <n>                   loopback fleet port (default 4722, env OMP_FLEET_PORT)
+  --token <t>                  operator access token off loopback (env
+                               OMP_FLEET_BROWSER_TOKEN)
+  --timeout <s>                give up after this long (default 120)
 `;
 
 /** Version resolution lives in apps/cli/version.ts (shared with omp-web update). */
@@ -129,6 +151,22 @@ if (import.meta.main) {
 			// Dynamic like update: the theme parser graph loads only when selected.
 			const { main } = await import("./theme");
 			process.exit(await main(argv.slice(1)));
+			break;
+		}
+		case "worktree": {
+			// Dynamic like update: the fleet client graph loads only when selected.
+			const { main } = await import("./worktree");
+			process.exit(await main(argv.slice(1)));
+			break;
+		}
+		case "prompt": {
+			const { main } = await import("./prompt");
+			process.exit(
+				await main(argv.slice(1), {
+					// The fan-out form (`--wait`, `all`, `project:name`, globs) is the fleet CLI's.
+					legacy: async (args) => (await import("../fleet/cli")).main(["prompt", ...args]),
+				}),
+			);
 			break;
 		}
 		case "fleet": {
