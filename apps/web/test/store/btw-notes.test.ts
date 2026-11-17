@@ -231,4 +231,58 @@ describe("transcript notes", () => {
 		await answerList([wire("early", 520)]);
 		expect(noteIds()).toEqual(["early"]);
 	});
+
+	test("a reader that joins mid-answer starts from the text so far and appends the deltas after it", async () => {
+		dispatch({ type: "history", messages: messages() } as never);
+		await answerList([wire("r1", 300, { answer: "so far", status: "running" })]);
+		dispatch({ type: "ephemeral_delta", id: 6, text: " and more", recordId: "r1" } as never);
+		await flushMicrotasks();
+		expect(state.btwNotes.notes.r1!.record.answer).toBe("so far and more");
+	});
+
+	test("a read pages through nextAfter until every note is in", async () => {
+		dispatch({ type: "history", messages: messages() } as never);
+		const first = callsOf("btwList").at(-1)!;
+		dispatch(callResult(first.id, { records: [wire("r1", 300)], total: 2, nextAfter: "r1" }));
+		await flushMicrotasks();
+		expect(callsOf("btwList").map((cmd) => cmd.args)).toEqual([
+			[{ limit: 200, onBranch: true }],
+			[{ limit: 200, onBranch: true, afterId: "r1" }],
+		]);
+		expect(state.btwNotes.loaded).toBe(false);
+		await answerList([wire("r2", 520)]);
+		expect(noteIds()).toEqual(["r1", "r2"]);
+		expect(state.btwNotes.loaded).toBe(true);
+	});
+
+	test("a record a frame updated while the read ran stays as the frame left it", async () => {
+		dispatch({ type: "history", messages: messages() } as never);
+		dispatch({
+			type: "btw_record",
+			record: wire("r1", 300, { answer: "fresh", status: "running" }),
+		} as never);
+		// The read began before the frame, so what it holds is older.
+		await answerList([wire("r1", 300, { answer: "", status: "running" })]);
+		expect(state.btwNotes.notes.r1!.record.answer).toBe("fresh");
+		expect(noteIds()).toEqual(["r1"]);
+	});
+
+	test("a read that completes after a session switch is dropped", async () => {
+		dispatch({ type: "history", messages: messages() } as never);
+		const stale = callsOf("btwList").at(-1)!;
+		dispatch(attached("session-b"));
+		dispatch(callResult(stale.id, { records: [wire("old", 300)], total: 1 }));
+		await flushMicrotasks();
+		expect(state.btwNotes.notes.old).toBeUndefined();
+		expect(noteIds()).toEqual([]);
+		expect(state.btwNotes.loaded).toBe(false);
+	});
+
+	test("an answer that arrives after the notes were cleared is dropped by the read, not only by the call", async () => {
+		dispatch({ type: "history", messages: messages() } as never);
+		clearBtwNotes();
+		await answerList([wire("old", 300)]);
+		expect(state.btwNotes.notes.old).toBeUndefined();
+		expect(state.btwNotes.loaded).toBe(false);
+	});
 });

@@ -214,6 +214,8 @@ function assistantMessageWithReplyText(
 interface ActiveTurn {
 	abort: AbortController;
 	recordId: string;
+	/** The answer text streamed so far: the saved record holds none until the turn settles, so a reader that joins mid-answer gets it from here. */
+	partial: string;
 }
 
 export interface BtwTurnOptions {
@@ -247,13 +249,26 @@ export class BtwHistoryService {
 		this.#sessionId = sessionId;
 	}
 
+	/** The saved records as a reader sees them now: a running turn carries the answer streamed so far. */
+	#records(): readonly BtwHistoryRecord[] {
+		return this.#store.getRecords().map((record) => this.#withPartial(record));
+	}
+
+	#withPartial(record: BtwHistoryRecord): BtwHistoryRecord {
+		const active = this.#active.get(record.id);
+		if (!active || active.partial === "" || getBtwLatestTurn(record).status !== "running") {
+			return record;
+		}
+		return patchLatestBtwTurn(record, { answer: active.partial });
+	}
+
 	/**
 	 * Stable id-paged record list, newest first (the store snapshot order). With
 	 * `cursor.onBranch`, `branchEntryIds` (the entry ids of the session's current branch)
 	 * limit it to topics asked there, as the TUI does when it puts notes back into the transcript.
 	 */
 	listBtwRecords(cursor?: BtwPageCursor, branchEntryIds?: ReadonlySet<string>): BtwRecordPage {
-		const records = this.#store.getRecords();
+		const records = this.#records();
 		return pageRecords(
 			cursor?.onBranch === true && branchEntryIds
 				? records.filter((record) => record.leafId === null || branchEntryIds.has(record.leafId))
@@ -268,7 +283,7 @@ export class BtwHistoryService {
 		const needle = query.trim().toLowerCase();
 		if (!needle) return this.listBtwRecords(cursor);
 		return pageRecords(
-			this.#store.getRecords().filter((record) => matchesQuery(record, needle)),
+			this.#records().filter((record) => matchesQuery(record, needle)),
 			cursor,
 		);
 	}
@@ -279,9 +294,10 @@ export class BtwHistoryService {
 
 	/** Cursor-paged transcript of one record's turns (root + follow-ups) with
 	 * stable `<recordId>:t<index>` keys. Pure view over the mirrored record. */
-	pageBtwTurns(recordId: string, afterKey?: string, limit?: number): BtwTranscriptPage {
-		const record = this.findRecord(recordId);
-		if (!record) throw new Error(`BTW record not found: ${recordId}`);
+	pageBtwTurns(recordId: string, afterKey?: string | null, limit?: number): BtwTranscriptPage {
+		const saved = this.findRecord(recordId);
+		if (!saved) throw new Error(`BTW record not found: ${recordId}`);
+		const record = this.#withPartial(saved);
 		const turns = getBtwTurns(record).map((turn, index): BtwTranscriptTurn => {
 			const view: BtwTranscriptTurn = {
 				key: `${record.id}:t${index}`,
@@ -299,7 +315,7 @@ export class BtwHistoryService {
 		});
 		const capped = clampLimit(limit);
 		let start = 0;
-		if (afterKey !== undefined) {
+		if (afterKey !== undefined && afterKey !== null) {
 			const at = turns.findIndex((turn) => turn.key === afterKey);
 			start = at === -1 ? turns.length : at + 1;
 		}
@@ -370,8 +386,8 @@ export class BtwHistoryService {
 			abort.abort(options.signal?.reason);
 		};
 		options.signal?.addEventListener("abort", onExternalAbort, { once: true });
-		this.#active.set(record.id, { abort, recordId: record.id });
-		let partialAnswer = "";
+		const active: ActiveTurn = { abort, recordId: record.id, partial: "" };
+		this.#active.set(record.id, active);
 		try {
 			// Initial checkpoint owns the topic lease; a rejection here never
 			// dispatched a model, so surface it directly (conflict = reopen).
@@ -387,7 +403,7 @@ export class BtwHistoryService {
 				inject,
 				conversationKey,
 				onTextDelta: (delta) => {
-					partialAnswer += delta;
+					active.partial += delta;
 					options.onDelta?.(delta, record.id);
 				},
 				signal: abort.signal,
@@ -413,7 +429,7 @@ export class BtwHistoryService {
 		} catch (error) {
 			const cancelled = abort.signal.aborted || options.signal?.aborted;
 			const failed = await this.#settleRunning(record.id, {
-				answer: partialAnswer,
+				answer: active.partial,
 				status: cancelled ? "cancelled" : "error",
 				updatedAt: Date.now(),
 				...(cancelled ? {} : { error: error instanceof Error ? error.message : String(error) }),

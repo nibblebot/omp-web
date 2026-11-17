@@ -2,7 +2,7 @@ import type { BrowserUiContribution } from "#lib/wire/browser-ui-contract";
 import type { BrowserUiRequest } from "../../web/store/browser-ui";
 import type { BtwTranscriptTurnView } from "../../web/store/btw-history";
 import { applyBtwNoteDelta, applyBtwRecordFrame } from "../../web/store/btw-notes";
-import type { BtwRecordView } from "../../web/store/slices/btw";
+import type { BtwRecordView, BtwTurnView } from "../../web/store/slices/btw";
 import {
 	createCompactionState,
 	type CompactionSnapshot,
@@ -11,7 +11,7 @@ import {
 import { answerCalls, type CallHandlers } from "../session";
 import type { GraphNode, GraphPage } from "../../web/store/graph";
 import type { UiApprovalParams, WebSessionState } from "#lib/wire/protocol";
-import type { DebugEntry, state } from "../../web/state";
+import { state, type DebugEntry } from "../../web/state";
 import type { FleetDebug } from "../../web/fleet-ui/fleet-debug";
 import type { AskOption, AskQuestion, UiRequest } from "../../web/prompt/ask-types";
 import type {
@@ -617,9 +617,14 @@ export const btwHistoryRecords: BtwRecordView[] = [
 /** Records whose steering prompt a story or the demo sent through `btwInject` (reset by each seed). */
 const injectedIds = new Set<string>();
 
-/** Side questions asked through `btwStart` (and follow-ups added to them) since the last seed, newest first. */
+/** Side questions asked through `btwStart` since the last seed, newest first, and the session each was asked in. */
 let askedRecords: BtwRecordView[] = [];
+const askedIn = new Map<string, string>();
+/** Follow-up turns asked since the last seed, by record id: they join the seeded and the asked records alike. */
+const followUpTurns = new Map<string, BtwTurnView[]>();
 let nextAskedId = 1;
+/** The one session whose side questions are the seeded ones (the demo's); undefined in a story, where every call sees them. */
+let fixtureSession: string | undefined;
 
 const BTW_CANNED_ANSWER =
 	"The session answers side questions on its own model without touching the main transcript; promote one when it belongs there.";
@@ -630,31 +635,28 @@ const NOTE_IDS: ReadonlySet<string> = new Set(["btw_41", "btw_42"]);
 /** Wait `ms`: the canned answer arrives in pieces, as a model's would. */
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** The saved records as the session reports them now: a sent prompt reads as sent. */
+/** The saved records of the attached session as the session reports them now: a sent prompt reads as sent, asked follow-ups are in. */
 function currentBtwRecords(): BtwRecordView[] {
-	return [...askedRecords, ...btwHistoryRecords].map((record) =>
-		record.inject === "pending" && injectedIds.has(record.id)
-			? { ...record, inject: "sent" }
-			: record,
-	);
+	const session = state.sessionId ?? "";
+	const mine = (id: string, seeded: boolean): boolean =>
+		fixtureSession === undefined ||
+		(seeded ? session === fixtureSession : askedIn.get(id) === session);
+	return [
+		...askedRecords.filter((record) => mine(record.id, false)),
+		...btwHistoryRecords.filter((record) => mine(record.id, true)),
+	].map((record) => {
+		const extra = followUpTurns.get(record.id);
+		const withTurns = extra
+			? { ...record, followUps: [...(record.followUps ?? []), ...extra] }
+			: record;
+		return withTurns.inject === "pending" && injectedIds.has(record.id)
+			? { ...withTurns, inject: "sent" as const }
+			: withTurns;
+	});
 }
 
-/** A follow-up turn on a saved record: asked records gain it; seeded ones answer as they are. */
-function followUpRecord(recordId: string, question: string): BtwRecordView | undefined {
-	const index = askedRecords.findIndex((r) => r.id === recordId);
-	if (index < 0) return currentBtwRecords().find((r) => r.id === recordId);
-	const record = askedRecords[index]!;
-	const turn = {
-		question,
-		answer: BTW_CANNED_ANSWER,
-		status: "complete" as const,
-		createdAt: at(0),
-		updatedAt: at(0),
-	};
-	const updated = { ...record, followUps: [...(record.followUps ?? []), turn], updatedAt: at(0) };
-	askedRecords[index] = updated;
-	return updated;
-}
+/** The pieces a canned answer arrives in. */
+const cannedPieces = (): string[] => BTW_CANNED_ANSWER.match(/.{1,40}/g) ?? [];
 
 /** Transcript turns for one record (btwPage answer): the question, then each follow-up. */
 export function btwTranscriptFor(recordId: string): BtwTranscriptTurnView[] {
@@ -692,14 +694,15 @@ export function btwTranscriptFor(recordId: string): BtwTranscriptTurnView[] {
  * pending steering prompt sent. `injectRefusal` makes the send fail with that reason instead, as a
  * session that dropped the prompt would.
  */
-export function btwCalls(injectRefusal?: string): CallHandlers {
+export function btwCalls(injectRefusal?: string, session?: string): CallHandlers {
+	fixtureSession = session;
 	const find = (recordId: unknown) => currentBtwRecords().find((r) => r.id === String(recordId));
 	return {
 		btwList: (args) => {
 			// The transcript's notes ask for the topics of the current branch only.
 			const onBranch = (args[0] as { onBranch?: boolean } | undefined)?.onBranch === true;
 			const records = currentBtwRecords().filter(
-				(record) => !onBranch || NOTE_IDS.has(record.id) || record.id.startsWith("btw_demo_"),
+				(record) => !onBranch || NOTE_IDS.has(record.id) || askedIn.has(record.id),
 			);
 			return { records, total: records.length };
 		},
@@ -720,8 +723,9 @@ export function btwCalls(injectRefusal?: string): CallHandlers {
 				createdAt: at(0),
 				updatedAt: at(0),
 			};
+			askedIn.set(record.id, state.sessionId ?? "");
 			applyBtwRecordFrame({ record: { ...record, answer: "", status: "running" } });
-			for (const piece of BTW_CANNED_ANSWER.match(/.{1,40}/g) ?? []) {
+			for (const piece of cannedPieces()) {
 				await pause(60);
 				applyBtwNoteDelta(record.id, piece);
 			}
@@ -730,9 +734,31 @@ export function btwCalls(injectRefusal?: string): CallHandlers {
 			applyBtwRecordFrame({ record });
 			return { record };
 		},
-		btwFollowUp: (args) => {
-			const record = followUpRecord(String(args[0]), String(args[1] ?? ""));
-			if (record) applyBtwRecordFrame({ record });
+		btwFollowUp: async (args) => {
+			const id = String(args[0]);
+			const before = find(id);
+			if (!before) throw new Error(`BTW record not found: ${id}`);
+			const turn: BtwTurnView = {
+				question: String(args[1] ?? ""),
+				answer: BTW_CANNED_ANSWER,
+				status: "complete",
+				createdAt: at(0),
+				updatedAt: at(0),
+			};
+			applyBtwRecordFrame({
+				record: {
+					...before,
+					followUps: [...(before.followUps ?? []), { ...turn, answer: "", status: "running" }],
+				},
+			});
+			for (const piece of cannedPieces()) {
+				await pause(60);
+				applyBtwNoteDelta(id, piece);
+			}
+			await pause(120);
+			followUpTurns.set(id, [...(followUpTurns.get(id) ?? []), turn]);
+			const record = find(id);
+			applyBtwRecordFrame({ record });
 			return { record };
 		},
 		btwCancel: (args) => ({ record: find(args[0]) }),
@@ -772,6 +798,8 @@ export function btwCalls(injectRefusal?: string): CallHandlers {
 export function answerBtwHistory(injectRefusal?: string): void {
 	injectedIds.clear();
 	askedRecords = [];
+	askedIn.clear();
+	followUpTurns.clear();
 	answerCalls(btwCalls(injectRefusal));
 }
 

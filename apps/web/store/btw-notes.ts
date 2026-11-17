@@ -25,6 +25,12 @@ import { call, pushDebug } from "./transport";
 let framed = new Set<string>();
 /** Bumped by every read and reset; an answer of an older one is dropped. */
 let readEpoch = 0;
+/** Stream ids (the asking call's) a `btw_record` frame arrived for: the call's own failure is then already on the note. */
+const framedStreams = new Set<number>();
+/** Notes asked for per page of the read; the session pages the rest. */
+const NOTE_PAGE = 200;
+/** A bound on the read's pages, so a malformed cursor cannot loop for ever. */
+const MAX_NOTE_PAGES = 100;
 /** Answer text buffered for the next flush, by record id (frames append). */
 const pendingDeltas = new Map<string, string>();
 let flushScheduled = false;
@@ -82,9 +88,10 @@ function storeRecord(record: BtwRecordView, open: boolean): void {
  * becomes a new note at the transcript's end (open: it was asked just now); every later
  * state replaces the note's record in place, so the card follows the answer to its end.
  */
-export function applyBtwRecordFrame(frame: { record: unknown }): void {
+export function applyBtwRecordFrame(frame: { record: unknown; streamId?: number }): void {
 	const record = normalizeBtwRecord(frame.record);
 	if (!record) return;
+	if (frame.streamId !== undefined) framedStreams.add(frame.streamId);
 	// The saved record supersedes text still waiting for a flush.
 	pendingDeltas.delete(record.id);
 	framed.add(record.id);
@@ -131,24 +138,44 @@ function flushNoteDeltas(): void {
 	pendingDeltas.clear();
 }
 
+/** Whether a record frame came for the call that asked with `streamId`; forgets it, since the call has settled. */
+export function takeFramedStream(streamId: number): boolean {
+	return framedStreams.delete(streamId);
+}
+
+/** The session's notes for the current branch, every page; undefined when a newer read or a reset overtook this one. */
+async function readNotes(epoch: number): Promise<BtwRecordView[] | undefined> {
+	const records: BtwRecordView[] = [];
+	let afterId: string | undefined;
+	for (let page = 0; page < MAX_NOTE_PAGES; page++) {
+		const data = await call("btwList", [
+			{ limit: NOTE_PAGE, onBranch: true, ...(afterId !== undefined ? { afterId } : {}) },
+		]);
+		if (epoch !== readEpoch) return undefined;
+		const root = data as { records?: unknown; nextAfter?: unknown } | null;
+		for (const raw of Array.isArray(root?.records) ? root.records : []) {
+			const record = normalizeBtwRecord(raw);
+			if (record) records.push(record);
+		}
+		if (typeof root?.nextAfter !== "string") break;
+		afterId = root.nextAfter;
+	}
+	return records;
+}
+
 /**
- * Read the attached session's notes (`btwList` with `onBranch`: the topics asked on its
- * current branch) and place them into the transcript. A note the session no longer lists
- * (another branch now, a new session) leaves; notes restored here start folded. The notes of
- * a session process that predates the call stay as they are.
+ * Read the attached session's notes (`btwList` with `onBranch`, every page: the topics asked on
+ * its current branch) and place them into the transcript. A note the session no longer lists
+ * (another branch now, a new session) leaves; notes restored here start folded. A record a
+ * frame updated while the read ran is newer than the read, so the read leaves it be. An answer
+ * for a session left behind is dropped.
  */
 export function loadBtwNotes(): void {
 	const epoch = ++readEpoch;
 	framed = new Set();
-	void call("btwList", [{ limit: 200, onBranch: true }])
-		.then((data) => {
-			if (epoch !== readEpoch) return;
-			const list = (data as { records?: unknown } | null)?.records;
-			const records: BtwRecordView[] = [];
-			for (const raw of Array.isArray(list) ? list : []) {
-				const record = normalizeBtwRecord(raw);
-				if (record) records.push(record);
-			}
+	readNotes(epoch)
+		.then((records) => {
+			if (records === undefined || epoch !== readEpoch) return;
 			const listed = new Set(records.map((record) => record.id));
 			setState(
 				"btwNotes",
@@ -159,7 +186,13 @@ export function loadBtwNotes(): void {
 					}
 				}),
 			);
-			for (const record of records) storeRecord(record, false);
+			for (const record of records) {
+				if (framed.has(record.id)) continue;
+				// Text buffered before this answer arrived is in the record already: the session
+				// sends frames in the order it made them, and the answer carries the text so far.
+				pendingDeltas.delete(record.id);
+				storeRecord(record, false);
+			}
 			setState("btwNotes", "loaded", true);
 			const shown = unwrap(state.items);
 			const placed = placeBtwNotes(shown, noteRecords(), nextChatId);
@@ -175,6 +208,7 @@ export function loadBtwNotes(): void {
 export function clearBtwNotes(): void {
 	readEpoch++;
 	framed = new Set();
+	framedStreams.clear();
 	pendingDeltas.clear();
 	setState("btwNotes", createBtwNotesState());
 }

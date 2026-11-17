@@ -1,7 +1,7 @@
 import { setState, state } from "../state";
 import { copyText } from "../text/clipboard";
 import { followUpBtw } from "./btw";
-import { btwInjectFailure, injectBtw, selectBtwRecord, stopBtwTurn } from "./btw-history";
+import { selectBtwRecord, stopBtwTurn } from "./btw-history";
 import { asBtwObject, latestBtwTurn } from "./slices/btw";
 import { pushToast } from "./toasts";
 import { call, isSessionSwitchSupersession } from "./transport";
@@ -50,13 +50,6 @@ export async function copyNote(recordId: string): Promise<void> {
 		if (!isSessionSwitchSupersession(error))
 			pushToast(`Could not copy the answer: ${String(error)}`);
 	}
-}
-
-/** Send the note's steering prompt to the main session; a refusal is reported and the same call retries. */
-export async function injectNote(recordId: string): Promise<void> {
-	if (await injectBtw(recordId)) return;
-	const failure = btwInjectFailure();
-	if (failure) pushToast(`Not sent: ${failure.message}`);
 }
 
 /**

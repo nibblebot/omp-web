@@ -1,4 +1,5 @@
 import { setState, state } from "../state";
+import { takeFramedStream } from "./btw-notes";
 import { pushToast } from "./toasts";
 import { call, isSessionSwitchSupersession } from "./transport";
 import { btwRecordId, refreshBtwHistory, selectBtwRecord } from "./btw-history";
@@ -34,24 +35,29 @@ function runBtwTurn(method: "btwStart" | "btwFollowUp", args: unknown[], questio
 	void call(method, args, 0, streamId)
 		.then((result) => {
 			if (state.sessionId !== scope) return;
+			takeFramedStream(streamId);
 			const owned = state.btw?.streamId === streamId;
 			if (owned) setState("btw", null);
 			refreshBtwHistory();
 			const id = btwRecordId(result);
-			if (owned && id !== null) selectBtwRecord(id);
+			// The sheet opens on the answer it was asked in; a note answers in the transcript instead.
+			if (owned && id !== null && state.modal === "btw") selectBtwRecord(id);
 		})
 		.catch((err) => {
 			if (state.sessionId !== scope || isSessionSwitchSupersession(err)) return;
+			// A question the session saved has a note that shows how it ended (a Stop, an error);
+			// only one that never started (no model, another still answering) has none to say so.
+			const noted = takeFramedStream(streamId);
 			if (state.btw?.streamId === streamId) {
-				// The sheet shows its own live error; with it closed, a question that never
-				// started (no model, another one still answering) has no note, so say so.
 				if (state.modal === "btw") {
 					setState("btw", (prev) =>
 						prev ? { ...prev, streaming: false, error: String(err) } : prev,
 					);
 				} else {
 					setState("btw", null);
-					pushToast(`Side question failed: ${err instanceof Error ? err.message : String(err)}`);
+					if (!noted) {
+						pushToast(`Side question failed: ${err instanceof Error ? err.message : String(err)}`);
+					}
 				}
 			}
 			refreshBtwHistory();

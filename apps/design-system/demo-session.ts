@@ -24,7 +24,7 @@ import { projectCommands } from "./fixtures/roster-seed";
 import { promptCacheFixture } from "./fixtures/prompt-cache";
 import { shellVizOfCommand, shellVizReplayAt, shellVizRetry } from "./fixtures/shell-viz";
 import { newWorkspaceCommands } from "./fixtures/new-workspace";
-import { SCREEN_WORKSPACE_ID, screenSubagents } from "./fixtures/screen";
+import { SCREEN_SESSION_ID, SCREEN_WORKSPACE_ID, screenSubagents } from "./fixtures/screen";
 import { sessionSettingsModel, settingsCalls } from "./fixtures/settings";
 import {
 	argRecord,
@@ -525,7 +525,8 @@ function turnCalls(): CallHandlers {
 export function answerDemoSession(): void {
 	addCalls({
 		...activityCalls(),
-		...btwCalls(),
+		// The seeded side questions belong to the screen session; another session starts with none.
+		...btwCalls(undefined, SCREEN_SESSION_ID),
 		...settingsCalls(sessionSettingsModel()),
 		...modelCalls(),
 		...extensionStateCalls(),

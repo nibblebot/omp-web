@@ -36,7 +36,9 @@ function record(id: string, leafId: string | null, createdAt: number): BtwHistor
 	};
 }
 
-async function openFixture(): Promise<SessionEntry> {
+type Turn = (args: { onTextDelta: (delta: string) => void }) => Promise<unknown>;
+
+async function openFixture(runTurn?: Turn): Promise<SessionEntry> {
 	const artifactsDir = tempDir("omp-btw-notes-");
 	const seed = await BtwHistoryStore.open(artifactsDir, SESSION_ID);
 	await seed.upsert(record("on-branch", "leaf-1", 1000));
@@ -53,14 +55,19 @@ async function openFixture(): Promise<SessionEntry> {
 			getBranch: () => [{ id: "root" }, { id: "leaf-1" }],
 			ensureOnDisk: async () => {},
 		},
-		runEphemeralTurn: async (args: { onTextDelta: (delta: string) => void }) => {
-			args.onTextDelta("fresh ");
-			args.onTextDelta("answer");
-			return {
-				replyText: "fresh answer",
-				assistantMessage: { role: "assistant", content: [{ type: "text", text: "fresh answer" }] },
-			};
-		},
+		runEphemeralTurn:
+			runTurn ??
+			(async (args) => {
+				args.onTextDelta("fresh ");
+				args.onTextDelta("answer");
+				return {
+					replyText: "fresh answer",
+					assistantMessage: {
+						role: "assistant",
+						content: [{ type: "text", text: "fresh answer" }],
+					},
+				};
+			}),
 	} as unknown as AgentSession;
 	return { session, handle: "s1" } as unknown as SessionEntry;
 }
@@ -148,5 +155,79 @@ describe("btwStart frames", () => {
 			followUps: [{ question: "and then?", status: "running" }],
 		});
 		expect(records[1]!.record.followUps![0]).toMatchObject({ status: "complete" });
+	});
+});
+
+describe("a reader that joins mid-answer", () => {
+	type Page = {
+		records: Array<{
+			id: string;
+			answer: string;
+			status: string;
+			followUps?: Array<{ answer: string }>;
+		}>;
+	};
+
+	test("btwList, btwSearch and btwPage carry the answer streamed so far, then the settled one", async () => {
+		const streamed = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		const entry = await openFixture(async (args) => {
+			args.onTextDelta("The answer ");
+			args.onTextDelta("so far");
+			streamed.resolve();
+			await release.promise;
+			return {
+				replyText: "The answer so far, done",
+				assistantMessage: { role: "assistant", content: [{ type: "text", text: "x" }] },
+			};
+		});
+		const table = methods();
+		const asked = table.btwStart!(entry, ["a long question"], 1) as Promise<{
+			record: { id: string };
+		}>;
+		await streamed.promise;
+
+		const listed = (await table.btwList!(entry, [{ limit: 50 }])) as Page;
+		const running = listed.records.find((item) => item.status === "running")!;
+		expect(running.answer).toBe("The answer so far");
+
+		const searched = (await table.btwSearch!(entry, ["long question", { limit: 50 }])) as Page;
+		expect(searched.records[0]!.answer).toBe("The answer so far");
+
+		const thread = (await table.btwPage!(entry, [running.id, null, 20])) as {
+			turns: Array<{ answer: string }>;
+		};
+		expect(thread.turns[0]!.answer).toBe("The answer so far");
+
+		release.resolve();
+		const settled = (await asked).record;
+		expect(settled).toMatchObject({ status: "complete", answer: "The answer so far, done" });
+		const after = (await table.btwList!(entry, [{ limit: 50 }])) as Page;
+		expect(after.records.find((item) => item.id === running.id)!.answer).toBe(
+			"The answer so far, done",
+		);
+	});
+
+	test("a follow-up's streamed text lands on its own turn, never the first", async () => {
+		const streamed = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		const entry = await openFixture(async (args) => {
+			args.onTextDelta("second ");
+			streamed.resolve();
+			await release.promise;
+			return {
+				replyText: "second turn",
+				assistantMessage: { role: "assistant", content: [{ type: "text", text: "x" }] },
+			};
+		});
+		const table = methods();
+		const asked = table.btwFollowUp!(entry, ["on-branch", "and then?"], 2);
+		await streamed.promise;
+		const listed = (await table.btwList!(entry, [{ limit: 50 }])) as Page;
+		const record = listed.records.find((item) => item.id === "on-branch")!;
+		expect(record.answer).toBe("answer on-branch");
+		expect(record.followUps![0]!.answer).toBe("second ");
+		release.resolve();
+		await asked;
 	});
 });

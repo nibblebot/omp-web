@@ -171,15 +171,20 @@ function stopBtwPoll(): void {
  * keep polling; a running to settled flip reloads the open thread. The live
  * stream of this tab (state.btw) never polls: its settle path refreshes.
  */
-function applyRecords(records: BtwRecordView[], total: number, scope: string): void {
+function applyRecords(page: BtwRecordView[], total: number, scope: string): void {
+	let records = page;
+	const selected = btwSelectedId();
+	if (selected !== null && !records.some((record) => record.id === selected)) {
+		// A note opened in the sheet can be older than the page the list holds: the transcript's own
+		// copy of it (kept current by the session's frames) stands in, so the thread stays open.
+		const pinned = btwSearchQuery().trim() ? undefined : state.btwNotes.notes[selected]?.record;
+		if (pinned) records = [...records, pinned];
+		else setBtwSelectedId(null);
+	}
 	setBtwHistoryRecords(records);
 	setBtwHistoryTotal(total);
 	const open = records.find((record) => record.id === btwTranscript().recordId);
 	if (open) setBtwTranscript((current) => syncTranscriptInject(current, open));
-	const selected = btwSelectedId();
-	if (selected !== null && !records.some((record) => record.id === selected)) {
-		setBtwSelectedId(null);
-	}
 	const nowRunning = new Set(
 		records
 			.filter((record) => latestBtwTurn(record).status === "running")
@@ -418,7 +423,10 @@ export function syncTranscriptInject<
  * calling this again retries. Resolves true once the session admitted the prompt.
  */
 export async function injectBtw(recordId: string): Promise<boolean> {
-	const record = btwHistoryRecords().find((candidate) => candidate.id === recordId);
+	// The transcript's note of the record is the session's latest saved copy; the sheet's list may hold an older page of it or none.
+	const record =
+		state.btwNotes.notes[recordId]?.record ??
+		btwHistoryRecords().find((candidate) => candidate.id === recordId);
 	const key = btwInjectKey(recordId, record?.followUps?.length ?? 0);
 	if (btwInjecting().has(key)) return false;
 	const scope = state.sessionId;

@@ -5,12 +5,16 @@ import {
 	btwBusy,
 	copyNote,
 	followUpNote,
-	injectNote,
 	openNoteInHistory,
 	stopNote,
 } from "../../../../store/btw-note-actions";
 import { setBtwNoteOpen } from "../../../../store/btw-notes";
-import { btwInjectFailure, btwInjectKey, btwInjecting } from "../../../../store/btw-history";
+import {
+	btwInjectFailure,
+	btwInjectKey,
+	btwInjecting,
+	injectBtw,
+} from "../../../../store/btw-history";
 import { btwTurnsOf, latestBtwTurn, type BtwNoteItem } from "../../../../store/slices/btw";
 import { btwInjectDisplay } from "../../../../text/btw-inject";
 import { BtwTurn, btwStatusLabel } from "../../../requests/BtwTurn";
@@ -84,7 +88,7 @@ export const BtwNoteCard: Component<{ item: BtwNoteItem }> = (props) => {
 													? btwInjectFailure()?.message
 													: undefined
 											}
-											onSend={() => void injectNote(record().id)}
+											onSend={() => void injectBtw(record().id)}
 										/>
 									)}
 								</For>

@@ -1,14 +1,15 @@
 import { BtwNoteCard } from "../../../../../web/components/chat/transcript/cards/BtwNoteCard";
 import { setState } from "../../../../../web/state";
 import type { BtwRecordView } from "../../../../../web/store/slices/btw";
+import { injectBtw } from "../../../../../web/store/btw-history";
 import { answerBtwHistory, btwHistoryRecords } from "../../../../fixtures/dialogs";
 import { defineStory } from "../../../../registry";
 
 const record = (id: string): BtwRecordView => btwHistoryRecords.find((r) => r.id === id)!;
 
 /** Show one saved side question as a note of the attached session, with the session calls its buttons make answered. */
-const note = (value: BtwRecordView, open: boolean) => () => {
-	answerBtwHistory();
+const note = (value: BtwRecordView, open: boolean, refusal?: string) => () => {
+	answerBtwHistory(refusal);
 	setState("btwNotes", { loaded: true, notes: { [value.id]: { record: value, open } } });
 };
 
@@ -80,6 +81,16 @@ export default defineStory({
 				"The main session admitted the prompt: the block turns green and cannot be sent again.",
 			seed: note(record("btw_46"), true),
 			render: () => view(record("btw_46")),
+		},
+		{
+			name: "Steering prompt refused",
+			description:
+				"The session dropped the send: the block is pending again with the reason and Retry.",
+			seed: () => {
+				note(record("btw_45"), true, "Prompt dropped before provider dispatch.")();
+				void injectBtw("btw_45");
+			},
+			render: () => view(record("btw_45")),
 		},
 		{
 			name: "Interrupted",

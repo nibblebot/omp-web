@@ -39,6 +39,8 @@ import {
 
 /** Roster id of the session the screen is attached to (the ready, attached row). */
 export const SCREEN_WORKSPACE_ID = "dmn_a002";
+/** The session id of the screen session (the demo's first). */
+export const SCREEN_SESSION_ID = "sess_09a41c";
 
 const MIN = 60_000;
 
@@ -66,7 +68,7 @@ export const screenSlashCommands: AvailableSlashCommand[] = [
 /** Agent SessionStats mirror shown by the SessionConfigBar cost segment (cost, tokens in and out). */
 export const screenStats: SessionStats = {
 	sessionFile: "/home/joshua/.omp/sessions/omp-web/2026-10-09T09-40-12.jsonl",
-	sessionId: "sess_09a41c",
+	sessionId: SCREEN_SESSION_ID,
 	userMessages: 6,
 	assistantMessages: 14,
 	toolCalls: 19,
@@ -105,7 +107,7 @@ export const screenTodoPhases: typeof state.todoPhases = [
 /** Per-session store fields of the screen session: restored when the App view attaches to `dmn_a002`. */
 export const screenSessionView: AppSessionView = {
 	readyAt: FIXTURE_NOW - 22 * MIN,
-	sessionId: "sess_09a41c",
+	sessionId: SCREEN_SESSION_ID,
 	sessionName: "DEMO: Add copy button to code fences",
 	sessionFile: screenStats.sessionFile,
 	model: claude,
