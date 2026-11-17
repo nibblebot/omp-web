@@ -18,9 +18,11 @@ import {
 	type ShellVizPresentation,
 	type ShellVizRow,
 } from "@oh-my-pi/pi-wire";
+import { RunTrace } from "@oh-my-pi/pi-natives";
 import {
 	defaultShellVizPreferences,
 	readShellPresentation,
+	type ShellVisualizationSource,
 	shellVisualization,
 } from "@oh-my-pi/pi-tui/tools/shell-viz";
 import type {
@@ -30,7 +32,7 @@ import type {
 	ShellVizTone,
 	ShellVizVariableDto,
 } from "#lib/wire/protocol";
-import { runningShellTrace } from "./client-delivery";
+import { runningShellTrace, streamingToolCall } from "./client-delivery";
 import type { SessionEntry } from "./session-entry";
 
 type ShellVizMethod = (entry: SessionEntry, args: unknown[]) => Promise<unknown>;
@@ -162,19 +164,22 @@ function fitRows(rows: ShellVizRowDto[]): { rows: ShellVizRowDto[]; omitted: num
 }
 
 /**
- * The SDK's presentation of `trace` as the web's DTO: Pseudo and Raw rows with failure marks and
+ * The SDK's presentation of a run as the web's DTO: Pseudo and Raw rows with failure marks and
  * variable values, cut to {@link SHELL_VIZ_VIEW_BYTES} per rendering. `cursor` replays the first N
- * retained history records (clamped to the journal; absent: the end). The captured output is not
- * part of it (the card already shows the result's output). Throws when the native engine cannot
- * render the trace.
+ * retained history records (clamped to the journal; absent: the end). `trace` is absent for a call
+ * that has not started, whose `source` is then a bare `RunTrace` over its script; `streaming` marks
+ * a command whose arguments are still arriving, so the engine draws its unfinished end as it will
+ * continue. The captured output is not part of it (the card already shows the result's output).
  */
-export function shellVizDto(trace: ShellTrace, cursor?: number): ShellVizDto {
-	const length = trace.history?.length ?? 0;
+function presentShellViz(
+	source: ShellVisualizationSource,
+	trace: ShellTrace | undefined,
+	cursor: number | undefined,
+	streaming: boolean,
+): ShellVizDto {
+	const length = trace?.history?.length ?? 0;
 	const at =
 		cursor === undefined || length === 0 ? undefined : Math.min(length, Math.max(0, cursor));
-	const source = shellVisualization(trace);
-	// The engine rejected the snapshot (e.g. a `tool_result` hook rewrote `script`).
-	if (!source) throw new Error("the native engine cannot restore this trace");
 	const render = (view: "pseudo" | "raw"): ShellVizPresentation =>
 		readShellPresentation(
 			source,
@@ -184,16 +189,19 @@ export function shellVizDto(trace: ShellTrace, cursor?: number): ShellVizDto {
 				...(at === undefined || at >= length ? {} : { cursor: at }),
 			},
 			trace,
+			undefined,
+			streaming,
 		);
 	const pseudo = render("pseudo");
 	const raw = render("raw");
 	const fittedPseudo = fitRows(pseudo.rows.map((row) => rowDto(row, pseudo)));
 	const fittedRaw = fitRows(raw.rows.map((row) => rowDto(row, raw)));
 	const { timeline } = pseudo;
+	const status = trace?.status;
 	return {
 		available: true,
-		running: trace.status === undefined,
-		...(trace.status === undefined ? {} : { status: trace.status }),
+		running: status === undefined,
+		...(status === undefined ? {} : { status }),
 		pseudo: fittedPseudo.rows,
 		raw: fittedRaw.rows,
 		timeline: {
@@ -208,6 +216,27 @@ export function shellVizDto(trace: ShellTrace, cursor?: number): ShellVizDto {
 			? { omittedRows: { pseudo: fittedPseudo.omitted, raw: fittedRaw.omitted } }
 			: {}),
 	};
+}
+
+/**
+ * The presentation of the run `trace` snapshots (a command that has started: its script is
+ * complete, so it never renders as streaming). Throws when the native engine cannot render the trace.
+ */
+export function shellVizDto(trace: ShellTrace, cursor?: number): ShellVizDto {
+	const source = shellVisualization(trace);
+	// The engine rejected the snapshot (e.g. a `tool_result` hook rewrote `script`).
+	if (!source) throw new Error("the native engine cannot restore this trace");
+	return presentShellViz(source, trace, cursor, false);
+}
+
+/**
+ * The presentation of a call that has no trace yet, from its `script`. The model is still writing
+ * the call's arguments (the TUI's rule: no trace and the arguments incomplete), so the engine
+ * renders the script as streaming: an open heredoc, `$(`, loop or `$((` reads as the command that
+ * will complete it, and a trailing `&` is not yet a background spawn.
+ */
+export function streamingShellVizDto(script: string): ShellVizDto {
+	return presentShellViz(new RunTrace(script), undefined, undefined, true);
 }
 
 /** What a lookup found: `found` says the transcript has the bash call; `trace` is what it carries, untrusted. */
@@ -316,6 +345,14 @@ function parseArgs(args: unknown[]): { toolCallId: string; subagentId?: string; 
 	};
 }
 
+/** The command a bash call in the assistant message still being written has so far, if it has any. */
+function streamingBashScript(entry: SessionEntry, toolCallId: string): string | undefined {
+	const call = streamingToolCall(entry, toolCallId);
+	if (call?.name !== "bash") return undefined;
+	const command = field(call.arguments, "command");
+	return typeof command === "string" && command !== "" ? command : undefined;
+}
+
 /** The visualization of one bash call; every miss is an `available: false` answer. */
 export async function shellVisualizationOf(
 	entry: SessionEntry,
@@ -340,7 +377,13 @@ export async function shellVisualizationOf(
 			lookup = { found: false };
 		}
 	}
-	if (!lookup.found) return { available: false, reason: "unknown_call" };
+	if (!lookup.found) {
+		// A call whose arguments the model is still writing has no trace and no result yet.
+		const script = subagentId === undefined ? streamingBashScript(entry, toolCallId) : undefined;
+		return script === undefined
+			? { available: false, reason: "unknown_call" }
+			: streamingShellVizDto(script);
+	}
 	if (lookup.trace === undefined || lookup.trace === null)
 		return { available: false, reason: "no_trace" };
 	if (!isShellTrace(lookup.trace)) return { available: false, reason: "invalid_trace" };

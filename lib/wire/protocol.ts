@@ -2509,6 +2509,7 @@ export type ShellVizUnavailableReason =
  * and cut to an answer that fits the callback envelope; the browser never receives the raw trace. A settled bash
  * result's `details.shellTrace === true` (in `tool_execution_end`, history frames and subagent transcript pages) says
  * the call has one to ask for; a running call's updates carry no `details`, so a running bash call may always be asked.
+ * A call whose arguments the model is still writing (no trace yet) is answered from its partial `command` as a running call whose unfinished end is drawn as it will continue (SDK `streaming`); a started call never is.
  * Args `[{ toolCallId, subagentId?, cursor? }]`: `subagentId` names a subagent (absent: this session's own call),
  * `cursor` replays the first N retained history records (0..`timeline.length`; absent: the end).
  */

@@ -16,7 +16,7 @@ import { getAgentDir, setAgentDir } from "@oh-my-pi/pi-utils";
 import { cleanupTempDirs, tempDir } from "#lib/testkit/temp-dir.testkit";
 import { ENVELOPE_MAX_BYTES } from "#lib/wire/callback-protocol";
 import { READ_ONLY_METHODS, type ShellVizDto } from "#lib/wire/protocol";
-import { toWireEvent } from "../client-delivery";
+import { toWireEvent, trackStreamingAssistant } from "../client-delivery";
 import type { SessionEntry } from "../session-entry";
 import {
 	createShellVizMethods,
@@ -230,6 +230,76 @@ describe("running calls", () => {
 			await ask(entryWith([toolResult("run-1", result.details)], handle), { toolCallId: "run-1" }),
 		);
 		expect(settledAnswer.running).toBe(false);
+	});
+});
+
+describe("calls whose arguments are still streaming", () => {
+	/** The assistant message as the SDK streams it: a bash call whose `command` is cut mid-way. */
+	const streamingCall = (entry: SessionEntry, id: string, command: string) =>
+		trackStreamingAssistant(entry, {
+			type: "message_update",
+			message: {
+				role: "assistant",
+				content: [{ type: "toolCall", id, name: "bash", arguments: { command } }],
+			},
+		} as unknown as AgentSessionEvent);
+
+	const pseudoText = (answer: ShellVizDto) => available(answer).pseudo.map(text);
+
+	test("an unfinished command renders as the command that will complete it, not as written", async () => {
+		const entry = entryWith([], "shell-viz-streaming");
+		// What the same text reads like once it is a complete script that ran.
+		const asWritten = shellVizDto(
+			(await runBash("stream-ref", "for i in 1 2 3; do\n  echo $i; done")).details?.trace as never,
+		);
+		expect(pseudoText(asWritten)).toContain('for i in ["1", "2", +1 more]:');
+		streamingCall(entry, "stream-1", "for i in 1 2 3; do\n  echo $i");
+		const streaming = available(await ask(entry, { toolCallId: "stream-1" }));
+		expect(streaming.running).toBe(true);
+		expect(streaming.status).toBeUndefined();
+		expect(streaming.timeline.length).toBe(0);
+		expect(streaming.pseudo.map(text)).toEqual(['for i in ["1", "2", +1 more]:', "print(i)"]);
+	});
+
+	test("the streaming flag changes the answer: an open substitution and a trailing background", async () => {
+		const entry = entryWith([], "shell-viz-streaming-flag");
+		streamingCall(entry, "stream-sub", "echo $(date");
+		expect(pseudoText(await ask(entry, { toolCallId: "stream-sub" }))).toEqual(["print(⟨date⟩)"]);
+		streamingCall(entry, "stream-bg", "echo hi &");
+		expect(pseudoText(await ask(entry, { toolCallId: "stream-bg" }))).toEqual(['print("hi")']);
+		// A complete background command keeps the spawn marker the streaming one drops.
+		const done = await runBash("stream-bg-done", "echo hi &");
+		expect(pseudoText(shellVizDto(done.details?.trace as never)).join("\n")).toContain("spawn");
+	});
+
+	test("it ends with the message: once committed the call has a trace or none", async () => {
+		const entry = entryWith([], "shell-viz-streaming-end");
+		streamingCall(entry, "stream-2", "echo one");
+		available(await ask(entry, { toolCallId: "stream-2" }));
+		trackStreamingAssistant(entry, { type: "message_end" } as unknown as AgentSessionEvent);
+		expect(await ask(entry, { toolCallId: "stream-2" })).toEqual({
+			available: false,
+			reason: "unknown_call",
+		});
+	});
+
+	test("only a bash call with a command answers", async () => {
+		const entry = entryWith([], "shell-viz-streaming-other");
+		trackStreamingAssistant(entry, {
+			type: "message_update",
+			message: {
+				role: "assistant",
+				content: [
+					{ type: "toolCall", id: "read-2", name: "read", arguments: { command: "echo hi" } },
+					{ type: "toolCall", id: "bash-empty", name: "bash", arguments: {} },
+				],
+			},
+		} as unknown as AgentSessionEvent);
+		for (const toolCallId of ["read-2", "bash-empty"])
+			expect(await ask(entry, { toolCallId })).toEqual({
+				available: false,
+				reason: "unknown_call",
+			});
 	});
 });
 

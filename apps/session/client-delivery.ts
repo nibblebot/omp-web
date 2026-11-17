@@ -1,5 +1,5 @@
 import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
-import type { AssistantMessage } from "@oh-my-pi/pi-ai";
+import type { AssistantMessage, ToolCall } from "@oh-my-pi/pi-ai";
 import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session-events";
 import {
 	type WireAgentEnd as SdkWireAgentEnd,
@@ -452,6 +452,13 @@ export function trackStreamingAssistant(entry: SessionEntry, event: AgentSession
 	) {
 		streamingAssistant.delete(entry);
 	}
+}
+
+/** The tool call `toolCallId` in the assistant message the model is still writing (its arguments may be partial), or undefined when there is none. */
+export function streamingToolCall(entry: SessionEntry, toolCallId: string): ToolCall | undefined {
+	for (const block of streamingAssistant.get(entry)?.content ?? [])
+		if (block.type === "toolCall" && block.id === toolCallId) return block;
+	return undefined;
 }
 
 /** What a running tool call's card shows on the browsers, as last sent on the wire. */
