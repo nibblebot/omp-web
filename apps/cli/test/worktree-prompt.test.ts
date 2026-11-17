@@ -28,6 +28,22 @@ import { main as worktreeMain } from "../worktree";
 afterAll(cleanupTempDirs);
 await pinSettingsInMemory();
 
+// An operator's exported fleet address or token must not steer these runs.
+const ISOLATED_ENV = ["OMP_FLEET_URL", "OMP_FLEET_BROWSER_TOKEN", "OMP_FLEET_PORT"] as const;
+const savedEnv: Record<string, string | undefined> = {};
+beforeAll(() => {
+	for (const key of ISOLATED_ENV) {
+		savedEnv[key] = process.env[key];
+		delete process.env[key];
+	}
+});
+afterAll(() => {
+	for (const key of ISOLATED_ENV) {
+		if (savedEnv[key] === undefined) delete process.env[key];
+		else process.env[key] = savedEnv[key];
+	}
+});
+
 interface Run {
 	code: number;
 	out: string[];
@@ -272,16 +288,19 @@ describe("failure exits", () => {
 	function stubFleet(
 		onOpen: (ws: Bun.ServerWebSocket<unknown>) => void,
 		onCommand?: (ws: Bun.ServerWebSocket<unknown>, cmd: { type: string; id: string }) => void,
+		/** Delay before the roster answers. */
+		rosterDelayMs = 0,
 	) {
 		const server = Bun.serve({
 			port: 0,
 			hostname: "127.0.0.1",
-			fetch(req, srv) {
+			async fetch(req, srv) {
 				const path = new URL(req.url).pathname;
 				if (path === "/ws") {
 					return srv.upgrade(req, { data: {} }) ? undefined : new Response("no", { status: 400 });
 				}
 				if (path === "/ctl/sessions") {
+					if (rosterDelayMs > 0) await Bun.sleep(rosterDelayMs);
 					return Response.json([
 						{ workspaceId: "d1", name: "stub", status: "ready", cwd: "/stub", project: "p" },
 					]);
@@ -426,6 +445,21 @@ describe("failure exits", () => {
 		}
 	});
 
+	test("--timeout is one budget for the whole command, not per request", async () => {
+		const server = stubFleet(() => {}, undefined, 300);
+		try {
+			const started = Date.now();
+			const result = await promptStub(server, "--timeout", "0.5");
+			const elapsed = Date.now() - started;
+			expect(result.code).toBe(1);
+			expect(result.err).toEqual(["timed out after 0.5s waiting for the session to wake"]);
+			// 300ms of roster plus the remaining 200ms, not 300ms plus a fresh 500ms.
+			expect(elapsed).toBeLessThan(750);
+		} finally {
+			await server.stop(true);
+		}
+	});
+
 	test("usage errors exit 1 without touching the fleet", async () => {
 		expect((await run(() => promptMain([], { legacy: noLegacy }))).code).toBe(1);
 		const noText = await run(() => promptMain(["d1"], { legacy: noLegacy }));
@@ -454,11 +488,70 @@ describe("prompt fan-out routing", () => {
 		[["d1", "hi"], false],
 		[["d1", "has: a colon in the text"], false],
 		[["--cwd", "/a/b:c", "hi"], false],
+		[["--cwd=/r", "all", "x"], false],
 		[["--port", "4800", "d1", "hi"], false],
 		[["--fleet", "http://x:1", "d1", "-"], false],
 	] as Array<[string[], boolean]>)("%j fans out: %p", (argv, fanout) => {
 		expect(isFanout(argv)).toBe(fanout);
 	});
+
+	test("a name selector that is no workspace id fans out", async () => {
+		const server = Bun.serve({
+			port: 0,
+			hostname: "127.0.0.1",
+			fetch: () =>
+				Response.json([
+					{ workspaceId: "d1", name: "my-wt", status: "ready", cwd: "/r", project: "p" },
+				]),
+		});
+		try {
+			const fleet = `http://127.0.0.1:${server.port}`;
+			const seen: string[][] = [];
+			const legacy = async (args: string[]) => {
+				seen.push(args);
+				return 7;
+			};
+			const byName = await run(() => promptMain(["my-wt", "do x", "--fleet", fleet], { legacy }));
+			// --fleet is refused for fan-out, so the name route reports it instead of dropping it.
+			expect(byName.code).toBe(1);
+			expect(byName.err[0]).toContain("the fan-out form talks to the loopback fleet only");
+			expect(seen).toEqual([]);
+			process.env.OMP_FLEET_URL = "";
+			const named = await run(() =>
+				promptMain(["my-wt", "do x", "--port", String(server.port)], { legacy }),
+			);
+			expect(named.code).toBe(7);
+			expect(seen).toEqual([["my-wt", "do x", "--port", String(server.port)]]);
+			const unknown = await run(() =>
+				promptMain(["nope", "do x", "--port", String(server.port)], { legacy }),
+			);
+			expect(unknown.err).toEqual(["unknown workspace: nope"]);
+		} finally {
+			delete process.env.OMP_FLEET_URL;
+			await server.stop(true);
+		}
+	});
+
+	test.each([
+		[["all", "hi", "--fleet", "http://x:1"], {}],
+		[["all", "hi", "--token", "t"], {}],
+		[["all", "hi", "--json"], {}],
+		[["all", "hi"], { OMP_FLEET_URL: "https://omp.example.com" }],
+		[["proj:wt", "hi", "--json=true"], {}],
+	] as Array<[string[], Record<string, string>]>)(
+		"fan-out %j with %j is refused, not sent to the wrong fleet",
+		async (argv, env) => {
+			for (const [key, value] of Object.entries(env)) process.env[key] = value;
+			try {
+				const result = await run(() => promptMain(argv, { legacy: noLegacy }));
+				expect(result.code).toBe(1);
+				expect(result.err).toHaveLength(1);
+				expect(result.err[0]).toContain("the fan-out form talks to the loopback fleet only");
+			} finally {
+				for (const key of Object.keys(env)) delete process.env[key];
+			}
+		},
+	);
 
 	test("the fan-out form is handed to the legacy hook untouched", async () => {
 		const seen: string[][] = [];

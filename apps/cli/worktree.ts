@@ -124,7 +124,7 @@ async function awaitRow(
 	branch: string,
 	waitMs: number,
 ): Promise<RosterEntry | undefined> {
-	const deadline = Date.now() + waitMs;
+	const deadline = Date.now() + Math.min(waitMs, client.remainingMs());
 	for (;;) {
 		const row = findWorktreeRow(await roster(client), project, branch);
 		if (row !== undefined || Date.now() >= deadline) return row;

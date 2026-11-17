@@ -171,12 +171,26 @@ export function unreachableMessage(endpoint: FleetEndpoint, cause?: unknown): st
  */
 export class FleetClient {
 	readonly endpoint: FleetEndpoint;
-	readonly #deadlineMs: number;
+	/** The whole command's budget, as given. */
+	readonly timeoutMs: number;
+	readonly #deadlineAt: number;
 	#session: { cookie: string; csrf: string } | null = null;
 
-	constructor(endpoint: FleetEndpoint, deadlineMs: number) {
+	/** `timeoutMs` is one budget for everything this client does: the deadline starts now. */
+	constructor(endpoint: FleetEndpoint, timeoutMs: number) {
 		this.endpoint = endpoint;
-		this.#deadlineMs = deadlineMs;
+		this.timeoutMs = timeoutMs;
+		this.#deadlineAt = Date.now() + timeoutMs;
+	}
+
+	/** Milliseconds left of the budget (never negative). */
+	remainingMs(): number {
+		return Math.max(0, this.#deadlineAt - Date.now());
+	}
+
+	/** The timeout message for `what`, naming the whole budget. */
+	timedOut(what: string): CliError {
+		return new CliError(`timed out after ${Number((this.timeoutMs / 1000).toFixed(1))}s ${what}`);
 	}
 
 	/** One JSON request against `path`; throws {@link CliError} on refusal or a non-2xx answer. */
@@ -200,13 +214,11 @@ export class FleetClient {
 		try {
 			return await fetch(`${this.endpoint.baseUrl}${path}`, {
 				...init,
-				signal: AbortSignal.timeout(this.#deadlineMs),
+				signal: AbortSignal.timeout(Math.max(1, this.remainingMs())),
 			});
 		} catch (err) {
 			if (recordOf(err)?.name === "TimeoutError") {
-				throw new CliError(
-					`request to ${path} timed out after ${Math.round(this.#deadlineMs / 1000)}s`,
-				);
+				throw this.timedOut(`on ${path}`);
 			}
 			throw new CliError(unreachableMessage(this.endpoint, err));
 		}

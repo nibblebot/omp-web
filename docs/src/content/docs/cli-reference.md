@@ -22,7 +22,7 @@ omp-web relay --port <n> [--hostname h] [--max-guests n] [--max-rooms n]   # run
 
 `stop`, `remove`, and `prompt` selectors accept `all`, an exact workspace ID, `project:name`, or name globs with `*` and `?`; quote globs to prevent shell expansion. Project arguments accept a registered project ID, path/realpath, or basename. The other control commands connect to loopback; `--port` or `OMP_FLEET_PORT` selects the fleet port (default 4722). `prompt` to an asleep session wakes it first.
 
-The fan-out form of `prompt` submits without waiting unless `--wait <ms>` supplies a result timeout. A selector that is `all`, contains `:`, `*` or `?`, or any call with `--wait`, takes this form; every other call takes the single-session form below.
+The fan-out form of `prompt` submits without waiting unless `--wait <ms>` supplies a result timeout. A call takes this form when it has `--wait`, when its selector is `all` or contains `:`, `*` or `?`, or when its selector is no workspace ID but is a session name. Every other call, and every call with `--cwd`, takes the single-session form below. The fan-out form talks to the loopback fleet only and refuses `--fleet`, `--token`, `--json` and `OMP_FLEET_URL` with an error.
 
 ## Scripting a session: `worktree create` and `prompt`
 

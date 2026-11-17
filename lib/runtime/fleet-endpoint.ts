@@ -56,13 +56,14 @@ export interface FleetEndpointInput {
 }
 
 /**
- * Resolve the fleet address: `--fleet`, else OMP_FLEET_URL, else loopback on
- * the port flag / OMP_FLEET_PORT / default. Throws a one-line Error for a
+ * Resolve the fleet address: `--fleet`, else an explicit port flag (loopback),
+ * else OMP_FLEET_URL, else loopback on OMP_FLEET_PORT / the default. Throws a one-line Error for a
  * URL that is not plain `http(s)://host[:port]`.
  */
 export function resolveFleetEndpoint(input: FleetEndpointInput = {}): FleetEndpoint {
 	const env = input.env ?? process.env;
-	const raw = input.fleet ?? (env[FLEET_URL_ENV] || undefined);
+	const raw =
+		input.fleet ?? (input.port === undefined ? env[FLEET_URL_ENV] || undefined : undefined);
 	let url: URL;
 	if (raw === undefined) {
 		const port = input.port ?? fleetPortFromEnv(env) ?? DEFAULT_FLEET_PORT;

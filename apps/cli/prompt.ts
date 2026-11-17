@@ -11,9 +11,11 @@
  * shapes, close codes and OMP_PROTO come from lib/wire; no protocol copy.
  * SDK-free.
  *
- * `prompt` keeps its fan-out form: `--wait <ms>`, or a selector that is `all`,
- * `project:name` or a glob, goes to the fleet CLI's `/ctl/prompt` route as
- * before (the `legacy` hook).
+ * `prompt` keeps its fan-out form: `--wait <ms>`, a selector that is `all`,
+ * `project:name` or a glob, or a word that is a session name but no workspace
+ * id, goes to the fleet CLI's `/ctl/prompt` route as before (the `legacy`
+ * hook). That route is loopback only, so a call carrying `--fleet`, `--token`,
+ * `--json` or OMP_FLEET_URL is refused rather than silently sent there.
  */
 
 import { randomUUID } from "node:crypto";
@@ -29,6 +31,7 @@ import {
 } from "#lib/wire/browser-socket";
 import { MAX_COMMAND_BYTES } from "#lib/wire/command-limits";
 import { OMP_PROTO, type RosterEntry } from "#lib/wire/protocol";
+import { FLEET_URL_ENV } from "#lib/runtime/fleet-endpoint";
 import {
 	CliError,
 	FLEET_FLAGS,
@@ -58,8 +61,9 @@ Exits 0 once the session has accepted the prompt; the turn keeps running. Exits 
 with a one-line reason when the fleet is unreachable, the workspace is unknown,
 the session cannot be woken, the prompt is refused, or the timeout passes.
 
-Fan-out: with --wait <ms>, or a selector that is "all", "project:name" or a name
-glob, the prompt goes to every match through the control plane instead:
+Fan-out: with --wait <ms>, or a selector that is "all", "project:name", a name
+glob or a session name, the prompt goes to every match through the loopback
+control plane instead (no --fleet, --token or --json):
   omp-web prompt <selector> <text> [--wait <ms>]`;
 
 const FLAGS = {
@@ -81,7 +85,7 @@ export interface PromptDeps {
 /** True for the fan-out form: `--wait`, or a selector that is not one workspace id. */
 export function isFanout(argv: string[]): boolean {
 	if (argv.some((arg) => arg === "--wait" || arg.startsWith("--wait="))) return true;
-	if (argv.includes("--cwd")) return false;
+	if (argv.some((arg) => arg === "--cwd" || arg.startsWith("--cwd="))) return false;
 	const selector = argv.find((arg, i) => !arg.startsWith("--") && !isFlagValue(argv, i));
 	return selector !== undefined && (selector === "all" || /[:*?]/.test(selector));
 }
@@ -90,6 +94,24 @@ export function isFanout(argv: string[]): boolean {
 function isFlagValue(argv: string[], i: number): boolean {
 	const prev = argv[i - 1];
 	return prev !== undefined && prev.startsWith("--") && FLAGS.values.includes(prev.slice(2));
+}
+
+/** Options the fan-out form would silently drop: it talks to the loopback fleet through the control verbs. */
+function fanoutRefusal(argv: string[]): string | undefined {
+	const unsupported = ["--fleet", "--token", "--json"].some((flag) =>
+		argv.some((arg) => arg === flag || arg.startsWith(`${flag}=`)),
+	);
+	if (unsupported || (process.env[FLEET_URL_ENV] ?? "") !== "") {
+		return "the fan-out form talks to the loopback fleet only (no --fleet, --token, --json or OMP_FLEET_URL); name one workspace id, or use --cwd";
+	}
+	return undefined;
+}
+
+/** Hand the call to the fan-out form of the fleet CLI, unless it would drop an option. */
+async function runFanout(argv: string[], deps: PromptDeps): Promise<number> {
+	const refusal = fanoutRefusal(argv);
+	if (refusal !== undefined) throw new CliError(refusal);
+	return await deps.legacy(argv);
 }
 
 function isRosterEntry(value: unknown): value is RosterEntry {
@@ -111,19 +133,24 @@ function realpathOr(path: string): string {
 	}
 }
 
-/** The session row named by a workspace id or a working directory. */
+/**
+ * The session row named by a workspace id or a working directory; "selector"
+ * when the word is no workspace id but is a session name, which the fan-out
+ * form matches (a plain name selector).
+ */
 async function resolveWorkspace(
 	client: FleetClient,
 	workspaceId: string | undefined,
 	cwd: string | undefined,
-): Promise<RosterEntry> {
+): Promise<RosterEntry | "selector"> {
 	const body = await client.request("/ctl/sessions");
 	if (!Array.isArray(body)) throw new CliError("unexpected sessions response");
 	const rows = body.filter(isRosterEntry);
 	if (workspaceId !== undefined) {
 		const row = rows.find((r) => r.workspaceId === workspaceId);
-		if (row === undefined) throw new CliError(`unknown workspace: ${workspaceId}`);
-		return row;
+		if (row !== undefined) return row;
+		if (rows.some((r) => r.name === workspaceId)) return "selector";
+		throw new CliError(`unknown workspace: ${workspaceId}`);
 	}
 	const wanted = realpathOr(cwd!);
 	const matches = rows.filter((r) => r.cwd === cwd || r.cwd === wanted);
@@ -202,7 +229,6 @@ export async function deliverPrompt(
 	client: FleetClient,
 	workspaceId: string,
 	text: string,
-	deadlineMs: number,
 ): Promise<void> {
 	const prompt = (id: string) =>
 		commandMessage({ type: "call", id, method: "prompt", args: [text] });
@@ -247,8 +273,8 @@ export async function deliverPrompt(
 			attaching: "waiting for the session to wake",
 			prompting: "waiting for the session to accept the prompt",
 		}[stage];
-		finish(new CliError(`timed out after ${Number((deadlineMs / 1000).toFixed(1))}s ${waiting}`));
-	}, deadlineMs);
+		finish(client.timedOut(waiting));
+	}, client.remainingMs());
 	const sendPrompt = () => {
 		promptId = `c${randomUUID()}`;
 		acked = false;
@@ -314,7 +340,7 @@ export async function deliverPrompt(
 
 export async function main(argv: string[], deps: PromptDeps): Promise<number> {
 	try {
-		if (isFanout(argv)) return await deps.legacy(argv);
+		if (isFanout(argv)) return await runFanout(argv, deps);
 		const { positionals, flags } = parseArgs(argv, FLAGS);
 		if (flags.get("help") === true) {
 			console.log(PROMPT_USAGE);
@@ -329,10 +355,10 @@ export async function main(argv: string[], deps: PromptDeps): Promise<number> {
 			flagString(flags, "file"),
 			deps.readStdin ?? (() => Bun.stdin.text()),
 		);
-		const deadlineMs = timeoutMs(flags, DEFAULT_TIMEOUT_SECONDS);
-		const client = fleetClientFromFlags(flags, deadlineMs);
+		const client = fleetClientFromFlags(flags, timeoutMs(flags, DEFAULT_TIMEOUT_SECONDS));
 		const row = await resolveWorkspace(client, workspaceId, cwd);
-		await deliverPrompt(client, row.workspaceId, text, deadlineMs);
+		if (row === "selector") return await runFanout(argv, deps);
+		await deliverPrompt(client, row.workspaceId, text);
 		if (flags.get("json") === true) {
 			console.log(JSON.stringify({ ok: true, workspaceId: row.workspaceId, cwd: row.cwd }));
 		} else {

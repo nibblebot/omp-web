@@ -40,12 +40,20 @@ describe("resolveFleetEndpoint", () => {
 		);
 	});
 
-	test("--fleet beats OMP_FLEET_URL beats the port", () => {
+	test("--fleet beats OMP_FLEET_URL beats OMP_FLEET_PORT", () => {
 		const env = { OMP_FLEET_URL: "http://env.example:1", OMP_FLEET_PORT: "4800" };
 		expect(resolveFleetEndpoint({ fleet: "http://flag.example:2", env }).baseUrl).toBe(
 			"http://flag.example:2",
 		);
 		expect(resolveFleetEndpoint({ env }).baseUrl).toBe("http://env.example:1");
+	});
+
+	test("--fleet beats --port beats OMP_FLEET_URL", () => {
+		const env = { OMP_FLEET_URL: "http://env.example:1" };
+		expect(resolveFleetEndpoint({ port: 4900, env }).baseUrl).toBe("http://127.0.0.1:4900");
+		expect(resolveFleetEndpoint({ fleet: "http://flag.example:2", port: 4900, env }).baseUrl).toBe(
+			"http://flag.example:2",
+		);
 	});
 
 	test("no token is carried on loopback, even when one is configured", () => {
