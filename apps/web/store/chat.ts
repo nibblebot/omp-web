@@ -653,6 +653,7 @@ export function applyEvent(e: WireSessionEvent): void {
 	switch (e.type) {
 		case "agent_start":
 			setState("streaming", true);
+			setState("awaitingAsyncWork", false);
 			setState("workingIntent", undefined);
 			// A new turn supersedes any unviewed-answer flag from the previous
 			// one (the dot reads in_progress for the duration regardless).
@@ -672,6 +673,11 @@ export function applyEvent(e: WireSessionEvent): void {
 			// (the session's agent_pause and its run-ending agent_end alike).
 			if (e.yielded === false) break;
 			setState("streaming", false);
+			// A paused run (isTerminal false) that only outside work can resume
+			// reads "waiting on background work". A pause without awaitingAsyncWork
+			// resumes by itself (queued input or a continuation: agent_start follows
+			// at once), and a wire without the flag (an older session) never shows it.
+			setState("awaitingAsyncWork", e.isTerminal === false && e.awaitingAsyncWork === true);
 			// Turn finished below the viewport (user is scrolled up): flag the
 			// answer as unviewed so the roster row shows the yellow unreviewed
 			// dot until the user scrolls to the live edge.
@@ -1055,7 +1061,9 @@ export function dequeueLastQueued(): void {
  *  messages pause for Resume queue. */
 export function stopTurn(): Promise<void> {
 	return call("abort")
-		.then(() => undefined)
+		.then(() => {
+			setState("awaitingAsyncWork", false);
+		})
 		.catch(reportError);
 }
 

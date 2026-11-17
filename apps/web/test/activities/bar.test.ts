@@ -13,6 +13,7 @@ import {
 	currentSummaries,
 	POPOVER_MAX_ROWS,
 	pressActivityButton,
+	waitingText,
 } from "../../activities/bar";
 import { setState, state, type SubagentInfo } from "../../state";
 import { openActivities, toggleSectionCollapsed } from "../../store/activities";
@@ -111,9 +112,10 @@ describe("the live store feeds the buttons", () => {
 });
 
 describe("activityStatusText", () => {
-	let saved: Pick<typeof state, "streaming" | "compacting" | "workingIntent">;
+	let saved: Pick<typeof state, "streaming" | "compacting" | "workingIntent" | "awaitingAsyncWork">;
 	beforeEach(() => {
 		saved = {
+			awaitingAsyncWork: state.awaitingAsyncWork,
 			streaming: state.streaming,
 			compacting: state.compacting,
 			workingIntent: state.workingIntent,
@@ -122,7 +124,12 @@ describe("activityStatusText", () => {
 	afterEach(() => setState(saved));
 
 	test("idle is blank", () => {
-		setState({ streaming: false, compacting: false, workingIntent: undefined });
+		setState({
+			streaming: false,
+			compacting: false,
+			workingIntent: undefined,
+			awaitingAsyncWork: false,
+		});
 		expect(activityStatusText()).toEqual({ kind: "idle", text: "" });
 	});
 
@@ -131,6 +138,24 @@ describe("activityStatusText", () => {
 		expect(activityStatusText()).toEqual({ kind: "working", text: "Reading the loader" });
 		setState({ workingIntent: undefined });
 		expect(activityStatusText()).toEqual({ kind: "working", text: "Working…" });
+	});
+
+	test("a run paused on outside work reads waiting, with the running counts the summaries hold", () => {
+		setState({ streaming: false, compacting: false, awaitingAsyncWork: true });
+		expect(activityStatusText()).toEqual({
+			kind: "waiting",
+			text: "Waiting on background work…",
+		});
+		expect(waitingText(0, 2)).toBe("Waiting on background work (2 jobs)…");
+		expect(waitingText(1, 1)).toBe("Waiting on background work (1 subagent, 1 job)…");
+		expect(waitingText(3, 0)).toBe("Waiting on background work (3 subagents)…");
+	});
+
+	test("streaming and compaction win over waiting", () => {
+		setState({ streaming: true, compacting: false, awaitingAsyncWork: true });
+		expect(activityStatusText().kind).toBe("working");
+		setState({ compacting: true });
+		expect(activityStatusText().kind).toBe("compacting");
 	});
 
 	test("compaction wins over a streaming turn", () => {

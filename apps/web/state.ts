@@ -404,6 +404,12 @@ export const [state, setState] = createStore({
 	// the latest tool-call intent ("Reading config files…"), undefined = the
 	// default phrase. Session-scoped; cleared on turn end and transcript resets.
 	workingIntent: undefined as string | undefined,
+	// The run is paused with only outside work (a background job, a child agent, a
+	// peer message) able to resume it: the wire's `agent_end` with `isTerminal: false`
+	// and `awaitingAsyncWork` (apps/web/store/chat.ts). `streaming` is false meanwhile.
+	// Cleared by the next agent_start, the run's terminal agent_end, Stop, a transcript
+	// reset or resync and a session switch. Drives the activity bar's waiting text only.
+	awaitingAsyncWork: false,
 	compacting: false,
 	model: undefined as WebSessionState["model"],
 	modelRoles: undefined as WebSessionState["modelRoles"],
@@ -785,6 +791,7 @@ export function loadHistory(messages: AgentMessage[]): void {
 		live: { active: false, blocks: [] },
 		retryInfo: null,
 		workingIntent: undefined,
+		awaitingAsyncWork: false,
 		modelSynced: false,
 		// A history frame of the OLD session landing while a switch to another
 		// session is pending must not end that switch's wait.
@@ -837,7 +844,7 @@ function applyState(s: WebSessionState, stats?: SessionStats): void {
 		// A snapshot taken while idle means any intent from a pre-reconnect turn
 		// is stale; an in-flight turn keeps it (the next tool_execution_start or
 		// agent_end will refresh/clear).
-		...(s.isStreaming ? {} : { workingIntent: undefined }),
+		...(s.isStreaming ? { awaitingAsyncWork: false } : { workingIntent: undefined }),
 		...(stats !== undefined ? { stats } : {}),
 	});
 	// No tool is in flight once the turn is idle: settle what a replayed transcript left running.
@@ -1338,6 +1345,7 @@ function resetSessionView(): void {
 		// The last state frame's flag belongs to the old process; the next frame re-reads it.
 		compacting: false,
 		workingIntent: undefined,
+		awaitingAsyncWork: false,
 		modal: null,
 		loginUrl: null,
 		loginCodeRequest: null,

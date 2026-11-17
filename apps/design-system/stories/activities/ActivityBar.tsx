@@ -76,6 +76,20 @@ export default defineStory({
 			render: () => frame(),
 		},
 		{
+			name: "Waiting on background work",
+			description:
+				"The run is paused and only a running job or subagent can resume it: the turn is not streaming, yet the strip does not read idle. The label holds still and the composer stays usable; the counts come from the Activities data already listed.",
+			seed: seed({ subagents: "running", jobs: "running" }, { awaitingAsyncWork: true }),
+			render: () => frame(),
+		},
+		{
+			name: "Waiting, nothing counted",
+			description:
+				"A paused run with no running job or subagent listed (a queued peer message can resume it): the bare phrase.",
+			seed: seed({}, { awaitingAsyncWork: true }),
+			render: () => frame(),
+		},
+		{
 			name: "All sections running",
 			description:
 				"Subagents, Jobs, Daemons and Todo in that order. Badges count what is active (Todo shows done/total); the first button's title carries the Alt+A hint.",

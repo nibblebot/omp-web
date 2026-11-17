@@ -15,8 +15,9 @@ import { ACTIVITY_ICON, ACTIVITY_POPOVER, ACTIVITY_SECTIONS } from "./activity-s
 
 /**
  * The status line above the composer. Left: the turn's progress text (the working intent while
- * the agent streams, "Compacting context…" while it compacts, blank when idle) with the
- * `display.shimmer` look. Right: one button per Activities section that has items (Subagents, Jobs,
+ * the agent streams, "Compacting context…" while it compacts, "Waiting on background work" while a
+ * paused run waits on jobs or subagents, blank when idle) with the `display.shimmer` look (held
+ * still while waiting: nothing is working). Right: one button per Activities section that has items (Subagents, Jobs,
  * Daemons, Todo) with the active count (Todo: done/total), muted once everything is settled. A
  * button opens that section's popover above it; while the Activities panel is open it scrolls the
  * panel to the section instead. The line collapses to zero height when it has no text and no buttons.
@@ -58,8 +59,12 @@ export const ActivityBar: Component = () => {
 						<span
 							class="activity-bar-status"
 							data-kind={shown().status.kind}
-							data-shimmer={shimmerMode()}
-							role={shown().status.kind === "compacting" ? "status" : undefined}
+							data-shimmer={shown().status.kind === "waiting" ? "disabled" : shimmerMode()}
+							role={
+								shown().status.kind === "compacting" || shown().status.kind === "waiting"
+									? "status"
+									: undefined
+							}
 							aria-hidden={shown().status.kind === "working" ? "true" : undefined}
 						>
 							<ShimmerText text={shown().status.text} />

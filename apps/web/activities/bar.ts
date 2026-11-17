@@ -85,10 +85,31 @@ export function activityButtons(summaries: ActivitySummaries): ActivityButtonMod
 	return buttons.filter((button) => button !== undefined);
 }
 
-/** The bar's left text: compaction wins over the turn's working intent; empty while idle. */
-export function activityStatusText(): { kind: "compacting" | "working" | "idle"; text: string } {
+const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? "" : "s"}`;
+
+/** "Waiting on background work", with what the Activities summaries already count as running. */
+export function waitingText(subagents: number, jobs: number): string {
+	const parts = [
+		subagents > 0 ? plural(subagents, "subagent") : "",
+		jobs > 0 ? plural(jobs, "job") : "",
+	].filter((part) => part !== "");
+	return parts.length === 0
+		? "Waiting on background work…"
+		: `Waiting on background work (${parts.join(", ")})…`;
+}
+
+/**
+ * The bar's left text: compaction wins over the turn's working intent; a run paused on outside
+ * work reads "waiting" (the turn is not streaming, the session is not idle); empty while idle.
+ */
+export function activityStatusText(): {
+	kind: "compacting" | "working" | "waiting" | "idle";
+	text: string;
+} {
 	if (state.compacting) return { kind: "compacting", text: "Compacting context…" };
 	if (state.streaming) return { kind: "working", text: state.workingIntent ?? "Working…" };
+	if (state.awaitingAsyncWork)
+		return { kind: "waiting", text: waitingText(subagentsSummary().active, jobsSummary().active) };
 	return { kind: "idle", text: "" };
 }
 
