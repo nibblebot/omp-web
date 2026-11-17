@@ -41,12 +41,13 @@ function activityFrames(browser: BrowserSocket, workspaceId: string) {
 	);
 }
 
-function stateFrame(isStreaming: boolean, pendingUiRequestIds?: string[]) {
+function stateFrame(isStreaming: boolean, pendingUiRequestIds?: string[], runActive?: boolean) {
 	return {
 		type: "state",
 		state: {
 			...FAKE_STATE,
 			isStreaming,
+			...(runActive === undefined ? {} : { runActive }),
 			...(pendingUiRequestIds === undefined ? {} : { pendingUiRequestIds }),
 		},
 	};
@@ -723,7 +724,7 @@ describe("edge realtime session activity (callback control stream)", () => {
 		});
 	}
 
-	test("a yielded:false agent_end, or a non-terminal error pause, is not a turn end", async () => {
+	test("a yielded:false agent_end is not a turn end", async () => {
 		const s = await setup();
 		try {
 			const { entry, session } = await s.addSession("continues");
@@ -738,23 +739,10 @@ describe("edge realtime session activity (callback control stream)", () => {
 				agentEnd({ yielded: false, lastAssistant: { stopReason: "stop" } }),
 			);
 			session.send(CALLBACK_CONTROL_STREAM_ID, "frame", stateFrame(false));
-			session.send(CALLBACK_CONTROL_STREAM_ID, "frame", {
-				type: "event",
-				event: { type: "agent_start" },
-			});
-			session.send(
-				CALLBACK_CONTROL_STREAM_ID,
-				"frame",
-				agentEnd({
-					isTerminal: false,
-					lastAssistant: { stopReason: "error", errorMessage: "paused" },
-				}),
-			);
-			session.send(CALLBACK_CONTROL_STREAM_ID, "frame", stateFrame(false));
 			await waitFor(
-				() => (activityFrames(browser, entry.workspaceId).length === 4 ? "ok" : null),
+				() => (activityFrames(browser, entry.workspaceId).length === 2 ? "ok" : null),
 				3000,
-				"two idle flips",
+				"idle flip",
 			);
 			for (const frame of activityFrames(browser, entry.workspaceId)) {
 				expect(frame).not.toHaveProperty("endedTurn");
@@ -762,6 +750,174 @@ describe("edge realtime session activity (callback control stream)", () => {
 		} finally {
 			await s.teardown();
 		}
+	});
+
+	describe("a run paused awaiting outside work (agent_end with isTerminal false)", () => {
+		const PAUSE = {
+			isTerminal: false,
+			yielded: true,
+			awaitingAsyncWork: true,
+			lastAssistant: { stopReason: "stop" },
+		};
+		const TERMINAL = { isTerminal: true, yielded: true, lastAssistant: { stopReason: "stop" } };
+
+		/** Open a turn and pause it; `runActive` is what the session's state frame says (absent on an older session). */
+		async function pausedSession(name: string, runActive: boolean | undefined) {
+			const s = await setup();
+			const { entry, session } = await s.addSession(name);
+			const browser = await s.browser();
+			session.send(CALLBACK_CONTROL_STREAM_ID, "frame", {
+				type: "event",
+				event: { type: "agent_start" },
+			});
+			session.send(CALLBACK_CONTROL_STREAM_ID, "frame", agentEnd(PAUSE));
+			session.send(CALLBACK_CONTROL_STREAM_ID, "frame", stateFrame(false, undefined, runActive));
+			// A dialog opening is the sentinel that the pause's frames were processed: an
+			// activity broadcast that must still read streaming.
+			session.send(CALLBACK_CONTROL_STREAM_ID, "frame", dialogOpen("sentinel"));
+			await waitFor(
+				() => (activityFrames(browser, entry.workspaceId).at(-1)?.blocked === true ? "ok" : null),
+				3000,
+				"paused session working and blocked",
+			);
+			return { s, entry, session, browser };
+		}
+
+		for (const runActive of [true, undefined]) {
+			const label = runActive === undefined ? "a session without runActive" : "runActive true";
+			test(`stays working with no outcome until the terminal end (${label})`, async () => {
+				const { s, entry, session, browser } = await pausedSession("paused", runActive);
+				try {
+					const frames = activityFrames(browser, entry.workspaceId);
+					expect(frames).toHaveLength(2);
+					for (const frame of frames) {
+						expect(frame).toMatchObject({ streaming: true });
+						expect(frame).not.toHaveProperty("endedTurn");
+					}
+
+					session.send(CALLBACK_CONTROL_STREAM_ID, "frame", agentEnd(TERMINAL));
+					session.send(
+						CALLBACK_CONTROL_STREAM_ID,
+						"frame",
+						stateFrame(false, ["sentinel"], runActive === undefined ? undefined : false),
+					);
+					await waitFor(
+						() => (activityFrames(browser, entry.workspaceId).length === 3 ? "ok" : null),
+						3000,
+						"terminal end flip",
+					);
+					expect(activityFrames(browser, entry.workspaceId).at(-1)).toEqual({
+						type: "session_activity",
+						workspaceId: entry.workspaceId,
+						streaming: false,
+						blocked: true,
+						endedTurn: { stopReason: "stop" },
+					});
+				} finally {
+					await s.teardown();
+				}
+			});
+		}
+
+		test("a terminal end that errors still reports its outcome", async () => {
+			const { s, entry, session, browser } = await pausedSession("paused-error", true);
+			try {
+				session.send(
+					CALLBACK_CONTROL_STREAM_ID,
+					"frame",
+					agentEnd({
+						isTerminal: true,
+						yielded: true,
+						lastAssistant: { stopReason: "error", errorMessage: "boom" },
+					}),
+				);
+				session.send(CALLBACK_CONTROL_STREAM_ID, "frame", stateFrame(false, ["sentinel"], false));
+				await waitFor(
+					() => (activityFrames(browser, entry.workspaceId).length === 3 ? "ok" : null),
+					3000,
+					"terminal end flip",
+				);
+				expect(activityFrames(browser, entry.workspaceId).at(-1)).toMatchObject({
+					streaming: false,
+					endedTurn: { stopReason: "error", errorMessage: "boom" },
+				});
+			} finally {
+				await s.teardown();
+			}
+		});
+
+		test("a state frame saying the run is over repairs a terminal end the pair never delivered", async () => {
+			const { s, entry, session, browser } = await pausedSession("paused-lost-end", true);
+			try {
+				// The run ended while the pair was down: the pair-up state is the only word.
+				session.send(CALLBACK_CONTROL_STREAM_ID, "frame", stateFrame(false, ["sentinel"], false));
+				await waitFor(
+					() => (activityFrames(browser, entry.workspaceId).length === 3 ? "ok" : null),
+					3000,
+					"repair flip",
+				);
+				const repaired = activityFrames(browser, entry.workspaceId).at(-1);
+				expect(repaired).toMatchObject({ streaming: false });
+				expect(repaired).not.toHaveProperty("endedTurn");
+			} finally {
+				await s.teardown();
+			}
+		});
+
+		for (const gone of [
+			{
+				name: "stopped (goes asleep)",
+				mark: (r: Registry, id: string) => r.setStatus(id, "asleep"),
+			},
+			{
+				name: "died (errors)",
+				mark: (r: Registry, id: string) => r.setStatus(id, "error", "gave up"),
+			},
+		]) {
+			test(`resets to idle without an outcome when the session is ${gone.name}`, async () => {
+				const { s, entry, browser } = await pausedSession("paused-gone", true);
+				try {
+					gone.mark(s.registry, entry.workspaceId);
+					await waitFor(
+						() => (activityFrames(browser, entry.workspaceId).length === 3 ? "ok" : null),
+						3000,
+						"reset broadcast",
+					);
+					const reset = activityFrames(browser, entry.workspaceId).at(-1);
+					expect(reset).toMatchObject({ streaming: false, blocked: false });
+					expect(reset).not.toHaveProperty("endedTurn");
+				} finally {
+					await s.teardown();
+				}
+			});
+		}
+
+		test("a pause seen before any state, then a stop, leaves no stale run behind", async () => {
+			const s = await setup();
+			try {
+				const { entry, session } = await s.addSession("paused-unknown");
+				session.send(CALLBACK_CONTROL_STREAM_ID, "frame", agentEnd(PAUSE));
+				await waitFor(
+					() => (s.registry.get(entry.workspaceId) ? "ok" : null),
+					3000,
+					"entry present",
+				);
+				s.registry.setStatus(entry.workspaceId, "asleep");
+				const browser = await s.browser();
+				// The next life's idle state must not be held by the dead process's pause.
+				session.send(CALLBACK_CONTROL_STREAM_ID, "frame", stateFrame(false));
+				await waitFor(
+					() => (activityFrames(browser, entry.workspaceId).length >= 1 ? "ok" : null),
+					3000,
+					"primed or broadcast activity",
+				);
+				expect(activityFrames(browser, entry.workspaceId).at(-1)).toMatchObject({
+					streaming: false,
+				});
+			} finally {
+				await s.teardown();
+			}
+		});
 	});
 
 	test("priming never carries endedTurn, even after a turn-end flip", async () => {

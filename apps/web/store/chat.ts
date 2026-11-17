@@ -678,6 +678,9 @@ export function applyEvent(e: WireSessionEvent): void {
 			// resumes by itself (queued input or a continuation: agent_start follows
 			// at once), and a wire without the flag (an older session) never shows it.
 			setState("awaitingAsyncWork", e.isTerminal === false && e.awaitingAsyncWork === true);
+			// A pause is not the run's end: the session still counts as working (roster,
+			// notifications), so the completion signals below wait for the terminal end.
+			if (e.isTerminal === false) break;
 			// Turn finished below the viewport (user is scrolled up): flag the
 			// answer as unviewed so the roster row shows the yellow unreviewed
 			// dot until the user scrolls to the live edge.

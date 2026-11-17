@@ -113,6 +113,15 @@ export interface WebSessionState {
 	taskModel?: string;
 	isStreaming: boolean;
 	/**
+	 * Additive: the SDK session's run is open (`session.isRunActive`), including a run
+	 * paused between model loops on a continuation, queued input or outside work (a
+	 * background job, a subagent, a peer message), when `isStreaming` is false. The fleet
+	 * edge counts the session as working while it holds, and reads it from every state
+	 * frame (notably the pair-up one) so a terminal `agent_end` lost with the pair never
+	 * leaves a stale working row. Absent on older sessions.
+	 */
+	runActive?: boolean;
+	/**
 	 * Ids of the ui_requests pending on the session that wait on the user (the
 	 * `id` carried by the `ui_request`/`ui_request_end` frames; `browser_ui`
 	 * display contributions are left out, as they never block). Lets the fleet

@@ -204,6 +204,7 @@ export function createDaemonBroker(deps: DaemonBrokerDeps): DaemonBroker {
 					: undefined,
 			taskModel: taskModel || undefined,
 			isStreaming: session.isStreaming,
+			runActive: session.isRunActive,
 			// Dialogs only: an extension's status or widget never makes the session look blocked.
 			pendingUiRequestIds: openDialogIds(entry),
 			isCompacting: session.isCompacting,

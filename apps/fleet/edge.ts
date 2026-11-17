@@ -214,8 +214,10 @@ class NotAsleepError extends Error {}
  * session frames (state → isStreaming, an agent_start event → streaming; ui_request / ui_request_end
  * other than browser_ui display contributions, and a
  * state frame's pendingUiRequestIds snapshot → the open-dialog set that
- * drives `blocked`; a yielded agent_end event → `pendingTurn`, the outcome
- * the next streaming true→false broadcast reports as `endedTurn`), and reset
+ * drives `blocked`; a terminal agent_end event → `pendingTurn`, the outcome
+ * the next streaming true→false broadcast reports as `endedTurn`; a paused
+ * run, a state frame's `runActive` or an `agent_end` with `isTerminal: false`
+ * → `runOpen`, which keeps `streaming` true until the run ends), and reset
  * to idle when the row's process is gone or
  * relaunching (#resetActivityOfGoneRuntime). Starts UNKNOWN per session
  * (`known: false`, nothing derived) until the first derivable frame
@@ -226,6 +228,16 @@ interface SessionActivity {
 	known: boolean;
 	streaming: boolean;
 	blocked: boolean;
+	/**
+	 * The session's run is open though its model loop is stopped: paused awaiting a
+	 * continuation, queued input or outside work (a background job, a subagent, a peer
+	 * message). Counts as working, so `streaming` stays true and no turn outcome is
+	 * recorded until the run's terminal agent_end. A state frame's `runActive` is
+	 * authoritative (it also repairs a terminal end the pair never delivered); a
+	 * session that predates the field is tracked from the pause and terminal ends
+	 * alone. Cleared by a runtime-gone reset.
+	 */
+	runOpen: boolean;
 	/** ui_request ids currently open on the session; `blocked` = size > 0. */
 	openDialogIds: Set<string>;
 	/**
@@ -2522,11 +2534,14 @@ export class FleetEdge {
 						// stick or miss `blocked`. The session publishes state at every
 						// pair-up. Older sessions omit the field: deltas only.
 						const pending: unknown = frame.state?.pendingUiRequestIds;
+						const runActive: unknown = frame.state?.runActive;
+						const activity = this.#ensureActivity(entry.workspaceId);
+						if (typeof runActive === "boolean") activity.runOpen = runActive;
 						const patch: { streaming: boolean; blocked?: boolean } = {
-							streaming: frame.state?.isStreaming === true,
+							streaming: frame.state?.isStreaming === true || activity.runOpen,
 						};
 						if (Array.isArray(pending)) {
-							const { openDialogIds, displayRequestIds } = this.#ensureActivity(entry.workspaceId);
+							const { openDialogIds, displayRequestIds } = activity;
 							openDialogIds.clear();
 							for (const id of pending) {
 								if (typeof id === "string" && !displayRequestIds.has(id)) openDialogIds.add(id);
@@ -2566,22 +2581,29 @@ export class FleetEdge {
 							this.#ensureActivity(entry.workspaceId).pendingTurn = undefined;
 							this.#setActivity(entry.workspaceId, { streaming: true });
 						} else if (frame.event?.type === "agent_end") {
-							// Turn end. yielded === false: the agent continues its own work
-							// (retry, compaction continuation, stop reminders). A non-terminal
-							// error is a scheduling pause the SDK does not report as a
-							// failure. Neither is a turn end. Frames are untrusted JSON, so
-							// copy only well-typed outcome fields.
+							// A pause (isTerminal === false) stops a model loop inside a run that
+							// goes on: a continuation, queued input or outside work resumes it. The
+							// session keeps working, so a pause is never a turn end and records no
+							// outcome; only the run's terminal agent_end does (an error there still
+							// reports). yielded === false: the agent continues its own work (retry,
+							// compaction continuation, stop reminders), not a turn end either. A
+							// session that never sends isTerminal has neither flag to read. Frames are
+							// untrusted JSON, so copy only well-typed outcome fields.
 							const end = frame.event as {
 								yielded?: unknown;
 								isTerminal?: unknown;
 								lastAssistant?: unknown;
 							};
+							if (end.isTerminal === false) {
+								this.#ensureActivity(entry.workspaceId).runOpen = true;
+								break;
+							}
+							this.#ensureActivity(entry.workspaceId).runOpen = false;
+							if (end.yielded === false) break;
 							const last: { stopReason?: unknown; errorMessage?: unknown } | null =
 								typeof end.lastAssistant === "object" && end.lastAssistant !== null
 									? end.lastAssistant
 									: null;
-							if (end.yielded === false) break;
-							if (end.isTerminal === false && last?.stopReason === "error") break;
 							const outcome: WireTurnOutcome = {};
 							if (typeof last?.stopReason === "string") {
 								outcome.stopReason = last.stopReason as WireTurnOutcome["stopReason"];
@@ -2640,6 +2662,7 @@ export class FleetEdge {
 				known: false,
 				streaming: false,
 				blocked: false,
+				runOpen: false,
 				openDialogIds: new Set(),
 				displayRequestIds: new Set(),
 			};
@@ -2691,7 +2714,10 @@ export class FleetEdge {
 			entry.lifecycleStage === "runtime";
 		if (!gone) return;
 		const activity = this.#sessionActivity.get(entry.workspaceId);
-		if (!activity?.known) return;
+		if (!activity) return;
+		// A pause seen before any derivable frame leaves the row unknown, but the run is gone all the same.
+		activity.runOpen = false;
+		if (!activity.known) return;
 		activity.openDialogIds.clear();
 		activity.displayRequestIds.clear();
 		activity.pendingTurn = undefined;

@@ -190,7 +190,7 @@ function tryEncode(payload: unknown): PreEncodedPayload | undefined {
 
 /**
  * Frames the control mirror does not carry (browser streams still do). The
- * fleet reads the control stream for exactly: `state` (activity: isStreaming and
+ * fleet reads the control stream for exactly: `state` (activity: isStreaming, runActive and
  * pendingUiRequestIds, the authoritative open-dialog set; lastSessionFile),
  * `daemons`, `ui_request`/`ui_request_end` (blocked deltas between states), and prompt-fanout
  * correlation (`call_result`, `error`, and `event` message_end/agent_end/abort),

@@ -1518,7 +1518,7 @@ describe("answerUnviewed (turn ended below the viewport)", () => {
 		expect(state.announcement).toBe("agent started");
 	});
 
-	test("a yielded turn awaiting background work still signals a completed answer", () => {
+	test("a run paused awaiting background work signals completion only at its terminal end", () => {
 		primeReady();
 		setState({ chatPinned: false });
 		dispatchSeq(agentStart(), 1024);
@@ -1534,7 +1534,33 @@ describe("answerUnviewed (turn ended below the viewport)", () => {
 			},
 			1025,
 		);
+		// The composer is usable (not streaming) but the run is not over: no completion signal yet.
 		expect(state.streaming).toBe(false);
+		expect(state.awaitingAsyncWork).toBe(true);
+		expect(state.answerUnviewed).toBe(false);
+		expect(state.announcement).toBe("agent started");
+
+		dispatchSeq(agentStart(), 1026);
+		dispatchSeq(agentEnd(), 1027);
+		expect(state.answerUnviewed).toBe(true);
+		expect(state.announcement).toBe("agent finished");
+	});
+
+	test("the terminal end after a pause signals completion without an intervening agent_start", () => {
+		primeReady();
+		setState({ chatPinned: false });
+		dispatchSeq(agentStart(), 1024);
+		dispatchSeq(
+			{
+				type: "event",
+				event: { type: "agent_end", isTerminal: false, yielded: true, awaitingAsyncWork: true },
+			},
+			1025,
+		);
+		expect(state.answerUnviewed).toBe(false);
+		dispatchSeq(agentEnd(), 1026);
+		expect(state.streaming).toBe(false);
+		expect(state.awaitingAsyncWork).toBe(false);
 		expect(state.answerUnviewed).toBe(true);
 		expect(state.announcement).toBe("agent finished");
 	});

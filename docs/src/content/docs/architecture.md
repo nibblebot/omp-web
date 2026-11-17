@@ -106,7 +106,7 @@ sequenceDiagram
   E-->>B: seq-numbered frames (ringed for after resume)
   S->>E: call_result (id)
   E-->>B: call_result, to the originating browser only
-  S->>T: state on "control" (streaming, blocked)
+  S->>T: state on "control" (streaming, run open, blocked)
   E-->>B: session_activity (on change)
   end
 
