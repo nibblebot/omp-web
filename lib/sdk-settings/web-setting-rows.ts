@@ -5,8 +5,8 @@ import type { SettingsOption } from "#lib/wire/protocol";
  * own rows come from its settings host; a path listed here gets its tab, group, label,
  * description and control from this table, and buildSettingsModel merges it so the row
  * behaves like any SDK row (scope, source, reset, search, write path). A path the SDK
- * later gives `ui` metadata is shown from the SDK's metadata instead; the layout test
- * fails until the entry is removed here.
+ * later gives `ui` metadata is shown from the SDK's metadata instead;
+ * lib/sdk-settings/test/web-setting-rows.test.ts fails until the entry is removed here.
  *
  * Writes validate here exactly as the SDK validates a configured value, so a bad value is
  * refused before it reaches config.yml.

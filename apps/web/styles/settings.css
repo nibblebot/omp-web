@@ -835,10 +835,6 @@
 .settings-keyed-add .settings-keyed-new-name {
 	flex: 0 0 11rem;
 }
-.settings-keyed-empty {
-	color: var(--muted);
-	font-size: var(--fs-sm);
-}
 @media (max-width: 767px) {
 	.settings-keyed-row,
 	.settings-keyed-add {

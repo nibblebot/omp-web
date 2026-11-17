@@ -64,7 +64,7 @@ function webRow(path: string, value: unknown): SettingsItem {
 	});
 }
 
-const bundledAgents = ["designer", "explore", "librarian", "plan", "reviewer", "task"];
+const bundledAgents = ["reviewer", "scout", "security-reviewer", "sonic", "task"];
 
 const live = (item: Row): SettingsItem => row(item, "live");
 const nextSession = (item: Row): SettingsItem => row(item, "next-session");

@@ -67,7 +67,13 @@ describe("web-owned settings rows", () => {
 		expect(auto?.tab.id).toBe("tasks");
 		expect(auto?.group.name).toBe("Subagents");
 		expect(auto?.item.type).toBe("record");
-		expect(auto?.item.keyedValues?.keySuggestions).toContain("task");
+		expect(auto?.item.keyedValues?.keySuggestions).toEqual([
+			"reviewer",
+			"scout",
+			"security-reviewer",
+			"sonic",
+			"task",
+		]);
 		expect(auto?.item.keyedValues?.valueOptions.map((option) => option.value)).toEqual([
 			"on",
 			"off",

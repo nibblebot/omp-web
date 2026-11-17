@@ -1,10 +1,9 @@
 import { createEffect, createSignal, on, Show, type Component } from "solid-js";
+import { createNumberDraft } from "../../../prefs/number-draft";
 import {
-	inRange,
 	numberUnit,
 	numericOptionValue,
 	optionStep,
-	parseNumberInput,
 	stepInRange,
 	stepNumber,
 } from "../../../prefs/setting-controls";
@@ -85,23 +84,11 @@ export const SettingStepper: Component<{
 	};
 
 	const unit = () => numberUnit(props.path);
-	const [draft, setDraft] = createSignal("");
-	const [invalid, setInvalid] = createSignal(false);
-	createEffect(() => setDraft(current() === undefined ? "" : String(current())));
-	const commitDraft = () => {
-		const n = parseNumberInput(draft());
-		if (n === undefined || n === current()) {
-			setInvalid(false);
-			setDraft(current() === undefined ? "" : String(current()));
-			return;
-		}
-		if (props.range && !inRange(n, props.range)) {
-			setInvalid(true);
-			return;
-		}
-		setInvalid(false);
-		write(n);
-	};
+	const typed = createNumberDraft({
+		current,
+		range: () => props.range,
+		write,
+	});
 	const rangeNote = () =>
 		props.range
 			? `${props.range.minExclusive ? "above" : "from"} ${props.range.min}, up to ${props.range.max}`
@@ -125,19 +112,16 @@ export const SettingStepper: Component<{
 						<input
 							type="number"
 							aria-label={props.label}
-							value={draft()}
+							value={typed.draft()}
 							placeholder={props.range?.placeholder}
 							min={props.range?.min}
 							max={props.range?.max}
 							step={props.range?.step}
 							title={rangeNote()}
-							aria-invalid={invalid() || undefined}
+							aria-invalid={typed.invalid() || undefined}
 							disabled={props.disabled}
-							onInput={(e) => {
-								setDraft(e.currentTarget.value);
-								setInvalid(false);
-							}}
-							onChange={commitDraft}
+							onInput={(e) => typed.setDraft(e.currentTarget.value)}
+							onChange={typed.commit}
 						/>
 						<Show when={unit()}>
 							<span class="settings-stepper-unit">{unit()}</span>

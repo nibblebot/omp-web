@@ -9,7 +9,7 @@ const valueOptions = [
 	},
 	{ value: "off", label: "Off", description: "Never prewalk this subagent automatically" },
 ];
-const keySuggestions = ["designer", "explore", "librarian", "plan", "reviewer", "task"];
+const keySuggestions = ["reviewer", "scout", "security-reviewer", "sonic", "task"];
 
 export default [
 	defineStory({
@@ -27,7 +27,7 @@ export default [
 				render: () => (
 					<SettingKeyedValues
 						label="Automatic Subagent Prewalk"
-						value={{ explore: "off", task: "on", reviewer: "anthropic/claude-haiku-4-5" }}
+						value={{ scout: "off", task: "on", reviewer: "anthropic/claude-haiku-4-5" }}
 						keyLabel="Subagent"
 						keySuggestions={keySuggestions}
 						valueLabel="Hand-off"
