@@ -1011,6 +1011,60 @@ describe("edge pipe session file over the callback pair", () => {
 			}
 		});
 
+		test("an image opened as a document, and every attachment answer, carry nosniff and never render inline", async () => {
+			const rig = await startRig();
+			try {
+				const remote = await connectRemote(rig, "dl-doc");
+				serveFiles(rig);
+				const url = `http://127.0.0.1:${rig.port}/ctl/sessions/${remote.workspaceId}/download?path=a.png&inline=1`;
+				const asDocument = await fetch(url, { headers: { "sec-fetch-dest": "document" } });
+				expect(asDocument.status).toBe(200);
+				expect(asDocument.headers.get("content-disposition")).toStartWith("attachment");
+				expect(asDocument.headers.get("content-type")).toBe("application/octet-stream");
+				expect(asDocument.headers.get("x-content-type-options")).toBe("nosniff");
+				await asDocument.arrayBuffer();
+				const plain = await fetch(url.replace("&inline=1", ""));
+				expect(plain.headers.get("x-content-type-options")).toBe("nosniff");
+				await plain.arrayBuffer();
+			} finally {
+				await rig.close();
+			}
+		});
+
+		test("an inline transfer past the size cap is a 413, and one that never finishes is cancelled", async () => {
+			const rig = await startRig();
+			try {
+				const remote = await connectRemote(rig, "dl-cap-inline");
+				const base = `http://127.0.0.1:${rig.port}/ctl/sessions/${remote.workspaceId}/download`;
+				const created: Array<{ maxBytes?: number }> = [];
+				spyOn(rig.transport, "createBulkCorrelation").mockImplementation((workspaceId, opts) => {
+					created.push({ maxBytes: opts?.maxBytes });
+					return {
+						correlationId: "big",
+						done: Promise.resolve({
+							correlationId: "big",
+							workspaceId,
+							state: "failed",
+							bytes: 0,
+							error: "bulk upload exceeds the 16777216-byte aggregate cap",
+						} satisfies BulkResult),
+						cancel: () => {},
+					};
+				});
+				spyOn(rig.transport, "sendToSession").mockImplementation((async () => {}) as never);
+				const big = await fetch(`${base}?path=huge.png&inline=1`);
+				expect(big.status).toBe(413);
+				// The transport is told the cap, so the transfer stops as its parts pass it.
+				expect(created).toEqual([{ maxBytes: 16 * 1024 * 1024 }]);
+				// An explicit download keeps the transport's own limit.
+				created.length = 0;
+				await fetch(`${base}?path=huge.bin`);
+				expect(created).toEqual([{ maxBytes: undefined }]);
+			} finally {
+				await rig.close();
+			}
+		});
+
 		test("a queued inline load that the browser abandons frees its place", async () => {
 			const rig = await startRig();
 			try {

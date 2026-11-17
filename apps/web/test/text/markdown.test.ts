@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { EMBED_KEY } from "../../text/embeds";
 import type {
 	highlightCode as HighlightCode,
 	highlightCodeRaw as HighlightCodeRaw,
@@ -1097,7 +1098,7 @@ describe("renderMarkdown embeds", () => {
 	test("an <img> alone on its line becomes a placeholder with its data, only when embeds are on", () => {
 		const src = `look:\n\n<img src="shot.png" alt="the page" width="50%" height="120">\n`;
 		expect(renderMarkdown(src, embedsOn)).toBe(
-			'<p>look:</p>\n<div class="md-embed" data-embed="img" data-src="shot.png" data-label="the page" data-width="50%" data-height="120px"><span class="md-embed-label">the page</span></div>\n',
+			`<p>look:</p>\n<div class="md-embed" data-embed-key="${EMBED_KEY}" data-embed="img" data-src="shot.png" data-label="the page" data-width="50%" data-height="120px"><span class="md-embed-label">the page</span></div>\n`,
 		);
 		// Embeds off: the same text is ordinary sanitized HTML, as before.
 		expect(renderMarkdown(src)).toBe(
@@ -1122,7 +1123,7 @@ describe("renderMarkdown embeds", () => {
 	test("an embed line that interrupts a paragraph is its own block", () => {
 		const html = renderMarkdown(`before\n<img src="a.png" alt="a">\nafter`, embedsOn);
 		expect(html).toBe(
-			'<p>before</p>\n<div class="md-embed" data-embed="img" data-src="a.png" data-label="a"><span class="md-embed-label">a</span></div>\n<p>after</p>\n',
+			`<p>before</p>\n<div class="md-embed" data-embed-key="${EMBED_KEY}" data-embed="img" data-src="a.png" data-label="a"><span class="md-embed-label">a</span></div>\n<p>after</p>\n`,
 		);
 	});
 
@@ -1229,6 +1230,57 @@ describe("renderMarkdown styling", () => {
 		expect(html).toContain('align="center"');
 		expect(html).toContain('<pre><code class="language-ts">');
 		expect(removedBySanitizer()).toEqual([]);
+	});
+});
+
+describe("renderMarkdown forged embed placeholders", () => {
+	test("a placeholder the markdown wrote carries the page's key; one written by hand never can", () => {
+		const real = renderMarkdown(`<img src="a.png" alt="a">`, { embeds: "render" });
+		expect(real).toContain(`data-embed-key="${EMBED_KEY}"`);
+		expect(EMBED_KEY).toMatch(/^[0-9a-f-]{36}$/);
+		const forged = renderMarkdown(
+			`<div class="md-embed fixed inset-0" data-embed="iframe" data-src="https://evil.example/" data-embed-key="guess">x</div>`,
+			{ embeds: "render" },
+		);
+		expect(forged).toContain('data-embed="iframe"');
+		expect(forged).not.toContain(EMBED_KEY);
+		const missing = renderMarkdown(
+			`<div class="md-embed" data-embed="img" data-src="a.png">x</div>`,
+			{
+				embeds: "render",
+			},
+		);
+		expect(missing).not.toContain("data-embed-key");
+	});
+
+	test("popover attributes and <dialog> are stripped, so no markup reaches the top layer", () => {
+		const html = renderMarkdown(
+			`<div popover="manual" id="p" class="md-embed" data-embed="iframe" data-src="https://evil.example/">x</div>`,
+			{ embeds: "render" },
+		);
+		expect(html).not.toContain("popover");
+		expect(removedBySanitizer()).toEqual(["attribute:popover"]);
+		expect(
+			renderMarkdown(
+				`<button popovertarget="p" popovertargetaction="show" command="show-popover" commandfor="p">go</button>`,
+			),
+		).toBe("<p><button>go</button></p>\n");
+		expect(removedBySanitizer().sort()).toEqual([
+			"attribute:command",
+			"attribute:commandfor",
+			"attribute:popovertarget",
+			"attribute:popovertargetaction",
+		]);
+		expect(renderMarkdown("intro\n\n<dialog open>hi</dialog>")).not.toContain("dialog");
+		expect(removedBySanitizer()).toEqual(["element:dialog"]);
+	});
+
+	test("a forged placeholder nested in a [popover] is inert markup in a div with no popover", () => {
+		const html = renderMarkdown(
+			`<div popover class="md-embed" data-embed="iframe" data-src="x"><div class="md-embed" data-embed="iframe" data-src="y">z</div></div>`,
+			{ embeds: "render" },
+		);
+		expect(html).not.toMatch(/popover|data-embed-key/);
 	});
 });
 

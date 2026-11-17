@@ -39,10 +39,10 @@ describe("planEmbed", () => {
 		).toBeUndefined();
 	});
 
-	test("a path loads through the session's jailed file route; an image's link is that route, a page's link the attachment", () => {
+	test("a path loads through the session's jailed file route; its link is the attachment, never the inline answer", () => {
 		const image = planEmbed({ tag: "img", src: "out/shot one.png", label: "shot" }, ws);
 		expect(image.src).toBe("/ctl/sessions/ws-1/download?path=out%2Fshot%20one.png&inline=1");
-		expect(image.href).toBe(image.src);
+		expect(image.href).toBe("/ctl/sessions/ws-1/download?path=out%2Fshot%20one.png");
 		expect(image.remote).toBe(false);
 		const page = planEmbed({ tag: "iframe", src: "/tmp/report.html", label: "r" }, ws);
 		expect(page.src).toBe(sessionFileUrl(ws, "/tmp/report.html", true));

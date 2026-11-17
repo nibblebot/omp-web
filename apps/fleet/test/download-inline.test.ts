@@ -3,6 +3,7 @@ import { callbackError } from "#lib/wire/callback-protocol";
 import {
 	etagMatches,
 	inlineDownloadHeaders,
+	inlineAsAttachment,
 	inlineEtag,
 	InlineBusyError,
 	inlineRefusal,
@@ -83,6 +84,16 @@ describe("inlineRefusal", () => {
 	});
 });
 
+describe("inlineAsAttachment", () => {
+	test("only an image opened as a document is answered as an attachment", () => {
+		const doc = new Headers({ "sec-fetch-dest": "document" });
+		expect(inlineAsAttachment("a.png", doc)).toBe(true);
+		expect(inlineAsAttachment("a.png", new Headers({ "sec-fetch-dest": "image" }))).toBe(false);
+		expect(inlineAsAttachment("a.png", new Headers())).toBe(false);
+		expect(inlineAsAttachment("p.html", doc)).toBe(false);
+	});
+});
+
 describe("validators", () => {
 	test("the tag follows the bytes and answers If-None-Match, weak comparison, lists and *", () => {
 		const bytes = new TextEncoder().encode("hello");
@@ -99,12 +110,13 @@ describe("validators", () => {
 });
 
 describe("InlineSlots", () => {
+	const never = new AbortController().signal;
+
 	test("one runs at a time, the rest take turns in order", async () => {
 		const slots = new InlineSlots(1, 8, 1000);
-		const signal = new AbortController().signal;
 		const order: number[] = [];
 		const run = async (id: number): Promise<void> => {
-			const release = await slots.acquire(signal);
+			const release = await slots.acquire(never);
 			order.push(id);
 			await Bun.sleep(5);
 			release();
@@ -113,19 +125,70 @@ describe("InlineSlots", () => {
 		expect(order).toEqual([1, 2, 3, 4]);
 	});
 
+	test("a request arriving as a slot frees never jumps a queued waiter", async () => {
+		const slots = new InlineSlots(1, 8, 1000);
+		const order: string[] = [];
+		const first = await slots.acquire(never);
+		const waiter = slots.acquire(never).then((release) => {
+			order.push("waiter");
+			return release;
+		});
+		first();
+		// The slot went straight to the waiter: a fresh request queues behind it.
+		const late = slots.acquire(never).then((release) => {
+			order.push("late");
+			return release;
+		});
+		(await waiter)();
+		(await late)();
+		expect(order).toEqual(["waiter", "late"]);
+	});
+
+	test("sessions take turns round-robin, so one session's burst does not starve another", async () => {
+		const slots = new InlineSlots(1, 16, 1000, 8);
+		const order: string[] = [];
+		const held = await slots.acquire(never, "a");
+		const take = (key: string, id: string) =>
+			slots.acquire(never, key).then(async (release) => {
+				order.push(id);
+				await Bun.sleep(1);
+				release();
+			});
+		const all = [
+			take("a", "a1"),
+			take("a", "a2"),
+			take("a", "a3"),
+			take("b", "b1"),
+			take("b", "b2"),
+		];
+		held();
+		await Promise.all(all);
+		expect(order).toEqual(["a1", "b1", "a2", "b2", "a3"]);
+	});
+
 	test("a waiter that aborts, or waits too long, leaves the queue; a full queue is refused", async () => {
 		const slots = new InlineSlots(1, 1, 30);
-		const held = await slots.acquire(new AbortController().signal);
+		const held = await slots.acquire(never);
 		const abort = new AbortController();
 		const aborted = slots.acquire(abort.signal);
-		await expect(slots.acquire(new AbortController().signal)).rejects.toBeInstanceOf(
-			InlineBusyError,
-		);
+		await expect(slots.acquire(never)).rejects.toBeInstanceOf(InlineBusyError);
 		abort.abort();
 		await expect(aborted).rejects.toBeInstanceOf(InlineBusyError);
-		await expect(slots.acquire(new AbortController().signal)).rejects.toThrow("timed out");
+		await expect(slots.acquire(never)).rejects.toThrow("timed out");
 		held();
-		(await slots.acquire(new AbortController().signal))();
+		(await slots.acquire(never))();
+	});
+
+	test("one session cannot hold the whole queue, and an already-aborted request never queues", async () => {
+		const slots = new InlineSlots(1, 8, 1000, 2);
+		const held = await slots.acquire(never, "a");
+		const queued = [slots.acquire(never, "a"), slots.acquire(never, "a")];
+		await expect(slots.acquire(never, "a")).rejects.toThrow("too many");
+		const other = slots.acquire(never, "b");
+		const gone = AbortSignal.abort();
+		await expect(slots.acquire(gone, "b")).rejects.toThrow("aborted");
+		held();
+		for (const waiting of [queued[0], other, queued[1]]) (await waiting)();
 	});
 });
 
@@ -159,6 +222,12 @@ describe("openCapture", () => {
 			throw callbackError("retryable", "busy");
 		};
 		await expect(openCapture(busy, abort.signal, 1000, 1)).rejects.toBeInstanceOf(InlineBusyError);
+		// An abort stops it before another try, even when open() would have succeeded.
+		let opened = 0;
+		await expect(openCapture(() => (opened += 1), abort.signal, 1000, 1)).rejects.toBeInstanceOf(
+			InlineBusyError,
+		);
+		expect(opened).toBe(0);
 		await expect(openCapture(busy, signal, 20, 1)).rejects.toThrow("timed out");
 	});
 });

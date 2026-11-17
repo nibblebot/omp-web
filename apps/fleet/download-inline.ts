@@ -73,6 +73,15 @@ export function inlineRefusal(
 	return null;
 }
 
+/**
+ * An image requested as a document (its link opened in a tab) is answered as an attachment, never
+ * inline: the inline answer is for the app's own `<img>`, and a download keeps the file from rendering
+ * under the app's origin.
+ */
+export function inlineAsAttachment(path: string, headers: Headers): boolean {
+	return inlineKind(path) === "image" && headers.get("sec-fetch-dest") === "document";
+}
+
 /** A weak validator for transferred content: its size and a digest of the bytes (the fleet has no mtime). */
 export function inlineEtag(chunks: readonly Uint8Array[], bytes: number): string {
 	const hasher = new Bun.CryptoHasher("sha1");
@@ -116,39 +125,63 @@ export function inlineDownloadHeaders(
 
 /** Inline transfers running at once; the transport's second capture slot stays free for an explicit download. */
 const INLINE_MAX_ACTIVE = 1;
-/** Inline requests waiting for a turn; past it a request is refused so a flood cannot hold sockets. */
+/** Inline requests waiting for a turn, all sessions together; past it a request is refused so a flood cannot hold sockets. */
 const INLINE_MAX_QUEUED = 64;
+/** The share of that queue one session may hold, so a single reply's burst cannot crowd out the others. */
+const INLINE_MAX_QUEUED_PER_KEY = 32;
 /** How long one inline request waits for a turn and a capture slot. */
 export const INLINE_WAIT_MS = 30_000;
+/** An image or page past this is refused: far below the transfer limit, because inline loads share one slot fleet-wide. */
+export const INLINE_MAX_BYTES = 16 * 1024 * 1024;
+/** Total time one inline transfer may hold its slot once it has started. */
+export const INLINE_TRANSFER_MS = 30_000;
 
 /** Thrown when an inline request cannot be served in time. */
 export class InlineBusyError extends Error {}
 
-/** A FIFO of inline transfers: at most `max` run, the rest wait, bounded in number and time and cancelled with their request. */
+/**
+ * Inline transfers take turns: at most `max` run, the rest wait in per-key queues (one key per
+ * session) that are served round-robin, bounded in number and time and cancelled with their
+ * request. A finishing transfer hands its slot straight to the next waiter, so a request that
+ * arrives meanwhile never jumps the queue.
+ */
 export class InlineSlots {
 	#active = 0;
-	readonly #waiters: Array<() => void> = [];
+	#queued = 0;
+	/** Waiters by key, in the order the keys take their next turn. */
+	readonly #queues = new Map<string, Array<() => void>>();
 
 	constructor(
 		private readonly max = INLINE_MAX_ACTIVE,
 		private readonly maxQueued = INLINE_MAX_QUEUED,
 		private readonly waitMs = INLINE_WAIT_MS,
+		private readonly maxQueuedPerKey = INLINE_MAX_QUEUED_PER_KEY,
 	) {}
 
 	/** Resolves with a release function once a turn is free. */
-	async acquire(signal: AbortSignal): Promise<() => void> {
+	async acquire(signal: AbortSignal, key = ""): Promise<() => void> {
 		if (signal.aborted) throw new InlineBusyError("request aborted");
-		if (this.#active < this.max) return this.#grant();
-		if (this.#waiters.length >= this.maxQueued)
+		if (this.#active < this.max && this.#queued === 0) {
+			this.#active += 1;
+			return this.#releaser();
+		}
+		const queue = this.#queues.get(key) ?? [];
+		if (this.#queued >= this.maxQueued || queue.length >= this.maxQueuedPerKey) {
 			throw new InlineBusyError("too many inline loads queued");
+		}
 		const { promise, resolve, reject } = Promise.withResolvers<void>();
 		const wake = (): void => {
 			cleanup();
 			resolve();
 		};
 		const fail = (reason: string) => (): void => {
-			const at = this.#waiters.indexOf(wake);
-			if (at >= 0) this.#waiters.splice(at, 1);
+			const waiting = this.#queues.get(key);
+			const at = waiting?.indexOf(wake) ?? -1;
+			if (waiting !== undefined && at >= 0) {
+				waiting.splice(at, 1);
+				this.#queued -= 1;
+				if (waiting.length === 0) this.#queues.delete(key);
+			}
 			cleanup();
 			reject(new InlineBusyError(reason));
 		};
@@ -158,28 +191,46 @@ export class InlineSlots {
 			clearTimeout(timer);
 			signal.removeEventListener("abort", onAbort);
 		};
+		queue.push(wake);
+		this.#queues.set(key, queue);
+		this.#queued += 1;
 		signal.addEventListener("abort", onAbort, { once: true });
-		this.#waiters.push(wake);
+		// An abort between the check above and the listener would otherwise wait out the timer.
+		if (signal.aborted) onAbort();
 		await promise;
-		return this.#grant();
+		// The releaser that woke this waiter handed its slot over: `#active` already counts it.
+		return this.#releaser();
 	}
 
-	#grant(): () => void {
-		this.#active += 1;
+	#releaser(): () => void {
 		let released = false;
 		return () => {
 			if (released) return;
 			released = true;
-			this.#active -= 1;
-			this.#waiters.shift()?.();
+			const next = this.#next();
+			if (next === undefined) this.#active -= 1;
+			else next();
 		};
+	}
+
+	/** The next waiter: the first key's, and that key goes to the back of the rotation. */
+	#next(): (() => void) | undefined {
+		for (const [key, queue] of this.#queues) {
+			const wake = queue.shift();
+			this.#queues.delete(key);
+			if (wake === undefined) continue;
+			this.#queued -= 1;
+			if (queue.length > 0) this.#queues.set(key, queue);
+			return wake;
+		}
+		return undefined;
 	}
 }
 
 /**
  * Runs `open` until it stops failing `retryable` (the transport's capture slots are all busy),
- * waiting between tries; gives up with {@link InlineBusyError} at the deadline or when `signal` aborts.
- * Any other error goes to the caller at once.
+ * waiting between tries; gives up with {@link InlineBusyError} at the deadline or when `signal` aborts
+ * (checked before every try). Any other error goes to the caller at once.
  */
 export async function openCapture<T>(
 	open: () => T,
@@ -189,11 +240,11 @@ export async function openCapture<T>(
 ): Promise<T> {
 	const deadline = Date.now() + waitMs;
 	for (;;) {
+		if (signal.aborted) throw new InlineBusyError("request aborted");
 		try {
 			return open();
 		} catch (error) {
 			if (!isCallbackError(error) || error.code !== "retryable") throw error;
-			if (signal.aborted) throw new InlineBusyError("request aborted");
 			if (Date.now() >= deadline)
 				throw new InlineBusyError("timed out waiting for a download slot");
 			await Bun.sleep(pollMs);

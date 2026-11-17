@@ -356,6 +356,8 @@ interface BulkRecord {
 	bytes: number;
 	/** Capture correlations buffer the payload for the fleet requester (downloads). */
 	capture: boolean;
+	/** Aggregate cap of this transfer, at most BULK_MAX_BYTES; a requester that wants only small payloads sets a lower one. */
+	maxBytes: number;
 	chunks: Uint8Array[];
 	/** Upload reader in flight; cancelled when the transfer fails so the POST unwinds. */
 	reader: ReadableStreamDefaultReader<Uint8Array> | null;
@@ -1303,7 +1305,10 @@ export class SessionTransportRegistry {
 	 * parts so the fleet can serve them without reassembling a second copy;
 	 * aggregate bytes stay capped at BULK_MAX_BYTES either way. Throws
 	 * `retryable` while BULK_CAPTURE_MAX_OPEN capture transfers are open. */
-	createBulkCorrelation(workspaceId: string, opts?: { capture?: boolean }): BulkCorrelation {
+	createBulkCorrelation(
+		workspaceId: string,
+		opts?: { capture?: boolean; maxBytes?: number },
+	): BulkCorrelation {
 		if (!workspaceId)
 			throw callbackError("invalid_request", "createBulkCorrelation requires a workspaceId");
 		const capture = opts?.capture === true;
@@ -1331,6 +1336,7 @@ export class SessionTransportRegistry {
 			state: "open",
 			bytes: 0,
 			capture,
+			maxBytes: Math.min(BULK_MAX_BYTES, opts?.maxBytes ?? BULK_MAX_BYTES),
 			chunks: [],
 			reader: null,
 			nextPart: 0,
@@ -1397,16 +1403,16 @@ export class SessionTransportRegistry {
 				const { done, value } = await reader.read();
 				if (done || record.state !== "open") break;
 				partBytes += value.byteLength;
-				if (record.bytes + partBytes > BULK_MAX_BYTES) {
+				if (record.bytes + partBytes > record.maxBytes) {
 					void reader.cancel().catch(() => {});
 					this.#failBulk(
 						record,
 						record.bytes + partBytes,
-						`bulk upload exceeds the ${BULK_MAX_BYTES}-byte aggregate cap`,
+						`bulk upload exceeds the ${record.maxBytes}-byte aggregate cap`,
 					);
 					throw callbackError(
 						"invalid_request",
-						`bulk upload exceeds the ${BULK_MAX_BYTES}-byte aggregate cap`,
+						`bulk upload exceeds the ${record.maxBytes}-byte aggregate cap`,
 					);
 				}
 				record.touchedAt = this.#now();

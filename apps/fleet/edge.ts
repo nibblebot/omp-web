@@ -189,6 +189,9 @@ import { NOT_GIT_PROJECT_MESSAGE } from "./discovery";
 import { listProjectBranches, realpathOf } from "./worktrees";
 import {
 	etagMatches,
+	INLINE_MAX_BYTES,
+	INLINE_TRANSFER_MS,
+	inlineAsAttachment,
 	inlineDownloadHeaders,
 	inlineEtag,
 	inlineRefusal,
@@ -2853,9 +2856,10 @@ export class FleetEdge {
 			return json({ error: "download requires a ?path=" }, 400);
 		}
 		// `inline=1` serves an embedded image or local HTML page (download-inline.ts); a file of any other type, or a page not asked for by the app's own frame, is refused before any transfer.
-		const inline = new URL(req.url).searchParams.get("inline") === "1";
-		const refusal = inline ? inlineRefusal(path, req.headers) : null;
+		const inlineRequested = new URL(req.url).searchParams.get("inline") === "1";
+		const refusal = inlineRequested ? inlineRefusal(path, req.headers) : null;
 		if (refusal !== null) return json({ error: refusal.error }, refusal.status);
+		const inline = inlineRequested && !inlineAsAttachment(path, req.headers);
 		const transport = this.#transport;
 		if (!transport) {
 			return json({ error: "download unavailable: no callback transport wired" }, 503);
@@ -2865,9 +2869,13 @@ export class FleetEdge {
 		let correlation: BulkCorrelation;
 		try {
 			if (inline) {
-				releaseInline = await this.#inlineSlots.acquire(req.signal);
+				releaseInline = await this.#inlineSlots.acquire(req.signal, workspaceId);
 				correlation = await openCapture(
-					() => transport.createBulkCorrelation(workspaceId, { capture: true }),
+					() =>
+						transport.createBulkCorrelation(workspaceId, {
+							capture: true,
+							maxBytes: INLINE_MAX_BYTES,
+						}),
 					req.signal,
 				);
 			} else {
@@ -2896,8 +2904,19 @@ export class FleetEdge {
 					503,
 				);
 			}
-			const result = await correlation.done;
+			// An inline transfer holds the shared slot: it has a total deadline and a size cap (the transport enforces it as parts arrive).
+			let deadline: ReturnType<typeof setTimeout> | undefined;
+			if (inline) {
+				deadline = setTimeout(
+					() => correlation.cancel("inline transfer timed out"),
+					INLINE_TRANSFER_MS,
+				);
+			}
+			const result = await correlation.done.finally(() => clearTimeout(deadline));
 			if (result.state !== "received" || result.chunks === undefined) {
+				if (inline && result.error?.includes("aggregate cap")) {
+					return json({ error: "inline download is too large to embed" }, 413);
+				}
 				return json({ error: `download failed: ${result.error ?? "transfer aborted"}` }, 502);
 			}
 			// Stream the parts as received: no reassembly, so the payload is held once.
@@ -2927,6 +2946,7 @@ export class FleetEdge {
 					"content-type": "application/octet-stream",
 					"content-disposition": `attachment; filename="${name.replace(/["\r\n]/g, "_")}"`,
 					"content-length": String(result.bytes),
+					"x-content-type-options": "nosniff",
 				},
 			});
 		} finally {

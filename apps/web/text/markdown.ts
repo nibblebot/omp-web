@@ -16,9 +16,20 @@ export function getMarkdownSanitizer(): typeof DOMPurify {
 	if (sanitizer === undefined) {
 		sanitizer = DOMPurify();
 		// Model markup never styles anything: a `<style>` block or `style` attribute could restyle or
-		// reposition the app's own elements, an embed included. highlight.js and marked emit classes and
+		// reposition the app's own elements, an embed included, and the popover attributes and
+		// `<dialog>` lift an element into the top layer, over the whole page. highlight.js and marked emit classes and
 		// `align` attributes, never styles.
-		sanitizer.setConfig({ FORBID_TAGS: ["style"], FORBID_ATTR: ["style"] });
+		sanitizer.setConfig({
+			FORBID_TAGS: ["style", "dialog"],
+			FORBID_ATTR: [
+				"style",
+				"popover",
+				"popovertarget",
+				"popovertargetaction",
+				"command",
+				"commandfor",
+			],
+		});
 		sanitizer.addHook("afterSanitizeAttributes", (node) => {
 			const href = node.nodeName.toLowerCase() === "a" ? node.getAttribute("href") : null;
 			if (href === null || href.startsWith("#")) return;

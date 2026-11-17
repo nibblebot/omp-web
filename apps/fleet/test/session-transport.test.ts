@@ -1546,6 +1546,36 @@ describe("session transport bulk", () => {
 		}
 	});
 
+	test("a capture correlation with its own maxBytes fails as soon as the parts pass it, before the transfer limit", async () => {
+		const fixture = serve(new SessionTransportRegistry());
+		const ws = "ws-bulk-max";
+		const cred = randomBytes(32).toString("hex");
+		fixture.registry.enrollWorkspace(ws, 1, cred);
+		try {
+			const H = wireHeaders(ws, 1, randomUUID(), cred);
+			const corr = fixture.registry.createBulkCorrelation(ws, { capture: true, maxBytes: 8 });
+			const url = `${fixture.url}${CALLBACK_BULK_PATH_PREFIX}${corr.correlationId}`;
+			const small = await fetch(url, {
+				method: "POST",
+				headers: { ...H, [BULK_PART_HEADER]: "0", [BULK_FINAL_HEADER]: "0" },
+				body: "12345",
+			});
+			expect(small.status).toBe(200);
+			const over = await fetch(url, {
+				method: "POST",
+				headers: { ...H, [BULK_PART_HEADER]: "1", [BULK_FINAL_HEADER]: "1" },
+				body: "6789",
+			});
+			expect(over.status).toBeGreaterThanOrEqual(400);
+			const result = await corr.done;
+			expect(result.state).toBe("failed");
+			expect(result.error).toContain("8-byte aggregate cap");
+			expect(result.chunks).toBeUndefined();
+		} finally {
+			fixture.stop();
+		}
+	});
+
 	test("cancel settles a capture correlation failed with its reason; a late part is refused and a second cancel changes nothing", async () => {
 		const fixture = serve(new SessionTransportRegistry());
 		const ws = "ws-bulk-cancel";

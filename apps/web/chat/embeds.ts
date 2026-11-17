@@ -1,4 +1,4 @@
-import { parseEmbedSize, type EmbedTag } from "../text/embeds";
+import { EMBED_KEY, parseEmbedSize, type EmbedTag } from "../text/embeds";
 import type { EmbedContext } from "./embed-hosts";
 
 /**
@@ -17,7 +17,7 @@ import type { EmbedContext } from "./embed-hosts";
  *   so does a local one past {@link MAX_LIVE_FRAMES} in a reply; a reply still streaming draws
  *   no frame at all (`ctx.live`), so a frame is never mounted twice as the reply settles.
  *
- * Every embed keeps a visible link that opens in a new tab (a local page's link is the
+ * Every embed keeps a visible link that opens in a new tab (a local file's link is the
  * attachment URL, never the inline one), and an image that fails to load falls back to that
  * link and its alt text.
  */
@@ -35,7 +35,7 @@ export interface EmbedPlan {
 	tag: EmbedTag;
 	/** URL the `<img>`/`<iframe>` loads; absent when the source is refused or cannot be reached. */
 	src?: string;
-	/** Link that opens the content in a new tab; absent for a `data:` image and a refused source. */
+	/** Link that opens the content in a new tab (a local file's is its attachment URL); absent for a `data:` image and a refused source. */
 	href?: string;
 	/** Text of the link and the fallback (alt, title, or the source itself). */
 	text: string;
@@ -49,10 +49,13 @@ const IMAGE_DATA_URI = /^data:image\/(?:png|jpe?g|gif|webp|avif|bmp|x-icon|svg\+
 const HTTP_URL = /^https?:\/\/[^\s/]/i;
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 
+/** Wait before a picture that failed to load is tried once more. */
+const IMAGE_RETRY_MS = 1500;
+
 /** Local pages that mount without a click, per reply. */
 export const MAX_LIVE_FRAMES = 3;
 
-/** Route that serves one file of a session: inline for an embed, as an attachment otherwise. */
+/** Route that serves one file of a session: inline for an embed's own element, as an attachment for a link. */
 export function sessionFileUrl(workspaceId: string, path: string, inline: boolean): string {
 	return `/ctl/sessions/${encodeURIComponent(workspaceId)}/download?path=${encodeURIComponent(path)}${inline ? "&inline=1" : ""}`;
 }
@@ -79,7 +82,7 @@ export function planEmbed(request: EmbedRequest, workspaceId: string | undefined
 	} else if (!SCHEME.test(src) && !src.startsWith("//") && workspaceId !== undefined) {
 		plan.src = sessionFileUrl(workspaceId, src, true);
 		// A page's link is a download of the file, never the inline answer: the server shows a page only inside the app's frame.
-		plan.href = tag === "img" ? plan.src : sessionFileUrl(workspaceId, src, false);
+		plan.href = sessionFileUrl(workspaceId, src, false);
 	}
 	return plan;
 }
@@ -206,6 +209,8 @@ function liveFrames(host: HTMLElement): number {
 
 function build(host: HTMLElement, plan: EmbedPlan, ctx: EmbedContext): void {
 	host.replaceChildren();
+	// Exactly the app's own class: nothing the markup around it carried survives.
+	host.className = "md-embed";
 	if (plan.src === undefined) {
 		host.dataset.embedState = "failed";
 		host.classList.add("md-embed-failed");
@@ -214,17 +219,22 @@ function build(host: HTMLElement, plan: EmbedPlan, ctx: EmbedContext): void {
 	}
 	const ready = plan as EmbedPlan & { src: string };
 	if (plan.tag === "img") {
-		const img = mount(elementSpec(ready));
-		img.addEventListener(
-			"error",
-			() => {
-				// A 404, a blocked host or a file that is no image: the link and the alt text stay, in place of the picture.
-				img.remove();
-				host.dataset.embedState = "failed";
-				host.classList.add("md-embed-failed");
-			},
-			{ once: true },
-		);
+		const img = mount(elementSpec(ready)) as HTMLImageElement;
+		let retried = false;
+		img.addEventListener("error", () => {
+			// One retry: a busy server answers 503 while a reply's pictures queue for their turn.
+			if (!retried && img.isConnected) {
+				retried = true;
+				setTimeout(() => {
+					if (img.isConnected) img.src = ready.src;
+				}, IMAGE_RETRY_MS);
+				return;
+			}
+			// A 404, a blocked host or a file that is no image: the link and the alt text stay, in place of the picture.
+			img.remove();
+			host.dataset.embedState = "failed";
+			host.classList.add("md-embed-failed");
+		});
 		host.dataset.embedState = "live";
 		host.append(img);
 	} else if (!plan.remote && ctx.live && liveFrames(host) < MAX_LIVE_FRAMES) {
@@ -240,7 +250,7 @@ function build(host: HTMLElement, plan: EmbedPlan, ctx: EmbedContext): void {
 /** Draws every embed placeholder under `root` that has not been drawn yet. */
 export function decorateEmbeds(root: HTMLElement, ctx: EmbedContext): void {
 	for (const host of root.querySelectorAll<HTMLElement>(".md-embed[data-embed]")) {
-		if (host.dataset.embedState !== undefined) continue;
+		if (host.dataset.embedKey !== EMBED_KEY || host.dataset.embedState !== undefined) continue;
 		const tag =
 			host.dataset.embed === "iframe" ? "iframe" : host.dataset.embed === "img" ? "img" : null;
 		const src = host.dataset.src?.trim();

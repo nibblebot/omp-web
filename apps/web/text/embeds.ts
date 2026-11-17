@@ -12,6 +12,13 @@ import type { TokenizerAndRendererExtension, Tokens } from "marked";
  * again, so a placeholder written by the model itself gains nothing.
  */
 
+/**
+ * Random per page load: the placeholders this module writes carry it, and only a placeholder that does
+ * is ever drawn. Model markup that spells out a placeholder by hand cannot know it, so it stays an
+ * inert element and can never become a live page or picture (or inherit the app's embed styling).
+ */
+export const EMBED_KEY: string = crypto.randomUUID();
+
 export type EmbedTag = "img" | "iframe";
 
 /** What an embed line asked for, before any URL is judged. */
@@ -165,7 +172,7 @@ export function embedExtension(mode: EmbedMode): TokenizerAndRendererExtension {
 				(spec.width === undefined ? "" : ` data-width="${escapeAttr(spec.width)}"`) +
 				(spec.height === undefined ? "" : ` data-height="${escapeAttr(spec.height)}"`);
 			const label = escapeAttr(spec.label === "" ? spec.src : spec.label);
-			return `<div class="md-embed" data-embed="${spec.tag}" data-src="${escapeAttr(spec.src)}" data-label="${escapeAttr(spec.label)}"${size}><span class="md-embed-label">${label}</span></div>\n`;
+			return `<div class="md-embed" data-embed-key="${EMBED_KEY}" data-embed="${spec.tag}" data-src="${escapeAttr(spec.src)}" data-label="${escapeAttr(spec.label)}"${size}><span class="md-embed-label">${label}</span></div>\n`;
 		},
 	};
 }
