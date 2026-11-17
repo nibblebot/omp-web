@@ -117,9 +117,9 @@ function harness(): Harness {
 		get queuedMessageCount() {
 			return state.queued;
 		},
-		hasPendingAsyncWork: () => {
+		get wakeSources() {
 			state.polls += 1;
-			return state.pendingAsync;
+			return state.pendingAsync ? { jobs: ["job-1"], agents: [], queued: false } : undefined;
 		},
 		waitForIdle: async () => {
 			while (state.streaming) await Bun.sleep(1);

@@ -7,7 +7,7 @@ import {
 	type OptionNote,
 	textValue,
 } from "@oh-my-pi/pi-tui/html-form/data";
-import { loadFormImage, svgMedia, type FormMedia } from "@oh-my-pi/pi-tui/html-form/media";
+import { loadMedia, type Media, svgMedia } from "@oh-my-pi/pi-tui/media";
 import {
 	type ChoiceField,
 	type ChoiceOption,
@@ -42,7 +42,7 @@ export const FORM_IMAGES_MAX_BYTES = 512 * 1024;
 /** A browser or guest answer the form's own rules reject; thrown, so the ask tool reports it to the model. */
 export class InvalidFormAnswerError extends Error {}
 
-function dataUri(media: FormMedia): string {
+function dataUri(media: Media): string {
 	return `data:${media.mime};base64,${media.bytes.toBase64()}`;
 }
 
@@ -53,12 +53,10 @@ async function loadPicture(
 	block: PictureBlock,
 	cwd: string,
 	signal: AbortSignal,
-): Promise<FormMedia | undefined> {
+): Promise<Media | undefined> {
 	try {
 		const media =
-			block.kind === "svg"
-				? svgMedia(block.markup)
-				: await loadFormImage(block.src, { cwd, signal });
+			block.kind === "svg" ? svgMedia(block.markup) : await loadMedia(block.src, { cwd, signal });
 		return media.bytes.byteLength <= FORM_IMAGE_MAX_BYTES ? media : undefined;
 	} catch {
 		return undefined;
@@ -84,7 +82,7 @@ export async function buildFormParams(
 	const loaded = await Promise.all(
 		pictures.map((block) => loadPicture(block, options.cwd, options.signal)),
 	);
-	const media = new Map<PictureBlock, FormMedia | undefined>(
+	const media = new Map<PictureBlock, Media | undefined>(
 		pictures.map((block, i) => [block, loaded[i]]),
 	);
 	let budget = FORM_IMAGES_MAX_BYTES;

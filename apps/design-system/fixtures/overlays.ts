@@ -375,7 +375,7 @@ export const modelRoleCatalog: ModelRoleCatalogEntry[] = [
 		name: "Slow",
 		tag: "SLOW",
 		hidden: false,
-		value: "local/kokoro",
+		value: "local/phonon-31m",
 		source: "global",
 	},
 	{ role: "vision", name: "Vision", tag: "VISION", hidden: true, source: "default" },
@@ -446,7 +446,7 @@ export const modelInfos: ModelInfo[] = [
 		reasoning: false,
 	},
 	{ provider: "web", id: "exa", kind: "search", contextWindow: 0, reasoning: false },
-	{ provider: "local", id: "kokoro", kind: "tts", contextWindow: 0, reasoning: false },
+	{ provider: "local", id: "phonon-31m", kind: "tts", contextWindow: 0, reasoning: false },
 ];
 
 // ---------------------------------------------------------------------------

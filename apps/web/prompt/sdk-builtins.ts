@@ -352,6 +352,12 @@ export const SDK_BUILTINS: readonly SdkBuiltin[] = [
 		sdkHandled: true,
 	},
 	{
+		name: "commit",
+		description: "Commit only the changes this agent and its subagents made",
+		hint: "[instructions]",
+		sdkHandled: true,
+	},
+	{
 		name: "ssh",
 		description: "Manage SSH connections",
 		hint: "<subcommand>",
@@ -393,12 +399,6 @@ export const SDK_BUILTINS: readonly SdkBuiltin[] = [
 		description: "Summarize the session into a handoff document and compact in place",
 		hint: "[focus instructions]",
 		sdkHandled: true,
-	},
-	{
-		name: "seance",
-		description: "Consult a saved session without resuming it",
-		hint: "[session id|path] [--model selector]",
-		sdkHandled: false,
 	},
 	{
 		name: "resume",

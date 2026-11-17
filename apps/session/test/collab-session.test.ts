@@ -186,6 +186,36 @@ describe("turn-end state broadcasts", () => {
 
 		expect(calls).toEqual([{ withStats: true }]);
 	});
+
+	test("a loop that pauses inside a run broadcasts state too (tokens and cost change per loop)", async () => {
+		const { broker, calls } = stubBroker();
+		const collab = createCollabSession({
+			config: { idleTimeoutMs: 0 } as never,
+			agentDir: "",
+			authStorage: {} as never,
+			modelRegistry: {} as never,
+			settings: {} as never,
+			broker,
+		});
+		const { session, fire } = fakeSession();
+		collab.wireSession({
+			handle: "s1",
+			cwd: "/tmp",
+			session,
+			eventBus: { on: () => () => {} } as never,
+			queuedCommands: { commands: [], paused: false, draining: false },
+		} as unknown as SessionEntry);
+
+		fire({
+			type: "agent_pause",
+			messages: [],
+			yielded: true,
+			awaiting: false,
+		} as unknown as AgentSessionEvent);
+		for (let i = 0; i < 10; i++) await Promise.resolve();
+
+		expect(calls).toEqual([{ withStats: true }]);
+	});
 });
 
 describe("wireSession title propagation", () => {

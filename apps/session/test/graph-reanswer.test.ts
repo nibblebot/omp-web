@@ -8,6 +8,9 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Settings } from "@oh-my-pi/pi-coding-agent";
 import type { ExtensionUIContext } from "@oh-my-pi/pi-coding-agent";
 import type { SessionEntry as SdkEntry } from "@oh-my-pi/pi-coding-agent/session/session-entries";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { cleanupTempDirs, tempDir } from "#lib/testkit/temp-dir.testkit";
 import { createGraphModelHandlers } from "../graph-model-adapter";
 import { initSdkTuiGlobals } from "../sdk-tui-globals";
 import type { SessionEntry } from "../session-entry";
@@ -15,6 +18,7 @@ import type { SessionEntry } from "../session-entry";
 const originalNotifications = process.env.PI_NOTIFICATIONS;
 beforeAll(initSdkTuiGlobals);
 afterAll(() => {
+	cleanupTempDirs();
 	if (originalNotifications === undefined) delete process.env.PI_NOTIFICATIONS;
 	else process.env.PI_NOTIFICATIONS = originalNotifications;
 });
@@ -27,9 +31,25 @@ const FORM = `<form>
   </fieldset>
 </form>`;
 
-type Answer = { data: Record<string, string | number | string[]>; timedOut?: boolean } | undefined;
+type Answer =
+	| {
+			data: Record<string, string | number | string[]>;
+			timedOut?: boolean;
+			notes?: Array<{
+				name: string;
+				question: string;
+				option: string;
+				text: string;
+				images?: Array<{ type: "image"; data: string; mimeType: string }>;
+			}>;
+	  }
+	| undefined;
 
-function setup(answer: () => Promise<Answer> | Answer) {
+function setup(
+	answer: () => Promise<Answer> | Answer,
+	extra: Record<string, unknown> = {},
+	managerExtra: Record<string, unknown> = {},
+) {
 	const entries = [
 		{
 			type: "message",
@@ -73,6 +93,7 @@ function setup(answer: () => Promise<Answer> | Answer) {
 			getSessionFile: () => undefined,
 			getLabel: () => undefined,
 			getHeader: () => undefined,
+			...managerExtra,
 		},
 		getPlanModeState: () => undefined,
 		buildAskReanswerContext: (ui: ExtensionUIContext) => ({
@@ -89,6 +110,7 @@ function setup(answer: () => Promise<Answer> | Answer) {
 			return { cancelled: false, askReanswerCommitted: true };
 		},
 		resumeAfterAskReanswer: () => log.push("resume"),
+		...extra,
 	};
 	const entry = { handle: "s1", session } as unknown as SessionEntry;
 	const uiContext = {
@@ -148,6 +170,54 @@ describe("ask re-answer", () => {
 
 		t.handlers.resumeAfterAskReanswer(t.entry);
 		expect(t.log).toEqual(["rebuild", "resume"]);
+	});
+
+	test("describes answer images for a text-only model through the session's model, registry and artifacts", async () => {
+		const artifacts = tempDir("omp-reanswer-art-");
+		const registryCalls: string[] = [];
+		const costGate = { check: () => undefined, record: () => {} };
+		const t = setup(
+			() => ({
+				data: { store: "redis" },
+				notes: [
+					{
+						name: "store",
+						question: "Which store?",
+						option: "Redis",
+						text: "see [Image #1]",
+						images: [{ type: "image", data: "aGVsbG8=", mimeType: "image/png" }],
+					},
+				],
+			}),
+			{
+				model: { provider: "p", id: "text-only", api: "anthropic-messages", input: ["text"] },
+				modelRegistry: {
+					getAvailable: () => {
+						registryCalls.push("getAvailable");
+						return [];
+					},
+					getApiKey: async () => undefined,
+				},
+				costGate,
+				agent: { telemetry: undefined },
+			},
+			{ getSessionId: () => "sess-1", getArtifactsDir: () => artifacts },
+		);
+		const probe = await t.handlers.navigateTree(t.entry, "ask1", {
+			revision: await t.revision(),
+			allowAskReopen: true,
+		});
+		await t.handlers.reanswerAsk(t.entry, "ask1", { revision: probe.revision });
+
+		expect(registryCalls).toEqual(["getAvailable"]);
+		const result = t.navigations[1]!.options.reanswerAskResult as {
+			content: Array<{ type: string; text?: string }>;
+		};
+		const described = result.content.filter(
+			(block) => block.type === "text" && block.text?.startsWith("<image path="),
+		);
+		expect(described).toHaveLength(1);
+		expect(existsSync(join(artifacts, "local"))).toBe(true);
 	});
 
 	test("a cancelled question navigates nowhere", async () => {

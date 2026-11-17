@@ -255,6 +255,25 @@ describe("steer, follow-up and paused chips report image counts only", () => {
 		expect(wire).not.toContain('"images"');
 	});
 
+	test("pop of a live queued message hands back its text and images", async () => {
+		const fake = fakeSession({ agent });
+		const session = fake.session as unknown as { popLastQueuedMessage: () => unknown };
+		// The SDK tags the popped message with the queue it left.
+		session.popLastQueuedMessage = () => ({
+			text: "live-follow",
+			images: [image],
+			queue: "followUp",
+		});
+		const entry = entryWith(fake.session);
+		entry.pausedQueue.push({ kind: "steer", message: { text: "held", images: [image2] } });
+		expect(await methodsFor().popLastQueuedMessage!(entry, [])).toMatchObject({
+			text: "live-follow",
+			images: [image],
+		});
+		// A live pop never touches the paused queue.
+		expect(entry.pausedQueue).toHaveLength(1);
+	});
+
 	test("take and pop hand the removed message back with its images", async () => {
 		const fake = fakeSession({ agent });
 		const session = fake.session as unknown as {

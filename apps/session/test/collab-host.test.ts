@@ -856,6 +856,29 @@ describe("CollabHostAdapter", () => {
 		expect(state.state.cwd).toBe("/fake/cwd");
 	});
 
+	test("agent_pause and the run's agent_end reach guests as flagged agent_end events", async () => {
+		const guest = await connectGuest(adapter.status!.link, "Pia");
+		guestSockets.push(guest.socket);
+		await waitForWelcome(guest);
+
+		port.emitEvent({ type: "agent_pause", messages: [], yielded: true, awaiting: true });
+		port.emitEvent({ type: "agent_end", messages: [] });
+		const ends = await waitFor(() => {
+			const found = guest.frames.filter((f) => f.t === "event" && f.event.type === "agent_end");
+			return found.length === 2 ? found : undefined;
+		});
+		expect(ends.map((f) => (f.t === "event" ? f.event : null)) as unknown[]).toEqual([
+			{
+				type: "agent_end",
+				messages: [],
+				isTerminal: false,
+				yielded: true,
+				awaitingAsyncWork: true,
+			},
+			{ type: "agent_end", messages: [], isTerminal: true, yielded: true },
+		]);
+	});
+
 	test("requestGuestUi → ui-request to guest; ui-response settles; ui-request-end sent", async () => {
 		const guest = await connectGuest(adapter.status!.link, "Uli");
 		guestSockets.push(guest.socket);

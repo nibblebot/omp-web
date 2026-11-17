@@ -181,6 +181,7 @@ const JOB_EVENTS: Record<string, true> = {
 	tool_execution_start: true,
 	tool_execution_end: true,
 	agent_start: true,
+	agent_pause: true,
 	agent_end: true,
 };
 

@@ -1477,7 +1477,7 @@ describe("answerUnviewed (turn ended below the viewport)", () => {
 	const agentStart = (): ServerFrame => ({ type: "event", event: { type: "agent_start" } });
 	const agentEnd = (): ServerFrame => ({
 		type: "event",
-		event: { type: "agent_end" },
+		event: { type: "agent_end", isTerminal: true, yielded: true },
 	});
 
 	test("agent_end while the transcript is pinned → not flagged (the answer was in view)", () => {
@@ -1655,7 +1655,7 @@ describe("aria-live announcements (finding #P1)", () => {
 	const agentStart = (): ServerFrame => ({ type: "event", event: { type: "agent_start" } });
 	const agentEnd = (): ServerFrame => ({
 		type: "event",
-		event: { type: "agent_end" },
+		event: { type: "agent_end", isTerminal: true, yielded: true },
 	});
 
 	test("an agent turn starting announces only after the session is ready", () => {
@@ -1791,7 +1791,7 @@ describe("workingIntent (dynamic shimmer label)", () => {
 	const agentStart = (): ServerFrame => ({ type: "event", event: { type: "agent_start" } });
 	const agentEnd = (): ServerFrame => ({
 		type: "event",
-		event: { type: "agent_end" },
+		event: { type: "agent_end", isTerminal: true, yielded: true },
 	});
 	const toolStart = (toolCallId: string, extra: Record<string, unknown>): ServerFrame => ({
 		type: "event",

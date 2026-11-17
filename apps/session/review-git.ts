@@ -597,10 +597,10 @@ export class RepoAdapter {
 			RepoAdapter.checkPath(oldPath);
 			const blob = async (rev: string | undefined, filePath: string, index = false) => {
 				if (!rev) return null;
-				const paths = index
-					? await repo.lsFiles(false, false, null)
-					: await repo.lsTree(rev, [filePath], null);
-				if (!paths.includes(filePath)) return null;
+				const tracked = index
+					? (await repo.lsFiles(false, false, null)).includes(filePath)
+					: (await repo.lsTree(rev, [filePath], null)).some((entry) => entry.path === filePath);
+				if (!tracked) return null;
 				return repo.showBlob(index ? `:0:${filePath}` : `${rev}:${filePath}`, maxBytes, null);
 			};
 			const oldSide =

@@ -75,7 +75,7 @@ export async function awaitYield(
 			!session.isRetrying &&
 			!session.isSessionTransitioning &&
 			!session.hasAdmittedSubmission &&
-			!session.hasPendingAsyncWork() &&
+			session.wakeSources === undefined &&
 			session.queuedMessageCount === 0
 		)
 			return;

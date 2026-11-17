@@ -668,7 +668,8 @@ export function applyEvent(e: WireSessionEvent): void {
 			setState("workingIntent", undefined);
 			// SDK continuations (retry, compaction, stop reminders) settle the
 			// current message without finishing the turn. Keep the composer busy
-			// until a yield; older producers omit this optional field.
+			// until a yield. The wire sends one agent_end per stopped model loop
+			// (the session's agent_pause and its run-ending agent_end alike).
 			if (e.yielded === false) break;
 			setState("streaming", false);
 			// Turn finished below the viewport (user is scrolled up): flag the

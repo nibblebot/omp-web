@@ -218,7 +218,7 @@ describe("namespaced OAuth login through production browser-socket dialogs", () 
 	test.each(["no", "y"])(
 		"a login-warning provider warns before any sign-in URL; answering %p cancels without credentials",
 		async (answer) => {
-			const RISKY = "google-antigravity";
+			const RISKY = "antigravity-cli";
 			const warning = loginRiskWarning(RISKY);
 			expect(warning).toBeDefined();
 			const result = loginWithCallbacks(entry, RISKY, auth, async () => {

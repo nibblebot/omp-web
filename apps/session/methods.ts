@@ -498,7 +498,7 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 			const command = removeQueuedCommand(entry.queuedCommands, ref.index, ref.text);
 			if (!command) return;
 			if (!entry.queuedCommands.paused) {
-				// Front of the queue: a running turn's agent_end drains it first.
+				// Front of the queue: the running turn's next stop (agent_pause or agent_end) drains it first.
 				entry.queuedCommands.commands.unshift(command);
 				if (entry.session.isStreaming) await entry.session.abort({ reason: USER_INTERRUPT_LABEL });
 				await drainQueued(entry);

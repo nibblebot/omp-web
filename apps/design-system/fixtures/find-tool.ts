@@ -159,6 +159,46 @@ export const findNoHitsTool: ToolItem = {
 	},
 };
 
+/** FindToolCard: every judge request failed; the SDK returns unranked literal keyword lines instead of hits. */
+export const findUnavailableTool: ToolItem = {
+	...findDoneTool,
+	id: 9107,
+	toolCallId: "call_find_9107",
+	output: text([
+		'find unavailable for "where are provider retries backed off": all 6 judge requests failed, nothing was judged. This is not evidence of absence; use grep.',
+		"",
+		"unranked literal keyword matches (not semantically judged):",
+		"  apps/session/retry-policy.ts:41  export function backoffDelay(attempt: number): number {",
+		'  apps/web/store/retry.ts:22  if (frame.kind === "retry") setState("retry", { attempt: frame.attempt });',
+	]),
+	status: "error",
+	details: {
+		...(findDoneTool.details as object),
+		hits: [],
+		lexicalFallback: [
+			{
+				rel: "apps/session/retry-policy.ts",
+				line: 41,
+				snippet: "export function backoffDelay(attempt: number): number {",
+			},
+			{
+				rel: "apps/web/store/retry.ts",
+				line: 22,
+				snippet: 'if (frame.kind === "retry") setState("retry", { attempt: frame.attempt });',
+			},
+		],
+		coverage: "unavailable",
+		stats: {
+			...stats,
+			failed: 6,
+			filesRead: 9,
+			inputTokens: 0,
+			cost: 0,
+			failures: ["verify: 503 upstream unavailable"],
+		},
+	},
+};
+
 /** FindToolCard: in flight, with the tool's progress message. */
 export const findRunningTool: ToolItem = {
 	...base,

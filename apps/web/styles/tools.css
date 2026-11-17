@@ -1172,6 +1172,9 @@ pre.terminal.wait-job-output {
 .find-empty {
 	color: var(--muted);
 }
+.find-lexical-head {
+	color: var(--muted);
+}
 .find-failures {
 	color: var(--warning);
 }

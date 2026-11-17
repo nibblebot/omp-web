@@ -12,6 +12,7 @@ import {
 	SessionBusyError,
 } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import type { SessionEntry as SdkEntry } from "@oh-my-pi/pi-coding-agent/session/session-entries";
+import { formatModelStringWithRouting } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
 import {
 	deleteModelPreset,
 	describeShadowedRoles,
@@ -371,6 +372,18 @@ export function createGraphModelHandlers(deps: {
 				getSessionFile: () => session.sessionManager.getSessionFile() ?? null,
 				getSessionSpawns: () => null,
 				getPlanModeState: () => session.getPlanModeState(),
+				// What AskTool reads to describe an answer's images for a text-only model and save them
+				// under the session's `local://` root; without them the images go through undescribed.
+				getSessionId: () => session.sessionManager.getSessionId(),
+				getArtifactsDir: () => session.sessionManager.getArtifactsDir(),
+				getActiveModel: () => session.model,
+				getActiveModelString: () => {
+					const model = session.model;
+					return model ? formatModelStringWithRouting(model) : undefined;
+				},
+				modelRegistry: session.modelRegistry,
+				costGate: session.costGate,
+				getTelemetry: () => session.agent.telemetry,
 			};
 			let reanswerAskResult: AgentToolResult<AskToolDetails>;
 			try {

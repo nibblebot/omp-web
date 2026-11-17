@@ -89,6 +89,32 @@ describe("parseFindDetails", () => {
 		expect(view!.hits).toEqual([]);
 	});
 
+	test("keeps the literal fallback of an unavailable search apart from the hits", () => {
+		const view = parseFindDetails({
+			...details,
+			hits: [],
+			coverage: "unavailable",
+			lexicalFallback: [
+				{ rel: "a.ts", line: 12, snippet: "retry(backoff)" },
+				{ rel: "omp://doc/b", line: 3, snippet: 7 },
+				{ rel: "no-line.ts", snippet: "x" },
+				{ line: 4, snippet: "no path" },
+				null,
+			],
+		});
+		expect(view!.coverage).toBe("unavailable");
+		expect(view!.hits).toEqual([]);
+		expect(view!.lexicalFallback).toEqual([
+			{ path: "a.ts", line: 12, snippet: "retry(backoff)" },
+			{ path: "omp://doc/b", line: 3, snippet: "" },
+		]);
+	});
+
+	test("a result without a literal fallback has none", () => {
+		expect(parseFindDetails(details)!.lexicalFallback).toEqual([]);
+		expect(parseFindDetails({ ...details, lexicalFallback: "x" })!.lexicalFallback).toEqual([]);
+	});
+
 	test("details that are not a find result give null", () => {
 		for (const bad of [undefined, null, "text", 4, [], {}, { hits: "x" }, { query: "q" }]) {
 			expect(parseFindDetails(bad)).toBeNull();

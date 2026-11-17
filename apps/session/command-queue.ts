@@ -47,10 +47,10 @@ export interface CommandQueueHost {
 
 /**
  * Run queued commands in order while the session is idle and not paused. A
- * command that starts a model turn ends the loop; the turn's `agent_end`
- * drains the rest. A queued compaction at the head holds the drain until the
- * run yields (`settle`). Re-entrant calls while a drain is in progress return
- * immediately.
+ * command that starts a model turn ends the loop; the turn's next stop
+ * (`agent_pause` or `agent_end`) drains the rest. A queued compaction at the
+ * head holds the drain until the run yields (`settle`). Re-entrant calls while
+ * a drain is in progress return immediately.
  */
 export async function drainQueuedCommands(
 	state: QueuedCommandState,

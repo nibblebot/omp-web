@@ -234,7 +234,7 @@ describe("modelItems", () => {
 		const catalog = [
 			row("anthropic", "opus", "chat"),
 			row("web", "exa", "search"),
-			row("local", "kokoro", "tts"),
+			row("local", "phonon-31m", "tts"),
 		];
 		const ids = modelItems(catalog, ["web/exa", "anthropic/opus"], undefined, true).map(
 			(item) => item.id,

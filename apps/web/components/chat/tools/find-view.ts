@@ -4,7 +4,10 @@
  * semantic search returns ranked hits, each a file with its strongest verified
  * line ranges, plus search accounting. When its 20 s budget runs out the call
  * still settles with the hits verified so far and `details.timeout`
- * (`{ verified, passages }`): the card flags those results as partial.
+ * (`{ verified, passages }`): the card flags those results as partial. When
+ * every judge request fails the result carries `lexicalFallback`, literal
+ * keyword lines that were never ranked or judged; they parse apart from `hits`
+ * so the card never shows them with a score.
  *
  * Everything here is untrusted JSON: a field of the wrong type is dropped, a
  * hit without a path is skipped, and details that are not a find result at all
@@ -37,6 +40,15 @@ export interface FindHit {
 	ranges: FindRange[];
 }
 
+/** One literal keyword line from a file the lexical pass read: unranked, not semantically judged, so it has no score. */
+export interface FindLexicalMatch {
+	/** Display path, as on a hit. */
+	path: string;
+	/** 1-based line number. */
+	line: number;
+	snippet: string;
+}
+
 /** Verification cut short by the call's deadline: complete passages verified of those routed to it. */
 export interface FindTimeout {
 	verified: number;
@@ -56,6 +68,8 @@ export interface FindView {
 	/** Probability at or above which a passage is a hit. */
 	threshold: number | undefined;
 	hits: FindHit[];
+	/** Unranked literal keyword lines, present only when every judge request failed. */
+	lexicalFallback: FindLexicalMatch[];
 	coverage: FindCoverage | undefined;
 	/** Set when the deadline ended verification; `hits` are those verified before it. */
 	timeout: FindTimeout | undefined;
@@ -138,6 +152,14 @@ function parseHit(raw: unknown): FindHit | null {
 	};
 }
 
+function parseLexicalMatch(raw: unknown): FindLexicalMatch | null {
+	if (!isRecord(raw)) return null;
+	const path = str(raw.rel);
+	const line = count(raw.line);
+	if (path === undefined || line === undefined) return null;
+	return { path, line, snippet: typeof raw.snippet === "string" ? raw.snippet : "" };
+}
+
 /** `details.timeout`, or undefined when absent or not two counts. */
 export function parseFindTimeout(raw: unknown): FindTimeout | undefined {
 	if (!isRecord(raw)) return undefined;
@@ -163,6 +185,9 @@ export function parseFindDetails(details: unknown): FindView | null {
 		keywords: strings(details.keywords),
 		threshold: num(details.threshold),
 		hits: details.hits.map(parseHit).filter((hit): hit is FindHit => hit !== null),
+		lexicalFallback: (Array.isArray(details.lexicalFallback) ? details.lexicalFallback : [])
+			.map(parseLexicalMatch)
+			.filter((match): match is FindLexicalMatch => match !== null),
 		coverage: COVERAGES.find((c) => c === details.coverage),
 		timeout: parseFindTimeout(details.timeout),
 		filesRead: count(stats.filesRead),

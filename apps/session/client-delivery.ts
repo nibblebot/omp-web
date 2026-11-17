@@ -1,6 +1,10 @@
 import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
 import type { AssistantMessage } from "@oh-my-pi/pi-ai";
 import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session-events";
+import {
+	type WireAgentEnd as SdkWireAgentEnd,
+	toWireEvent as encodeLoopEnd,
+} from "@oh-my-pi/pi-coding-agent/session/loop-end-wire";
 import type { ServerWebSocket } from "bun";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { browserCloseFor, pingMessage, seqFrameMessage } from "#lib/wire/browser-socket";
@@ -441,7 +445,11 @@ const streamingAssistant = new WeakMap<SessionEntry, AssistantMessage>();
 export function trackStreamingAssistant(entry: SessionEntry, event: AgentSessionEvent): void {
 	if (event.type === "message_start" || event.type === "message_update") {
 		if (event.message.role === "assistant") streamingAssistant.set(entry, event.message);
-	} else if (event.type === "message_end" || event.type === "agent_end") {
+	} else if (
+		event.type === "message_end" ||
+		event.type === "agent_pause" ||
+		event.type === "agent_end"
+	) {
 		streamingAssistant.delete(entry);
 	}
 }
@@ -635,6 +643,9 @@ function toolUpdateFrame(
  *   details (exit code, replies, async frame) stay. A running call's updates carry no
  *   `details` at all, so a card tells a running call from the marker alone.
  * - `turn_end` and `agent_end` lose the messages and tool results they repeat.
+ * - `agent_pause` (a model loop that stops while the run goes on) and the run's `agent_end`
+ *   both go out as the flagged per-loop `agent_end` the browser and fleet edge read
+ *   (`isTerminal`, `yielded`, `awaitingAsyncWork?`), encoded by the SDK's loop-end wire.
  *
  * Every other event is forwarded untouched. Stateful: tool updates are
  * deltas against the call's previous update on this handle.
@@ -674,9 +685,11 @@ export function toWireEvent(handle: string, event: AgentSessionEvent): WireSessi
 		}
 		case "turn_end":
 			return { type: "turn_end" };
+		case "agent_pause":
 		case "agent_end": {
 			runningTools.delete(handle);
-			const { messages, ...rest } = event;
+			// encodeLoopEnd maps both variants to a flagged `agent_end`.
+			const { messages, ...rest } = encodeLoopEnd(event) as SdkWireAgentEnd;
 			const last = messages.findLast((m): m is AssistantMessage => m.role === "assistant");
 			return last === undefined
 				? rest

@@ -30,6 +30,7 @@ const QUEUED = [
 	"share",
 	"browser",
 	"ssh",
+	"commit",
 	"shake",
 	"pin",
 	"unpin",

@@ -1,6 +1,6 @@
 /**
  * Settings sheet layout manifest: checked-in data. Generated once from the web
- * inventory against @oh-my-pi/pi-coding-agent 18.19.0 (456 settings host rows).
+ * inventory against @oh-my-pi/pi-coding-agent 18.22.0 (468 settings host rows).
  * buildSettingsModel applies it over the SDK's own metadata; nothing here is read
  * from disk at runtime. Rows in HIDDEN_SETTING_PATHS never appear on the web; rows in
  * ADVANCED_SETTING_PATHS go to the Advanced group; every other host row shows in its SDK
@@ -30,8 +30,10 @@ export const TAB_SECTION_ORDER: Readonly<Record<string, readonly string[]>> = {
 		"Available Tools",
 		"Todos",
 		"Grep & Browser",
+		"Find",
 		"Computer",
 		"IDA Pro",
+		"Ghidra",
 		"GitHub",
 		"Output Limits",
 		"Execution",
@@ -45,7 +47,7 @@ export const TAB_SECTION_ORDER: Readonly<Record<string, readonly string[]>> = {
 /** Name of the group that holds a tab's Advanced rows; always the last group of its tab. */
 export const ADVANCED_GROUP = "Advanced";
 
-/** Terminal-only rows that never appear on the web (69). */
+/** Terminal-only rows that never appear on the web (70). */
 export const HIDDEN_SETTING_PATHS: Readonly<Record<string, true>> = {
 	"theme.dark": true,
 	"theme.light": true,
@@ -110,6 +112,8 @@ export const HIDDEN_SETTING_PATHS: Readonly<Record<string, true>> = {
 	"extensionRenderers.assistantText": true,
 	"extensionHandlers.modeControl": true,
 	"tui.colorfulMarkdown": true,
+	// The web never sets the SDK's tuiTranscript session option, so the prompt hint for <img>/<iframe> embeds is always off.
+	"tui.renderEmbeds": true,
 	"tui.spinnerInterval": true,
 	"tui.maxFps": true,
 	"tui.motion": true,
@@ -119,7 +123,7 @@ export const HIDDEN_SETTING_PATHS: Readonly<Record<string, true>> = {
 	"task.workerThreads": true,
 };
 
-/** Rows absent from the inventory, shown in the Advanced group of their tab (70). Gated rows keep their condition. */
+/** Rows absent from the inventory, shown in the Advanced group of their tab (75). Gated rows keep their condition. */
 export const ADVANCED_SETTING_PATHS: Readonly<Record<string, true>> = {
 	"model.toolCallLoopGuard.threshold": true,
 	"model.toolCallLoopGuard.exemptTools": true,
@@ -141,6 +145,8 @@ export const ADVANCED_SETTING_PATHS: Readonly<Record<string, true>> = {
 	"github.cache.hardTtlSec": true,
 	"tools.xdevInlineDevices": true,
 	"extensionHandlers.toolCallTimeoutMs": true,
+	"disassembler.maxOpen": true,
+	"disassembler.idleCloseSec": true,
 	"mcp.startupTimeoutMs": true,
 	"mcp.notificationDebounceMs": true,
 	"task.agentIdleTtlMs": true,
@@ -171,6 +177,9 @@ export const ADVANCED_SETTING_PATHS: Readonly<Record<string, true>> = {
 	"mnemopi.embeddingModel": true,
 	"mnemopi.embeddingApiUrl": true,
 	"mnemopi.embeddingApiKey": true,
+	"mnemopi.embeddingQueryPrefix": true,
+	"mnemopi.embeddingInputType": true,
+	"mnemopi.recallRelevance": true,
 	"mnemopi.llmMode": true,
 	"mnemopi.llmBaseUrl": true,
 	"mnemopi.llmApiKey": true,

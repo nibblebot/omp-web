@@ -23,6 +23,7 @@ import type {
 	SessionEntry as WireSessionEntry,
 } from "@oh-my-pi/pi-wire";
 import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { toWireEvent } from "@oh-my-pi/pi-coding-agent/session/loop-end-wire";
 import { stripImagesFromMessage } from "@oh-my-pi/pi-coding-agent/session/messages";
 import type {
 	SessionEntry,
@@ -56,6 +57,7 @@ import {
 /** Events that change the footer state guests render. */
 const STATE_TRIGGER_EVENTS: Record<string, true> = {
 	agent_start: true,
+	agent_pause: true,
 	agent_end: true,
 	message_end: true,
 	tool_execution_end: true,
@@ -503,8 +505,11 @@ export class CollabHostAdapter {
 			clearTimeout(timeout);
 		}
 
-		this.#unsubscribe = this.#port.subscribe((event) => {
-			if (event.type === "message_start") this.#messageSeq++;
+		this.#unsubscribe = this.#port.subscribe((sessionEvent) => {
+			if (sessionEvent.type === "message_start") this.#messageSeq++;
+			// Guests speak the per-loop `agent_end` wire shape (SDK loop-end-wire): a loop pause and
+			// the run's end both go out as flagged `agent_end`s, as the SDK's own host sends them.
+			const event = toWireEvent(sessionEvent);
 			if (isWireAgentEvent(event)) {
 				const frame: CollabFrame = { t: "event", event: serializeReplicatedEvent(event).value };
 				// A notice carries no replica state, so the queue drops it under pressure
@@ -519,7 +524,7 @@ export class CollabHostAdapter {
 						event.type === "message_update" ? `message_update:${this.#messageSeq}` : undefined,
 					);
 			}
-			this.#onEventForState(event);
+			this.#onEventForState(sessionEvent);
 		});
 		// Port contract: one subscribeBus call covers BOTH task channels
 		// (lifecycle + progress); subscribing per channel would broadcast

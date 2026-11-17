@@ -75,7 +75,7 @@ export function abortCannedTurn(): void {
 			isError: true,
 		});
 	}
-	applyEvent({ type: "agent_end", yielded: true });
+	applyEvent({ type: "agent_end", isTerminal: true, yielded: true });
 }
 
 /**

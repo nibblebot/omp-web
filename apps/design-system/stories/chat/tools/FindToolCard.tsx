@@ -5,6 +5,7 @@ import {
 	findRunningTool,
 	findScopedTool,
 	findTimedOutTool,
+	findUnavailableTool,
 	findUnknownShapeTool,
 } from "../../../fixtures/find-tool";
 import { defineStory } from "../../../registry";
@@ -31,6 +32,12 @@ export default defineStory({
 			render: () => <FindToolCard item={findTimedOutTool} />,
 		},
 		{ name: "No hits", render: () => <FindToolCard item={findNoHitsTool} /> },
+		{
+			name: "Judge unavailable, literal matches",
+			description:
+				"Every judge request failed: the unavailable notice, then the SDK's unranked literal keyword lines with no score gauge.",
+			render: () => <FindToolCard item={findUnavailableTool} />,
+		},
 		{ name: "Running", render: () => <FindToolCard item={findRunningTool} /> },
 		{
 			name: "Unknown details shape",

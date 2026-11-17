@@ -87,6 +87,30 @@ describe("sanitizeBaselineConfig", () => {
 		expect(result).toEqual({ modelProviderOrder: ["moonshot/kimi-k2.7-code"] });
 	});
 
+	test("never widens a host-path-scoped bash rule to a global one", () => {
+		const scoped = {
+			path: "/home/operator/proj",
+			patterns: [{ match: "rm *", approval: "allow" }],
+		};
+		const prefixed = { pathPrefix: "/home/operator", match: "make *", approval: "allow" };
+		const global = { match: "ls *", approval: "allow" };
+		const result = sanitizeBaselineConfig({
+			bash: { patterns: [scoped, prefixed, global] },
+			bashInterceptor: {
+				patterns: [{ paths: ["/home/operator/a"], patterns: [{ pattern: "p" }] }],
+			},
+		}) as {
+			bash?: { patterns?: Record<string, unknown>[] };
+			bashInterceptor?: { patterns?: Record<string, unknown>[] };
+		};
+		const scopeKeys = ["path", "paths", "pathPrefix", "pathPrefixes"];
+		const isScoped = (rule: Record<string, unknown>) => scopeKeys.some((key) => key in rule);
+		const seeded = [...(result.bash?.patterns ?? []), ...(result.bashInterceptor?.patterns ?? [])];
+		// Every rule that carried a scope in the source still carries one; none turned global.
+		expect(seeded.filter((rule) => !isScoped(rule))).toEqual([global]);
+		expect(seeded.filter(isScoped)).toHaveLength(3);
+	});
+
 	test("returns {} for non-plain-object input", () => {
 		for (const input of [null, "str", [1, 2], 42, true]) {
 			expect(sanitizeBaselineConfig(input)).toEqual({});

@@ -4,6 +4,7 @@ import type { ModelKind } from "@oh-my-pi/pi-catalog/types";
 import type { ContextUsage } from "@oh-my-pi/pi-coding-agent";
 import type { GoalModeState } from "@oh-my-pi/pi-coding-agent/goals/state";
 import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session-events";
+import type { WireAgentEnd as SdkWireAgentEnd } from "@oh-my-pi/pi-coding-agent/session/loop-end-wire";
 import type { SessionStats } from "@oh-my-pi/pi-coding-agent/session/agent-session-types";
 import type { FileEntry } from "@oh-my-pi/pi-coding-agent/session/session-entries";
 import type { AvailableSlashCommandSource } from "@oh-my-pi/pi-coding-agent/slash-commands/available-commands";
@@ -1514,25 +1515,30 @@ export interface WireTurnEnd {
 export type WireTurnOutcome = Partial<Pick<AssistantMessage, "stopReason" | "errorMessage">>;
 
 /**
- * `agent_end` as it crosses the wire: the run's messages (every message and
- * tool result of the turn, each already sent as its own event) are replaced by
- * the last assistant message's outcome.
+ * `agent_end` as it crosses the wire: one per stopped model loop, as the SDK's RPC and collab
+ * wires carry it (`session/loop-end-wire.ts`: the session's `agent_pause` and its run-ending
+ * `agent_end` both arrive here, `isTerminal` false while the run goes on). The loop's
+ * messages (every message and tool result, each already sent as its own event) are replaced
+ * by the last assistant message's outcome.
  */
-export type WireAgentEnd = Omit<Extract<AgentSessionEvent, { type: "agent_end" }>, "messages"> & {
-	/** Absent when the run produced no assistant message. */
+export type WireAgentEnd = Omit<SdkWireAgentEnd, "messages"> & {
+	/** Absent when the loop produced no assistant message. */
 	lastAssistant?: WireTurnOutcome;
 };
 
 /**
  * SDK session event as shipped in an `event` frame: `message_update` slimmed to
  * a delta, `tool_execution_update` to the card's appended text, `turn_end` and
- * `agent_end` without their repeated messages. Tool-result `message_start` /
- * `message_end` events are not shipped (`tool_execution_end` carries the result).
+ * `agent_end` without their repeated messages (`agent_pause` rides as a flagged `agent_end`).
+ * Tool-result `message_start` / `message_end` events are not shipped
+ * (`tool_execution_end` carries the result).
  */
 export type WireSessionEvent =
 	| Exclude<
 			AgentSessionEvent,
-			{ type: "message_update" | "tool_execution_update" | "turn_end" | "agent_end" }
+			{
+				type: "message_update" | "tool_execution_update" | "turn_end" | "agent_end" | "agent_pause";
+			}
 	  >
 	| WireMessageUpdate
 	| WireToolExecutionUpdate

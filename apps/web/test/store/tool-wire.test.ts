@@ -602,7 +602,6 @@ describe("wire cost of one tool call", () => {
 			{
 				type: "agent_end",
 				messages: [userMessage, assistant, result, final],
-				yielded: true,
 			},
 		] as unknown as AgentSessionEvent[];
 	}
@@ -653,8 +652,6 @@ describe("wire cost of one tool call", () => {
 			{
 				type: "agent_end",
 				messages: [userMessage, assistantWithCall(), toolResultMessage("x"), errored],
-				isTerminal: true,
-				yielded: true,
 			},
 		] as unknown as AgentSessionEvent[];
 		expect(events.map((event) => toWireEvent(entry.handle, event))).toEqual([
@@ -668,5 +665,25 @@ describe("wire cost of one tool call", () => {
 				lastAssistant: { stopReason: "error", errorMessage: "rate limited" },
 			},
 		]);
+	});
+
+	test("a loop that stops while the run goes on (agent_pause) rides the wire as a flagged agent_end", () => {
+		const entry = freshEntry();
+		const messages = [userMessage, assistantWithCall()];
+		const pause = (yielded: boolean, awaiting: boolean): AgentSessionEvent =>
+			({ type: "agent_pause", messages, yielded, awaiting }) as unknown as AgentSessionEvent;
+		expect(toWireEvent(entry.handle, pause(false, false))).toEqual({
+			type: "agent_end",
+			isTerminal: false,
+			yielded: false,
+			lastAssistant: { stopReason: "toolUse" },
+		});
+		expect(toWireEvent(entry.handle, pause(true, true))).toEqual({
+			type: "agent_end",
+			isTerminal: false,
+			yielded: true,
+			awaitingAsyncWork: true,
+			lastAssistant: { stopReason: "toolUse" },
+		});
 	});
 });

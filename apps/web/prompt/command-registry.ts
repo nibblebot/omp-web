@@ -139,7 +139,6 @@ const GROUPS: Readonly<Record<CommandGroup, readonly string[]>> = {
 	Session: [
 		"new",
 		"resume",
-		"seance",
 		"fork",
 		"fresh",
 		"delete",
@@ -194,7 +193,7 @@ const GROUPS: Readonly<Record<CommandGroup, readonly string[]>> = {
 		"marketplace",
 		"reload-plugins",
 	],
-	Agent: ["tan", "omfg", "cleanse", "security", "advisor", "browser", "ssh"],
+	Agent: ["tan", "omfg", "cleanse", "security", "advisor", "browser", "ssh", "commit"],
 	More: [],
 };
 

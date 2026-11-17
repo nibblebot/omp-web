@@ -327,9 +327,13 @@ export function createCollabSession(deps: CollabSessionDeps): CollabSession {
 			trackStreamingAssistant(entry, event);
 			const wire = toWireEvent(entry.handle, event);
 			if (wire !== null) broadcastTo(entry.handle, { type: "event", event: wire });
-			// Tokens/cost/context/queue counts all change at turn end.
-			if (event.type === "agent_end") void deps.broker.broadcastState(entry, true).catch(() => {});
-			if (event.type === "agent_end") void drainCommands(entry);
+			// Tokens/cost/context/queue counts all change when a model loop stops, whether
+			// the run goes on (`agent_pause`) or ends (`agent_end`). A queued slash command
+			// only waits for the session to stop streaming, so it drains at either.
+			if (event.type === "agent_pause" || event.type === "agent_end") {
+				void deps.broker.broadcastState(entry, true).catch(() => {});
+				void drainCommands(entry);
+			}
 			// SDK queue_update is coalesced to displayable queue transitions.
 			// Unlike message_start, it covers follow-ups, removal/restoration and
 			// dequeue without a visible user message. QueueBar refetches on state.

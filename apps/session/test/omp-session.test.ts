@@ -1018,6 +1018,44 @@ test("--resume of a transcript recorded under another cwd exits 78 and names bot
 	}
 }, 30_000);
 
+test("--resume of a transcript whose recorded directory was deleted exits 78, never continuing in the session's cwd", async () => {
+	// The SDK's own CLI resumes such a session in the launch directory with a
+	// warning. A browser-driven resume names a session, so it restores that
+	// session or refuses: the recorded cwd stays the header's, differs from the
+	// session's project dir, and the switch is rejected.
+	const workDir = await mkdtemp(path.join(os.tmpdir(), "omp-session-test-gone-"));
+	try {
+		const goneDir = path.join(workDir, "deleted-project");
+		const fixture = path.join(workDir, "gone.jsonl");
+		await writeFile(
+			fixture,
+			[
+				JSON.stringify({
+					type: "session",
+					version: 3,
+					id: "gone",
+					timestamp: new Date().toISOString(),
+					cwd: goneDir,
+				}),
+				JSON.stringify({
+					type: "message",
+					id: "m0",
+					parentId: null,
+					timestamp: new Date().toISOString(),
+					message: { role: "user", content: [{ type: "text", text: "hi" }] },
+				}),
+			].join("\n") + "\n",
+		);
+		const refused = await spawnRefusedSession({ args: ["--resume", fixture] });
+		expect(refused.exitCode).toBe(OMP_SESSION_EXIT_RESUME_FAILED);
+		expect(refused.stderr).toContain(`--resume ${fixture}: session switch returned false`);
+		expect(refused.stderr).toContain(`the session was recorded under ${goneDir}`);
+		expect(refused.stderr).toContain("refusing to start fresh");
+	} finally {
+		await rm(workDir, { recursive: true, force: true });
+	}
+}, 30_000);
+
 test("small transcripts keep the single-frame history shape (no `final` field)", async () => {
 	const proc = await spawnSession({});
 	running.push(proc);

@@ -13,6 +13,7 @@ import {
 	scoreTone,
 	timeoutProgress,
 	type FindHit,
+	type FindLexicalMatch,
 	type FindView,
 } from "./find-view";
 import { HighlightedText } from "./HighlightedText";
@@ -110,12 +111,45 @@ function emptyMessage(view: FindView): string {
 		: "No relevant passages found";
 }
 
+/** Literal keyword lines shown when the judge was unavailable: unranked, so no gauge or score. */
+const LexicalFallback: Component<{ matches: FindLexicalMatch[] }> = (props) => (
+	<div class="find-lexical">
+		<div class="find-lexical-head">Unranked literal keyword matches (not semantically judged)</div>
+		<For each={props.matches}>
+			{(match) => (
+				<div class="find-range">
+					<button
+						type="button"
+						class="search-path find-range-ref"
+						title="Copy path:line"
+						onClick={() => copy(`${match.path}:${match.line}`)}
+					>
+						{match.path}:{match.line}
+					</button>
+					<Show when={match.snippet.trim()}>
+						{(snippet) => (
+							<code class="find-snippet">
+								<HighlightedText
+									code={snippet().replace(/\t/g, "  ")}
+									lang={languageForPath(match.path)}
+								/>
+							</code>
+						)}
+					</Show>
+				</div>
+			)}
+		</For>
+	</div>
+);
+
 /**
  * find: the semantic search. The header carries the quoted query, hit count and
  * scope; a call cut short by the SDK's deadline adds a `timed out` marker with
  * how many passages were verified. Hits are ranked rows (score gauge, copyable
  * path, strongest verified ranges with a highlighted snippet). Result details
- * of an unknown shape fall back to the raw output text.
+ * of an unknown shape fall back to the raw output text. When every judge
+ * request failed, the SDK's unranked literal keyword lines show below the
+ * unavailable notice without a score.
  */
 export const FindToolCard: Component<{ item: ToolItem }> = (props) => {
 	const call = () => findCallOf(props.item.args);
@@ -208,6 +242,9 @@ export const FindToolCard: Component<{ item: ToolItem }> = (props) => {
 										</button>
 									)}
 								</Show>
+							</Show>
+							<Show when={v().lexicalFallback.length > 0}>
+								<LexicalFallback matches={v().lexicalFallback} />
 							</Show>
 							<Show when={v().failed > 0 || v().failures.length > 0}>
 								<div class="find-failures">

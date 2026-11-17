@@ -111,6 +111,7 @@ export function createAutonomyAdapter(entry: SessionEntry): AutonomyAdapter {
 	function blocked() {
 		return (
 			session.isStreaming ||
+			session.isRunActive ||
 			session.isCompacting ||
 			session.hasPostPromptWork ||
 			session.hasAdmittedSubmission ||
@@ -179,7 +180,7 @@ export function createAutonomyAdapter(entry: SessionEntry): AutonomyAdapter {
 		}
 		loop.iteration++;
 		publish();
-		// Admission is synchronous in the real SDK; only its terminal end arms the next turn.
+		// Admission is synchronous in the real SDK; only the run's end arms the next turn.
 		const admitted = await session.promptCustomMessage({
 			customType: "loop-continuation",
 			content: loop.prompt!,
@@ -189,18 +190,12 @@ export function createAutonomyAdapter(entry: SessionEntry): AutonomyAdapter {
 	}
 	function observe(event: AgentSessionEvent) {
 		goal.observe(event);
-		if (
-			event.type !== "agent_end" ||
-			event.isTerminal === false ||
-			event.yielded ||
-			event.awaitingAsyncWork
-		)
-			return;
-		const failed = event.messages.some(
-			(message) =>
-				message.role === "assistant" &&
-				(message.stopReason === "aborted" || message.stopReason === "error"),
-		);
+		// Only the run's end arms the next iteration: an `agent_pause` is a model loop stopping
+		// while the run goes on (a continuation, queued input or outside work resumes it), so a
+		// new iteration there would race the run's own next loop.
+		if (event.type !== "agent_end") return;
+		const last = event.messages.findLast((message) => message.role === "assistant");
+		const failed = last?.stopReason === "aborted" || last?.stopReason === "error";
 		if (failed && loop.status === "running") stop("Main interrupted or failed", "paused");
 		else schedule();
 	}

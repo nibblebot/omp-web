@@ -201,6 +201,14 @@ export function cannedTurn(prompt: string, run: number, now: number): CannedStep
 	emit({ type: "turn_start" }, 300);
 	streamMessage(second, 640);
 	emit({ type: "turn_end" });
-	emit({ type: "agent_end", lastAssistant: { stopReason: second.stopReason }, yielded: true }, 60);
+	emit(
+		{
+			type: "agent_end",
+			lastAssistant: { stopReason: second.stopReason },
+			isTerminal: true,
+			yielded: true,
+		},
+		60,
+	);
 	return steps;
 }
