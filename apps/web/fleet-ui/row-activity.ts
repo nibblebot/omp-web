@@ -21,8 +21,9 @@ export function rowActivity(
 ): SessionActivity | null {
 	return sessionActivity(session, {
 		attached: session.workspaceId === state.currentWorkspaceId,
-		// A run paused on outside work still counts as working (the composer stays usable).
-		streaming: state.streaming || state.awaitingAsyncWork,
+		// A run paused on outside work still counts as working (the composer stays usable),
+		// on a session that reports the run lifecycle: an older one may never end the pause.
+		streaming: state.streaming || (state.awaitingAsyncWork && state.runReported),
 		uiPending: state.uiRequest !== null,
 		unreviewed: state.answerUnviewed,
 		unread: unreadIds().has(session.workspaceId),

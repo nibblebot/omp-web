@@ -238,6 +238,14 @@ interface SessionActivity {
 	 * alone. Cleared by a runtime-gone reset.
 	 */
 	runOpen: boolean;
+	/**
+	 * This session process's state frames have carried a boolean `runActive`: it speaks the
+	 * run lifecycle (SDK 18.21+), so `isTerminal: false` means a paused run that a terminal
+	 * `agent_end` will end. A session still on an older SDK (they outlive a fleet upgrade)
+	 * sends `isTerminal: false` with the old meaning and may never send a terminal end, so
+	 * its pauses keep the per-`agent_end` handling. Reset with the process (runtime-gone reset).
+	 */
+	runReported: boolean;
 	/** ui_request ids currently open on the session; `blocked` = size > 0. */
 	openDialogIds: Set<string>;
 	/**
@@ -2536,7 +2544,10 @@ export class FleetEdge {
 						const pending: unknown = frame.state?.pendingUiRequestIds;
 						const runActive: unknown = frame.state?.runActive;
 						const activity = this.#ensureActivity(entry.workspaceId);
-						if (typeof runActive === "boolean") activity.runOpen = runActive;
+						if (typeof runActive === "boolean") {
+							activity.runReported = true;
+							activity.runOpen = runActive;
+						}
 						const patch: { streaming: boolean; blocked?: boolean } = {
 							streaming: frame.state?.isStreaming === true || activity.runOpen,
 						};
@@ -2581,35 +2592,40 @@ export class FleetEdge {
 							this.#ensureActivity(entry.workspaceId).pendingTurn = undefined;
 							this.#setActivity(entry.workspaceId, { streaming: true });
 						} else if (frame.event?.type === "agent_end") {
-							// A pause (isTerminal === false) stops a model loop inside a run that
-							// goes on: a continuation, queued input or outside work resumes it. The
-							// session keeps working, so a pause is never a turn end and records no
-							// outcome; only the run's terminal agent_end does (an error there still
-							// reports). yielded === false: the agent continues its own work (retry,
-							// compaction continuation, stop reminders), not a turn end either. A
-							// session that never sends isTerminal has neither flag to read. Frames are
-							// untrusted JSON, so copy only well-typed outcome fields.
+							// On a session that reports the run lifecycle (`runReported`) a pause
+							// (isTerminal === false) stops a model loop inside a run that goes on: a
+							// continuation, queued input or outside work resumes it. The session keeps
+							// working, so a pause is never a turn end and records no outcome; only the
+							// run's terminal agent_end does (an error there still reports). An older
+							// session's isTerminal: false keeps the earlier meaning (it may never send a
+							// terminal end), handled as any agent_end below, except that a non-terminal
+							// error is a scheduling pause, not a failure. yielded === false: the agent
+							// continues its own work (retry, compaction continuation, stop reminders),
+							// not a turn end either. Frames are untrusted JSON, so copy only well-typed
+							// outcome fields.
 							const end = frame.event as {
 								yielded?: unknown;
 								isTerminal?: unknown;
 								lastAssistant?: unknown;
 							};
-							if (end.isTerminal === false) {
-								this.#ensureActivity(entry.workspaceId).runOpen = true;
+							const activity = this.#ensureActivity(entry.workspaceId);
+							if (end.isTerminal === false && activity.runReported) {
+								activity.runOpen = true;
 								break;
 							}
-							this.#ensureActivity(entry.workspaceId).runOpen = false;
+							activity.runOpen = false;
 							if (end.yielded === false) break;
 							const last: { stopReason?: unknown; errorMessage?: unknown } | null =
 								typeof end.lastAssistant === "object" && end.lastAssistant !== null
 									? end.lastAssistant
 									: null;
+							if (end.isTerminal === false && last?.stopReason === "error") break;
 							const outcome: WireTurnOutcome = {};
 							if (typeof last?.stopReason === "string") {
 								outcome.stopReason = last.stopReason as WireTurnOutcome["stopReason"];
 							}
 							if (typeof last?.errorMessage === "string") outcome.errorMessage = last.errorMessage;
-							this.#ensureActivity(entry.workspaceId).pendingTurn = outcome;
+							activity.pendingTurn = outcome;
 						}
 						break;
 					case "ui_request": {
@@ -2663,6 +2679,7 @@ export class FleetEdge {
 				streaming: false,
 				blocked: false,
 				runOpen: false,
+				runReported: false,
 				openDialogIds: new Set(),
 				displayRequestIds: new Set(),
 			};
@@ -2717,6 +2734,7 @@ export class FleetEdge {
 		if (!activity) return;
 		// A pause seen before any derivable frame leaves the row unknown, but the run is gone all the same.
 		activity.runOpen = false;
+		activity.runReported = false;
 		if (!activity.known) return;
 		activity.openDialogIds.clear();
 		activity.displayRequestIds.clear();

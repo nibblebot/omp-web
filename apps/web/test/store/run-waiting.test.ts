@@ -34,7 +34,7 @@ beforeEach(() => {
 afterEach(() => {
 	rejectPendingCalls(new Error("test teardown"));
 	restoreBrowserGlobals();
-	setState({ streaming: false, awaitingAsyncWork: false });
+	setState({ streaming: false, awaitingAsyncWork: false, runReported: false });
 });
 
 describe("awaitingAsyncWork", () => {
@@ -162,6 +162,7 @@ describe("attached roster row while the run is paused", () => {
 
 	test("reads working from the pause until the terminal end", () => {
 		dispatch(attached("session-a"));
+		dispatch({ type: "state", state: { isStreaming: false, runActive: false } as WebSessionState });
 		expect(rowActivity(row)).toBe("idle");
 		applyEvent(start);
 		expect(rowActivity(row)).toBe("in_progress");
@@ -177,5 +178,23 @@ describe("attached roster row while the run is paused", () => {
 		applyEvent(start);
 		applyEvent(end({ isTerminal: false, yielded: true }));
 		expect(rowActivity(row)).toBe("idle");
+	});
+
+	test("a session that predates runActive reads idle after a pause: an old pause may never be ended", () => {
+		dispatch(attached("session-a"));
+		dispatch({ type: "state", state: { isStreaming: false } as WebSessionState });
+		expect(state.runReported).toBe(false);
+		applyEvent(start);
+		applyEvent(end(PAUSED_ON_WORK));
+		expect(state.streaming).toBe(false);
+		expect(rowActivity(row)).toBe("idle");
+	});
+
+	test("the attached session's report is dropped with the session", () => {
+		dispatch(attached("session-a"));
+		dispatch({ type: "state", state: { isStreaming: false, runActive: false } as WebSessionState });
+		expect(state.runReported).toBe(true);
+		dispatch(attached("session-b"));
+		expect(state.runReported).toBe(false);
 	});
 });

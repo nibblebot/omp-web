@@ -1520,6 +1520,7 @@ describe("answerUnviewed (turn ended below the viewport)", () => {
 
 	test("a run paused awaiting background work signals completion only at its terminal end", () => {
 		primeReady();
+		dispatch({ type: "state", state: { isStreaming: false, runActive: false } as WebSessionState });
 		setState({ chatPinned: false });
 		dispatchSeq(agentStart(), 1024);
 		dispatchSeq(
@@ -1548,6 +1549,7 @@ describe("answerUnviewed (turn ended below the viewport)", () => {
 
 	test("the terminal end after a pause signals completion without an intervening agent_start", () => {
 		primeReady();
+		dispatch({ type: "state", state: { isStreaming: false, runActive: false } as WebSessionState });
 		setState({ chatPinned: false });
 		dispatchSeq(agentStart(), 1024);
 		dispatchSeq(
@@ -1561,6 +1563,29 @@ describe("answerUnviewed (turn ended below the viewport)", () => {
 		dispatchSeq(agentEnd(), 1026);
 		expect(state.streaming).toBe(false);
 		expect(state.awaitingAsyncWork).toBe(false);
+		expect(state.answerUnviewed).toBe(true);
+		expect(state.announcement).toBe("agent finished");
+	});
+});
+
+describe("answerUnviewed on a session that predates runActive", () => {
+	test("an isTerminal: false end signals completion as before: an old pause may never be ended", () => {
+		connect();
+		FakeWebSocket.instances.at(-1)!.onopen?.();
+		dispatch(attached("s1"));
+		dispatchSeq({ type: "history", messages: [] }, 3);
+		dispatch({ type: "ready", readyAt: 123 });
+		dispatch({ type: "state", state: { isStreaming: false } as WebSessionState });
+		setState({ chatPinned: false });
+		dispatchSeq({ type: "event", event: { type: "agent_start" } }, 1024);
+		dispatchSeq(
+			{
+				type: "event",
+				event: { type: "agent_end", isTerminal: false, yielded: true, awaitingAsyncWork: true },
+			},
+			1025,
+		);
+		expect(state.streaming).toBe(false);
 		expect(state.answerUnviewed).toBe(true);
 		expect(state.announcement).toBe("agent finished");
 	});

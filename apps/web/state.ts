@@ -411,6 +411,13 @@ export const [state, setState] = createStore({
 	// streaming session, a transcript reset or resync, a session switch and a user stop
 	// of the attached process. Drives the activity bar's waiting text only.
 	awaitingAsyncWork: false,
+	// The attached session's state frames carry `runActive`: it speaks the run lifecycle
+	// (SDK 18.21+), so an `agent_end` with `isTerminal: false` is a pause a terminal
+	// `agent_end` ends. An older session's flag has the earlier meaning and may never be
+	// followed by a terminal end, so it neither defers completion signals nor keeps the
+	// row working. Dropped with every history load and session switch (the next state
+	// frame re-reads it).
+	runReported: false,
 	compacting: false,
 	model: undefined as WebSessionState["model"],
 	modelRoles: undefined as WebSessionState["modelRoles"],
@@ -793,6 +800,7 @@ export function loadHistory(messages: AgentMessage[]): void {
 		retryInfo: null,
 		workingIntent: undefined,
 		awaitingAsyncWork: false,
+		runReported: false,
 		modelSynced: false,
 		// A history frame of the OLD session landing while a switch to another
 		// session is pending must not end that switch's wait.
@@ -854,6 +862,7 @@ function applyState(s: WebSessionState, stats?: SessionStats): void {
 		// since every pause is followed by a state frame and one the session resumes by
 		// itself must not flash "waiting". A closed run clears it at any time. A session
 		// without the field leaves the flag to the events.
+		...(typeof s.runActive === "boolean" ? { runReported: true } : {}),
 		...(!s.isStreaming && s.runActive === false ? { awaitingAsyncWork: false } : {}),
 		...(!s.isStreaming && s.runActive === true && priming ? { awaitingAsyncWork: true } : {}),
 		...(stats !== undefined ? { stats } : {}),
@@ -1357,6 +1366,7 @@ function resetSessionView(): void {
 		compacting: false,
 		workingIntent: undefined,
 		awaitingAsyncWork: false,
+		runReported: false,
 		modal: null,
 		loginUrl: null,
 		loginCodeRequest: null,
@@ -1391,7 +1401,12 @@ function reconcileAttachedSession(): void {
 	// and so do a compacting flag and a paused-run wait the dead process can no longer clear
 	// (disposing it abandons an open run without an agent_end).
 	else if (isUserStopped(id)) {
-		setState({ readyAt: undefined, compacting: false, awaitingAsyncWork: false });
+		setState({
+			readyAt: undefined,
+			compacting: false,
+			awaitingAsyncWork: false,
+			runReported: false,
+		});
 		return;
 	}
 	// Phase first: the transcript view is still mounted and reads it to fade
