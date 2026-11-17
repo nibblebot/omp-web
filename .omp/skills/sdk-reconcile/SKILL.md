@@ -1,6 +1,6 @@
 ---
 name: sdk-reconcile
-description: Reconcile omp-web with the latest upstream @oh-my-pi SDK release. Runs in an omp-web session whose cwd is the maint/sdk-<TARGET> worktree (run from any other checkout it only creates that worktree and its session, then stops). Bumps the seven pinned @oh-my-pi/* packages together, triages every upstream changelog entry plus a snapshot diff of the SDK surface omp-web mirrors, commits the compatibility tier in the worktree, asks the user once about scope and implementation choices, then adds every missing capability as its own kata child issue on its own task branch and worktree, collapses the branches back into maint/sdk-<TARGET>, runs the release gate plus a real-session smoke, updates docs, and posts a final report. Use for "reconcile SDK", "bump SDK pins", "upgrade @oh-my-pi", or periodic SDK maintenance runs.
+description: Reconcile omp-web with the latest upstream @oh-my-pi SDK release. Runs in an omp-web session whose cwd is the maint/sdk-<TARGET> worktree (run from any other checkout it creates that worktree and its session, starts the run in that session, then stops). Bumps the seven pinned @oh-my-pi/* packages together, triages every upstream changelog entry plus a snapshot diff of the SDK surface omp-web mirrors, commits the compatibility tier in the worktree, asks the user once about scope and implementation choices, then adds every missing capability as its own kata child issue on its own task branch and worktree, collapses the branches back into maint/sdk-<TARGET>, runs the release gate plus a real-session smoke, updates docs, and posts a final report. Use for "reconcile SDK", "bump SDK pins", "upgrade @oh-my-pi", or periodic SDK maintenance runs.
 ---
 
 # SDK reconcile
@@ -9,7 +9,7 @@ Brings the `@oh-my-pi/*` pins up to the upstream npm latest, accounts for every 
 
 ## Rules
 
-- **Where it runs.** The work happens in an omp-web session whose cwd is the `maint/sdk-$TARGET` worktree, never in `omp -p` and never in the user's main checkout. That session's transcript is the record: the run ends with the final report as its last message, or is waiting on an Ask. Invoked from any other checkout, the skill only creates the worktree and its session, then stops (step 2).
+- **Where it runs.** The work happens in an omp-web session whose cwd is the `maint/sdk-$TARGET` worktree, never in `omp -p` and never in the user's main checkout. That session's transcript is the record: the run ends with the final report as its last message, or is waiting on an Ask. Invoked from any other checkout, the skill only creates the worktree and its session, sends that session the invocation, then stops (step 2).
 - **Ask when it matters, not otherwise.** The `ask` tool is allowed. The default is to add every missing capability and to apply the rules in this file without asking. Ask only where a scope or implementation choice clearly needs the user, and only at the two moments below. Never ask what tools can answer: read the code, the changelog, and the SDK source first, and put that evidence in the option descriptions. Give each option a short label and its tradeoff in `description`, and set `recommended` to the option the rules pick.
   - **One batched Ask after triage**, before any surface work (step 8).
   - **Later Asks only for blockers**: a major-version crossing, an upstream regression, a user-visible removal with no replacement, an existing unmerged branch, or a scope or implementation choice a child hits during fan-out that the rules, the code and the batched answers cannot settle.
@@ -76,10 +76,10 @@ MAIN=$(git worktree list --porcelain | awk 'NR==1{print $2}')   # the user's mai
 
 **Am I in the maint worktree?** True when `git branch --show-current` is `$BRANCH` and `git rev-parse --git-dir` differs from `git rev-parse --git-common-dir`. Then set `WT=$(git rev-parse --show-toplevel)` and continue with step 3.
 
-**Otherwise, create the worktree and stop.** From any other checkout, `TARGET` is known by now, but no reconcile work happens here.
+**Otherwise, create the worktree, hand the run to its session, and stop.** From any other checkout, `TARGET` is known by now, but no reconcile work happens here.
 
 - `refs/heads/$BRANCH` exists and is an ancestor of the base (`git merge-base --is-ancestor $BRANCH <base>`): report `already reconciled to $TARGET` and stop.
-- `refs/heads/$BRANCH` exists, unmerged: **Ask** (a blocker) with options `resume in the existing worktree` (name its path from `git worktree list` and its session, then stop as below) / `stop`. Recreating it means deleting the user's branch: offer `delete and recreate` only with that stated in its description, and run it only on an explicit pick. Recommended: resume.
+- `refs/heads/$BRANCH` exists, unmerged: **Ask** (a blocker) with options `resume in the existing worktree` (name its path from `git worktree list` and its session; on this pick, hand off to that session as below, with `omp-web prompt --cwd <its path>` in place of the workspace id) / `stop`. Recreating it means deleting the user's branch: offer `delete and recreate` only with that stated in its description, and run it only on an explicit pick. Recommended: resume.
 - A worktree directory for the branch exists but the branch does not: report it and stop.
 - Otherwise create the worktree and its session through the fleet. Run from the invoking checkout:
 
@@ -89,7 +89,15 @@ omp-web worktree create --project "$MAIN" --branch "$BRANCH" --base <base> --jso
 
 It prints `{"entry": <roster entry>}`; `entry.cwd` is the new worktree and `entry.workspaceId` names its session. A failed command is a blocker: report its output and stop.
 
-Then **stop**. The final message names the session to open (`entry.workspaceId`, worktree `entry.cwd`, branch `$BRANCH`) and the one command to run there: `/skill:sdk-reconcile $TARGET`. No commit, install, bump or kata issue happens in the invoking checkout.
+Then hand the run to that session, which wakes it if needed and returns once it accepted the prompt (the turn keeps running there):
+
+```sh
+omp-web prompt <entry.workspaceId> "/skill:sdk-reconcile $TARGET" --json
+```
+
+A failed `omp-web prompt` is not a blocker for the worktree: report its one-line reason and tell the user to run `/skill:sdk-reconcile $TARGET` in that session by hand.
+
+Then **stop**. The final message names the session the run is in (`entry.workspaceId`, worktree `entry.cwd`, branch `$BRANCH`) and says the run started there (or that it must be started by hand, per above). No commit, install, bump or kata issue happens in the invoking checkout.
 
 ## 3. Setup in the worktree
 
