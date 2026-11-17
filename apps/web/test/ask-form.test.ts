@@ -29,12 +29,9 @@ import {
 import { buildFormParams, formResultFromSubmit } from "../../session/ui-form";
 import { AskForm } from "../components/requests/AskForm";
 import {
-	addNoteImage,
 	buildSubmit,
 	chosenNotes,
 	compactNoteImages,
-	imageMarker,
-	noteImageRefusal,
 	noteImages,
 	referencedImages,
 	removeNoteImage,
@@ -54,6 +51,7 @@ import {
 	type ChoiceState,
 	type FormState,
 } from "../prompt/ask-form";
+import { addNoteImage, imageMarker, noteImageRefusal } from "../prompt/ask-note-paste";
 import { installJsxShim, restoreJsxShim } from "./web.testkit";
 
 beforeEach(() => installJsxShim({ onElement: () => undefined }));

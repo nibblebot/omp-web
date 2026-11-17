@@ -21,7 +21,6 @@ import {
 	type FormState,
 	type TextState,
 } from "../../prompt/ask-form";
-import { pasteNoteImages } from "../../prompt/ask-note-paste";
 import { isImeKey } from "../../prompt/key-input";
 import {
 	formFields,
@@ -163,27 +162,35 @@ const OptionNote: Component<{
 						}
 						onPaste={(e) => {
 							if (!props.ctx.acceptImages) return;
-							const items = [...(e.clipboardData?.items ?? [])].filter((item) =>
-								item.type.startsWith("image/"),
-							);
+							// Files come off the clipboard only while the event runs.
+							const items = [...(e.clipboardData?.items ?? [])]
+								.filter((item) => item.type.startsWith("image/"))
+								.map((item) => ({ type: item.type, file: item.getAsFile() }));
 							if (items.length === 0) return;
 							// An image paste adds images; the browser must not insert anything else.
 							e.preventDefault();
 							setPasteError(undefined);
 							const box = e.currentTarget;
-							void pasteNoteImages(
-								items,
-								{
-									field: props.field,
-									option: props.option,
-									state: props.ctx.state,
-									apply: (next) => props.ctx.update(props.field, next),
-								},
-								{ start: box.selectionStart, end: box.selectionEnd },
-							).then(({ caret, error }) => {
-								setPasteError(error);
-								box.setSelectionRange(caret, caret);
-							});
+							const selection = { start: box.selectionStart, end: box.selectionEnd };
+							// The image reading and conversion code loads on the first image paste.
+							void import("../../prompt/ask-note-paste")
+								.then(({ pasteNoteImages }) =>
+									pasteNoteImages(
+										items,
+										{
+											field: props.field,
+											option: props.option,
+											state: props.ctx.state,
+											apply: (next) => props.ctx.update(props.field, next),
+										},
+										selection,
+									),
+								)
+								.then(({ caret, error }) => {
+									setPasteError(error);
+									box.setSelectionRange(caret, caret);
+								})
+								.catch(() => setPasteError("The image could not be added."));
 						}}
 						onKeyDown={(e) => {
 							if (e.key !== "Escape" || isImeKey(e)) return;

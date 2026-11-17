@@ -16,8 +16,6 @@
 import {
 	UI_FORM_IMAGES_MAX,
 	UI_FORM_IMAGES_MAX_BYTES,
-	UI_FORM_NOTE_IMAGES_MAX,
-	UI_FORM_NOTE_MAX_LENGTH,
 	UI_FORM_NOTES_MAX,
 	type UiFormChoiceField,
 	type UiFormField,
@@ -153,11 +151,6 @@ export function setNote(state: ChoiceState, option: number, text: string): Choic
 /** `[Image #N]` and `[Image #N, WxH]` in a note, as the SDK's marker syntax reads them. */
 const IMAGE_MARKER = /\[Image #([1-9]\d*)((?:,[^\]\n]*)?)\]/g;
 
-/** The marker a paste writes into a note for its Nth image (the SDK's `formatVisionMarker`). */
-export function imageMarker(n: number, dims?: { width: number; height: number }): string {
-	return dims ? `[Image #${n}, ${dims.width}x${dims.height}]` : `[Image #${n}]`;
-}
-
 /** An option's pasted images, in marker order. */
 export function noteImages(state: ChoiceState, option: number): UiFormNoteImage[] {
 	return state.noteImages?.[option] ?? [];
@@ -194,78 +187,6 @@ export function compactNoteImages(
 			return mapped === undefined ? match : `[Image #${mapped}${tail}]`;
 		}),
 		images: appearance.map((n) => images[n - 1]!),
-	};
-}
-
-/** Image count and decoded bytes held over every note of the form, drafts included. */
-export function formImageUsage(state: FormState): { count: number; bytes: number } {
-	let count = 0;
-	let bytes = 0;
-	for (const entry of Object.values(state)) {
-		if (!("notes" in entry)) continue;
-		for (const images of Object.values(entry.noteImages ?? {})) {
-			for (const image of images) {
-				count += 1;
-				bytes += imageDecodedBytes(image.data);
-			}
-		}
-	}
-	return { count, bytes };
-}
-
-/**
- * Why `image` cannot join the option's note, or undefined when it can: the note, the form
- * and the note text have room for it (the session refuses an answer over the same caps).
- * `marker` is the text that would be inserted.
- */
-export function noteImageRefusal(
-	state: FormState,
-	field: UiFormChoiceField,
-	option: number,
-	image: UiFormNoteImage,
-	marker: string,
-): string | undefined {
-	const choice = state[field.index] as ChoiceState;
-	if (noteImages(choice, option).length >= UI_FORM_NOTE_IMAGES_MAX) {
-		return `A note takes at most ${UI_FORM_NOTE_IMAGES_MAX} images.`;
-	}
-	const usage = formImageUsage(state);
-	if (usage.count + 1 > UI_FORM_IMAGES_MAX) {
-		return `A form takes at most ${UI_FORM_IMAGES_MAX} images.`;
-	}
-	if (usage.bytes + imageDecodedBytes(image.data) > UI_FORM_IMAGES_MAX_BYTES) {
-		return `A form takes at most ${UI_FORM_IMAGES_MAX_BYTES / 1_000_000} MB of images.`;
-	}
-	if ((choice.notes[option]?.length ?? 0) + marker.length > UI_FORM_NOTE_MAX_LENGTH) {
-		return "The note is too long for another image.";
-	}
-	return undefined;
-}
-
-/**
- * Add a pasted image to an option's note: the image joins its list and its marker goes into
- * the text at the selection (clamped to the text), replacing the selected text. `caret` is
- * the position after the marker, for the next marker or the editor's cursor.
- */
-export function addNoteImage(
-	state: ChoiceState,
-	option: number,
-	image: UiFormNoteImage,
-	dims: { width: number; height: number } | undefined,
-	selection: { start: number; end: number },
-): { state: ChoiceState; caret: number } {
-	const text = state.notes[option] ?? "";
-	const images = [...noteImages(state, option), image];
-	const marker = imageMarker(images.length, dims);
-	const start = Math.min(selection.start, text.length);
-	const end = Math.min(Math.max(selection.end, start), text.length);
-	const next = `${text.slice(0, start)}${marker}${text.slice(end)}`;
-	return {
-		state: {
-			...setNote(state, option, next),
-			noteImages: { ...state.noteImages, [option]: images },
-		},
-		caret: start + marker.length,
 	};
 }
 
