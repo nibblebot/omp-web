@@ -4,9 +4,9 @@ import {
 	expandThinkingBlocks,
 	hideThinkingBlock,
 	proseOnlyThinking,
-	renderEmbeds,
 	showTokenUsage,
 } from "../../../../chat/display-prefs";
+import type { EmbedContext } from "../../../../chat/embed-hosts";
 import { isProseless } from "../../../../chat/tool-runs";
 import { formatThinkingForDisplay, hasDisplayableThinking } from "../../../../chat/thinking";
 import type { TurnMeta } from "../../../../chat/turn-usage";
@@ -42,6 +42,8 @@ export const AssistantCard: Component<{
 	/** Per-turn display metadata (turn time, cache miss) from buildTurnMeta. */
 	meta?: TurnMeta;
 	turnActions?: boolean;
+	/** Draw `<img>`/`<iframe>` lines of the reply as embeds; absent leaves them plain. */
+	embeds?: EmbedContext;
 }> = (props) => {
 	const blocks = () =>
 		props.thinking && !hideThinkingBlock()
@@ -89,7 +91,7 @@ export const AssistantCard: Component<{
 								}}
 							</Show>
 						) : (
-							<Markdown src={block.text} embeds={renderEmbeds()} />
+							<Markdown src={block.text} embeds={props.embeds} />
 						)
 					}
 				</For>

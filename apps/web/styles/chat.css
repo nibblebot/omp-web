@@ -705,6 +705,33 @@ pre {
 .md-embed:not(.md-embed-failed) > .md-embed-label {
 	display: none;
 }
+/* A page that has not loaded: its title, its host, a Load page button and the link under it. */
+.md-embed-gate {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-2) var(--space-4);
+	box-sizing: border-box;
+	width: 100%;
+	padding: var(--space-3) var(--space-4);
+	border: 1px solid var(--border);
+	border-radius: var(--r-md);
+	background: var(--bg-deep);
+}
+.md-embed-gate-title {
+	font-weight: 600;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.md-embed-gate-host {
+	color: var(--muted-2);
+	font-size: var(--fs-sm);
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.md-embed-load {
+	margin-left: auto;
+}
 .md-embed-failed {
 	padding: var(--space-2) var(--space-3);
 	border: 1px dashed var(--border);

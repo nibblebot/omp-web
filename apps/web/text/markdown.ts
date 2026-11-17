@@ -10,10 +10,15 @@ let sanitizer: typeof DOMPurify | undefined;
  * outside the app (`target=_blank`): navigating the page itself would drop
  * the live socket, and an installed window has no URL bar to come back from.
  * The hook runs after sanitization, so the attributes it adds are not stripped.
+ * `<style>` and `style=` are forbidden outright.
  */
 export function getMarkdownSanitizer(): typeof DOMPurify {
 	if (sanitizer === undefined) {
 		sanitizer = DOMPurify();
+		// Model markup never styles anything: a `<style>` block or `style` attribute could restyle or
+		// reposition the app's own elements, an embed included. highlight.js and marked emit classes and
+		// `align` attributes, never styles.
+		sanitizer.setConfig({ FORBID_TAGS: ["style"], FORBID_ATTR: ["style"] });
 		sanitizer.addHook("afterSanitizeAttributes", (node) => {
 			const href = node.nodeName.toLowerCase() === "a" ? node.getAttribute("href") : null;
 			if (href === null || href.startsWith("#")) return;
@@ -88,56 +93,64 @@ interface Rendered {
 const RENDER_CACHE_MAX_ENTRIES = 4000;
 const RENDER_CACHE_MAX_CHARS = 16_000_000;
 
-/** One LRU of rendered sources. A pipeline owns its own: the same text renders differently with embeds on. */
+/** Which rendering of a source an entry holds: the same text renders differently with embeds on. */
+type Variant = "plain" | "embeds";
+
+/** One LRU of rendered sources, a plain and an embeds rendering per source, under one bound. */
 class RenderCache {
-	#entries = new Map<string, Rendered>();
+	#entries = new Map<string, Partial<Record<Variant, Rendered>>>();
 	#chars = 0;
 
-	has(src: string): boolean {
-		return this.#entries.has(src);
+	has(src: string, variant: Variant): boolean {
+		return this.#entries.get(src)?.[variant] !== undefined;
 	}
 
-	peek(src: string): Rendered | undefined {
-		return this.#entries.get(src);
+	peek(src: string, variant: Variant): Rendered | undefined {
+		return this.#entries.get(src)?.[variant];
 	}
 
-	get(src: string): string | undefined {
-		const entry = this.#entries.get(src);
-		if (entry === undefined) return undefined;
+	get(src: string, variant: Variant): string | undefined {
+		const holder = this.#entries.get(src);
+		const entry = holder?.[variant];
+		if (holder === undefined || entry === undefined) return undefined;
 		// Reading the signal re-subscribes a memo to the highlighter finishing its load.
 		if (entry.highlighted !== null && entry.highlighted !== highlightReady()) return undefined;
 		this.#entries.delete(src);
-		this.#entries.set(src, entry);
+		this.#entries.set(src, holder);
 		return entry.html;
 	}
 
-	put(src: string, entry: Rendered): void {
+	put(src: string, variant: Variant, entry: Rendered): void {
 		// One giant message must not flush every other entry.
 		if (src.length + entry.html.length > RENDER_CACHE_MAX_CHARS / 8) return;
-		const old = this.#entries.get(src);
-		if (old !== undefined) {
-			this.#chars -= src.length + old.html.length;
-			this.#entries.delete(src);
-		}
-		this.#entries.set(src, entry);
-		this.#chars += src.length + entry.html.length;
+		const holder = this.#entries.get(src) ?? {};
+		const old = holder[variant];
+		if (this.#entries.has(src)) this.#entries.delete(src);
+		else this.#chars += src.length;
+		if (old !== undefined) this.#chars -= old.html.length;
+		holder[variant] = entry;
+		this.#entries.set(src, holder);
+		this.#chars += entry.html.length;
 		for (const [key, evicted] of this.#entries) {
 			if (this.#entries.size <= RENDER_CACHE_MAX_ENTRIES && this.#chars <= RENDER_CACHE_MAX_CHARS)
 				break;
 			if (key === src) continue;
 			this.#entries.delete(key);
-			this.#chars -= key.length + evicted.html.length;
+			this.#chars -=
+				key.length + (evicted.plain?.html.length ?? 0) + (evicted.embeds?.html.length ?? 0);
 		}
 	}
 }
 
-/** A markdown parser and the cache of what it rendered. */
+const renderCache = new RenderCache();
+
+/** A markdown parser and the cache variant its output is stored under. */
 interface Pipeline {
 	marked: Marked;
-	cache: RenderCache;
+	variant: Variant;
 }
-const plain: Pipeline = { marked: markdown, cache: new RenderCache() };
-const withEmbeds: Pipeline = { marked: markdownEmbeds, cache: new RenderCache() };
+const plain: Pipeline = { marked: markdown, variant: "plain" };
+const withEmbeds: Pipeline = { marked: markdownEmbeds, variant: "embeds" };
 
 /** Sanitized HTML of already-lexed `tokens`; sanitization is mandatory, because model output can contain raw HTML. */
 function renderTokens(marked: Marked, tokens: Token[]): Rendered {
@@ -195,19 +208,19 @@ function renderFromSegments(
 	if (segments.join("") !== normalizeNewlines(src)) return undefined;
 	let cached = 0;
 	for (const segment of segments) {
-		if (pipeline.cache.has(segment)) cached += segment.length;
+		if (renderCache.has(segment, pipeline.variant)) cached += segment.length;
 	}
 	if (cached * 2 < src.length) return undefined;
 	let html = "";
 	let highlighted: boolean | null = null;
 	for (const segment of segments) {
-		let entry = pipeline.cache.peek(segment);
+		let entry = renderCache.peek(segment, pipeline.variant);
 		if (
 			entry === undefined ||
 			(entry.highlighted !== null && entry.highlighted !== highlightReady())
 		) {
 			entry = renderTokens(pipeline.marked, pipeline.marked.lexer(segment));
-			pipeline.cache.put(segment, entry);
+			renderCache.put(segment, pipeline.variant, entry);
 		}
 		html += entry.html;
 		if (entry.highlighted !== null) highlighted = entry.highlighted;
@@ -230,7 +243,7 @@ export function renderMarkdown(
 	const useCache = options?.cache !== false && embeds !== "hold";
 	const pipeline = embeds === "render" ? withEmbeds : plain;
 	if (useCache) {
-		const hit = pipeline.cache.get(src);
+		const hit = renderCache.get(src, pipeline.variant);
 		if (hit !== undefined) return hit;
 	}
 	const marked = embeds === "hold" ? markdownHold : pipeline.marked;
@@ -239,8 +252,29 @@ export function renderMarkdown(
 		(useCache && src.length >= SEGMENTED_MIN_CHARS
 			? renderFromSegments(pipeline, src, tokens)
 			: undefined) ?? renderTokens(marked, tokens);
-	if (useCache) pipeline.cache.put(src, entry);
+	if (useCache) renderCache.put(src, pipeline.variant, entry);
 	return entry.html;
+}
+
+/**
+ * The blocks of an assistant message that has embed lines, as sources that render one by one, so a
+ * block that re-renders (highlighting finishing) never rebuilds an embed, a loaded page included.
+ * The source itself, as the only element, when it has no embed line or its blocks are not
+ * self-contained (link reference definitions resolve across blocks, a raw HTML block can span
+ * blank lines).
+ */
+export function splitEmbedBlocks(src: string): string[] {
+	if (!src.includes("<")) return [src];
+	const tokens = markdownEmbeds.lexer(src);
+	if (
+		!tokens.some((token) => token.type === "embed") ||
+		Object.keys(tokens.links).length > 0 ||
+		tokens.some((token) => token.type === "html")
+	) {
+		return [src];
+	}
+	const segments = segmentsOf(tokens, 0, tokens.length);
+	return segments.join("") === normalizeNewlines(src) ? segments : [src];
 }
 
 /** A line that is only digits: possibly an ordered-list marker still being typed. */

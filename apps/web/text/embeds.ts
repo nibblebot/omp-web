@@ -114,6 +114,15 @@ function mayBecomeEmbed(line: string): boolean {
 	);
 }
 
+/**
+ * True when the last `cut` characters of streaming `text`, shown raw in the fading span, could be (part of)
+ * an embed line: they hold the start of a tag (`<i…`), or the line they end is one still being typed.
+ */
+export function freshMayShowEmbed(text: string, cut: number): boolean {
+	const lastLine = text.slice(text.lastIndexOf("\n") + 1);
+	return /<\s*i/i.test(text.slice(text.length - cut)) || /^ {0,3}<\s*i/i.test(lastLine);
+}
+
 function escapeAttr(value: string): string {
 	return value.replace(/[&"<>]/g, (ch) => `&#${ch.charCodeAt(0)};`);
 }

@@ -10,8 +10,7 @@ import { dirname, join } from "node:path";
  * the web never passes (it also switches on the Mermaid, SVG and graph hints and the TUI's
  * `out://` behavior). The web draws those lines itself, so a session advertises them through
  * the `systemPrompt` callback of `createAgentSession`: the SDK's own template text for the
- * visuals section, rendered with only `renderEmbeds` on, placed where the SDK would have put
- * it. The callback runs on every prompt build, and `tui.renderEmbeds` is one of the SDK's
+ * visuals section, rendered with only `renderEmbeds` on, as a block of its own. The callback runs on every prompt build, and `tui.renderEmbeds` is one of the SDK's
  * prompt inputs, so toggling the row rebuilds the prompt and adds or drops the guidance live.
  * Subagents build their own prompt without this callback, as the TUI's `tuiTranscript` only
  * ever applies to the main session.
@@ -22,10 +21,10 @@ const SECTION_OPEN = "{{#ifAny renderMermaid renderSvg renderEmbeds autoGraph}}"
 const SECTION_CLOSE = "{{/ifAny}}";
 
 interface Guidance {
-	/** The template line before the visuals section, or "" when the section opens the template. */
-	anchor: string;
 	/** The section rendered with only the embed guidance on. */
 	text: string;
+	/** The embed lines of that section: what a prompt that already carries the guidance contains, whatever else shares its section. */
+	body: string;
 }
 
 let guidance: Guidance | null | undefined;
@@ -42,10 +41,10 @@ export function loadEmbedGuidance(): Guidance | null {
 		if (open >= 0 && close >= 0) {
 			const section = template.slice(open, close + SECTION_CLOSE.length);
 			const text = prompt.render(section, { renderEmbeds: true }).trim();
-			const before = template.slice(0, open).trimEnd().split("\n").pop() ?? "";
-			if (text.includes("<iframe") && !before.includes("{{")) {
-				guidance = { anchor: before, text };
-			}
+			const lines = text.split("\n");
+			// First line is the section heading, last the "Otherwise" fallback: the lines between are the embed guidance.
+			const body = lines.slice(1, -1).join("\n");
+			if (body.includes("<iframe")) guidance = { text, body };
 		}
 	} catch {
 		// Reported below, once.
@@ -59,21 +58,16 @@ export function loadEmbedGuidance(): Guidance | null {
 }
 
 /**
- * The prompt blocks with the embed guidance added to the first one when `tui.renderEmbeds` is
- * on: after the line the SDK's template puts it behind when the block has that line (the
- * default prompt), at the end otherwise (a custom prompt). Blocks come back untouched when the
- * row is off, the guidance could not be loaded, or the SDK already rendered it.
+ * The prompt blocks with the embed guidance added as a block of its own, last, when `tui.renderEmbeds`
+ * is on. The SDK attributes a prompt's sources (skills, rules, context files) by block index and
+ * exact block text, and only for blocks the callback left unchanged: editing the first block, or
+ * inserting before the project block, would drop every attribution in the context view, while a
+ * block appended at the end leaves them all intact. Blocks come back untouched when the row is off,
+ * the guidance could not be loaded, or a block already carries the guidance text (the SDK rendered it).
  */
 export function withEmbedGuidance(blocks: string[], settings: Settings): string[] {
 	if (blocks.length === 0 || !cfgTuiRenderEmbeds.get(settings)) return blocks;
 	const loaded = loadEmbedGuidance();
-	if (loaded === null) return blocks;
-	const [head, ...rest] = blocks;
-	if (head.includes("<iframe")) return blocks;
-	const at = loaded.anchor === "" ? -1 : head.indexOf(`${loaded.anchor}\n`);
-	const next =
-		at < 0
-			? `${head.trimEnd()}\n\n${loaded.text}\n`
-			: `${head.slice(0, at + loaded.anchor.length + 1)}${loaded.text}\n${head.slice(at + loaded.anchor.length + 1)}`;
-	return [next, ...rest];
+	if (loaded === null || blocks.some((block) => block.includes(loaded.body))) return blocks;
+	return [...blocks, loaded.text];
 }

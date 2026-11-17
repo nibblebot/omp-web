@@ -1,6 +1,6 @@
 import { basename, join } from "node:path";
 import { isInteractiveDesktop, openBrowser } from "#lib/platform/open-browser";
-import { inlineDownloadHeaders } from "../fleet/download-inline";
+import { inlineDownloadHeaders, inlineEtag, inlineRefusal } from "../fleet/download-inline";
 import { bundleConfig, root, type ViewName, VIEWS } from "./bundle";
 
 /**
@@ -94,13 +94,27 @@ const server = Bun.serve({
 		const embedFile = /^\/ctl\/sessions\/[^/]+\/download$/.test(pathname)
 			? url.searchParams.get("path")
 			: null;
-		if (embedFile !== null && url.searchParams.get("inline") === "1") {
-			// The fleet's inline download route for the embed stories, answered from fixtures with the fleet's own headers.
+		if (embedFile !== null) {
+			// The fleet's session file route for the embed stories, answered from fixtures with the fleet's own headers and refusals.
+			const inline = url.searchParams.get("inline") === "1";
+			const refusal = inline ? inlineRefusal(embedFile, req.headers) : null;
+			if (refusal !== null)
+				return Response.json({ error: refusal.error }, { status: refusal.status });
 			const file = Bun.file(join(embedFixtureDir, basename(embedFile)));
 			if (!(await file.exists())) return new Response("not found", { status: 404 });
-			const headers = inlineDownloadHeaders(embedFile, file.size);
-			if (headers === null) return new Response("unsupported", { status: 415 });
-			return new Response(file, { headers });
+			if (!inline) {
+				return new Response(file, {
+					headers: {
+						"content-type": "application/octet-stream",
+						"content-disposition": `attachment; filename="${basename(embedFile)}"`,
+					},
+				});
+			}
+			const bytes = new Uint8Array(await file.arrayBuffer());
+			const etag = inlineEtag([bytes], bytes.length);
+			return new Response(bytes, {
+				headers: inlineDownloadHeaders(embedFile, bytes.length, etag) ?? {},
+			});
 		}
 		if (pathname.startsWith("/assets/")) {
 			const blob =

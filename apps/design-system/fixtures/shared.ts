@@ -140,6 +140,10 @@ export const markdownUntrusted = `Here is the summary you asked for.
 
 <img src="x" onerror="alert('pwned')">
 
+<style>.md { display: none }</style>
+
+<p style="position: fixed; inset: 0; background: red">Styled by the model, shown plain.</p>
+
 [Open the docs](javascript:alert('pwned')) and [the repo](https://github.com/example/omp-web).
 
 | Field | Value |

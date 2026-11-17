@@ -6,7 +6,7 @@
  * across a generation change, and delta-ring filtering / byte-bound eviction.
  * Each test owns its rig and cleans up in a finally.
  */
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { mkdirSync } from "node:fs";
@@ -21,7 +21,8 @@ import { tempDir } from "#lib/testkit/temp-dir.testkit";
 import { createSessionControl, type SessionControl } from "../../session/session-control";
 import { FleetCallback } from "../../session/fleet-callback";
 import type { FleetConfig } from "../config";
-import { SessionTransportRegistry } from "../session-transport";
+import { callbackError } from "#lib/wire/callback-protocol";
+import { type BulkResult, SessionTransportRegistry } from "../session-transport";
 import { FleetEdge } from "../edge";
 import { FleetEventLog } from "../events";
 import { ProjectSync } from "../project-sync";
@@ -874,6 +875,9 @@ describe("edge pipe session file over the callback pair", () => {
 			expect(await refused.json()).toEqual({
 				error: "inline download supports image and HTML files only",
 			});
+			// A page loads only inside the app's own frame.
+			const noFrame = await fetch(`${base}?path=p.html&inline=1`);
+			expect(noFrame.status).toBe(403);
 			const downloads = remote.session.received().filter((env) => {
 				const payload = env.payload;
 				return (
@@ -887,6 +891,150 @@ describe("edge pipe session file over the callback pair", () => {
 		} finally {
 			await rig.close();
 		}
+	});
+
+	describe("inline embeds over the transport's capture slots", () => {
+		/**
+		 * Stands in for the session side: each file's bytes are its own path, delivered a moment after the
+		 * command, over a transport that holds two capture slots at once like the real one.
+		 */
+		function serveFiles(rig: Rig): { peak: () => number; commands: () => number } {
+			let open = 0;
+			let peak = 0;
+			let commands = 0;
+			const resolvers = new Map<string, (result: BulkResult) => void>();
+			spyOn(rig.transport, "createBulkCorrelation").mockImplementation((workspaceId) => {
+				if (open >= 2) throw callbackError("retryable", "too many concurrent downloads (limit 2)");
+				open += 1;
+				peak = Math.max(peak, open);
+				const done = Promise.withResolvers<BulkResult>();
+				const correlationId = `corr-${commands}-${Math.random()}`;
+				resolvers.set(correlationId, done.resolve);
+				return {
+					correlationId,
+					done: done.promise.finally(() => {
+						open -= 1;
+					}),
+					cancel: (reason: string) =>
+						done.resolve({ correlationId, workspaceId, state: "failed", bytes: 0, error: reason }),
+				};
+			});
+			spyOn(rig.transport, "sendToSession").mockImplementation((async (
+				workspaceId: string,
+				envelope: { payload: { correlationId: string; path: string } },
+			) => {
+				commands += 1;
+				const { correlationId, path } = envelope.payload;
+				const bytes = new TextEncoder().encode(path);
+				setTimeout(
+					() =>
+						resolvers.get(correlationId)?.({
+							correlationId,
+							workspaceId,
+							state: "received",
+							bytes: bytes.length,
+							chunks: [bytes],
+						}),
+					10,
+				);
+			}) as never);
+			return { peak: () => peak, commands: () => commands };
+		}
+
+		const FRAME = { "sec-fetch-dest": "iframe", "sec-fetch-site": "same-origin" };
+
+		test("a reply's pictures all load at once: they queue for the slots, none is refused", async () => {
+			const rig = await startRig();
+			try {
+				const remote = await connectRemote(rig, "dl-burst");
+				const served = serveFiles(rig);
+				const base = `http://127.0.0.1:${rig.port}/ctl/sessions/${remote.workspaceId}/download`;
+				const responses = await Promise.all(
+					Array.from({ length: 8 }, (_, i) =>
+						fetch(`${base}?path=${encodeURIComponent(`shots/${i}.png`)}&inline=1`),
+					),
+				);
+				expect(responses.map((res) => res.status)).toEqual(Array(8).fill(200));
+				const bodies = await Promise.all(responses.map((res) => res.text()));
+				expect(bodies).toEqual(Array.from({ length: 8 }, (_, i) => `shots/${i}.png`));
+				// Inline loads take one slot at a time; the other stays free for an explicit download.
+				expect(served.peak()).toBe(1);
+				expect(served.commands()).toBe(8);
+			} finally {
+				await rig.close();
+			}
+		});
+
+		test("an inline image is answered with its type, a sandboxing CSP and a validator, and revalidates to a 304", async () => {
+			const rig = await startRig();
+			try {
+				const remote = await connectRemote(rig, "dl-headers");
+				serveFiles(rig);
+				const url = `http://127.0.0.1:${rig.port}/ctl/sessions/${remote.workspaceId}/download?path=a%2Fb.png&inline=1`;
+				const first = await fetch(url);
+				expect(first.status).toBe(200);
+				expect(first.headers.get("content-type")).toBe("image/png");
+				expect(first.headers.get("content-disposition")).toBe("inline");
+				expect(first.headers.get("content-security-policy")).toStartWith("sandbox;");
+				expect(first.headers.get("x-content-type-options")).toBe("nosniff");
+				expect(first.headers.get("content-length")).toBe("7");
+				const etag = first.headers.get("etag") ?? "";
+				expect(etag).toStartWith('W/"');
+				expect(await first.text()).toBe("a/b.png");
+				const again = await fetch(url, { headers: { "if-none-match": etag } });
+				expect(again.status).toBe(304);
+				expect(again.headers.get("etag")).toBe(etag);
+				expect(await again.text()).toBe("");
+			} finally {
+				await rig.close();
+			}
+		});
+
+		test("a page is answered inline only to the app's own frame, with the page CSP", async () => {
+			const rig = await startRig();
+			try {
+				const remote = await connectRemote(rig, "dl-page");
+				serveFiles(rig);
+				const url = `http://127.0.0.1:${rig.port}/ctl/sessions/${remote.workspaceId}/download?path=report.html&inline=1`;
+				const page = await fetch(url, { headers: FRAME });
+				expect(page.status).toBe(200);
+				expect(page.headers.get("content-type")).toBe("text/html; charset=utf-8");
+				const csp = page.headers.get("content-security-policy") ?? "";
+				expect(csp).toStartWith("sandbox allow-scripts;");
+				expect(csp).not.toContain("allow-same-origin");
+				expect((await fetch(url, { headers: { "sec-fetch-dest": "document" } })).status).toBe(403);
+				// The link a page offers is the attachment: no inline answer, a download.
+				const attachment = await fetch(url.replace("&inline=1", ""));
+				expect(attachment.headers.get("content-disposition")).toStartWith("attachment");
+			} finally {
+				await rig.close();
+			}
+		});
+
+		test("a queued inline load that the browser abandons frees its place", async () => {
+			const rig = await startRig();
+			try {
+				const remote = await connectRemote(rig, "dl-queue-abort");
+				const served = serveFiles(rig);
+				const base = `http://127.0.0.1:${rig.port}/ctl/sessions/${remote.workspaceId}/download`;
+				const gone = new AbortController();
+				const loads = [
+					fetch(`${base}?path=a.png&inline=1`),
+					fetch(`${base}?path=b.png&inline=1`, { signal: gone.signal }).catch(
+						(err: unknown) => err,
+					),
+					fetch(`${base}?path=c.png&inline=1`),
+				];
+				gone.abort();
+				const [a, b, c] = await Promise.all(loads);
+				expect((a as Response).status).toBe(200);
+				expect(b).not.toBeInstanceOf(Response);
+				expect((c as Response).status).toBe(200);
+				expect(served.commands()).toBeLessThanOrEqual(3);
+			} finally {
+				await rig.close();
+			}
+		});
 	});
 
 	test("a browser that aborts a download frees its capture slot at once", async () => {

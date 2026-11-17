@@ -187,7 +187,14 @@ import type { CloneCreateInput, LifecycleApi } from "./workspace-lifecycle";
 import type { FleetEventLog, FleetFacts } from "./events";
 import { NOT_GIT_PROJECT_MESSAGE } from "./discovery";
 import { listProjectBranches, realpathOf } from "./worktrees";
-import { inlineDownloadHeaders } from "./download-inline";
+import {
+	etagMatches,
+	inlineDownloadHeaders,
+	inlineEtag,
+	inlineRefusal,
+	InlineSlots,
+	openCapture,
+} from "./download-inline";
 
 /** Reclaim grace for a disconnected browser's ring (`after` resume window). */
 const CLIENT_RECLAIM_MS = 60_000;
@@ -700,6 +707,8 @@ export function toRosterEntry(entry: RegistryEntry): RosterEntry {
 
 export class FleetEdge {
 	readonly #registry: Registry;
+	/** Inline embed loads (`download?inline=1`) take turns on the transport's few capture slots. */
+	readonly #inlineSlots = new InlineSlots();
 	readonly #lifecycle: LifecycleApi;
 	readonly #sync: Pick<ProjectSync, "syncNow">;
 	readonly #config: FleetConfig;
@@ -2843,19 +2852,29 @@ export class FleetEdge {
 		if (typeof path !== "string" || path === "") {
 			return json({ error: "download requires a ?path=" }, 400);
 		}
-		// `inline=1` serves an embedded image or local HTML page (download-inline.ts); a file of any other type is refused before any transfer.
+		// `inline=1` serves an embedded image or local HTML page (download-inline.ts); a file of any other type, or a page not asked for by the app's own frame, is refused before any transfer.
 		const inline = new URL(req.url).searchParams.get("inline") === "1";
-		if (inline && inlineDownloadHeaders(path, 0) === null) {
-			return json({ error: "inline download supports image and HTML files only" }, 415);
-		}
+		const refusal = inline ? inlineRefusal(path, req.headers) : null;
+		if (refusal !== null) return json({ error: refusal.error }, refusal.status);
 		const transport = this.#transport;
 		if (!transport) {
 			return json({ error: "download unavailable: no callback transport wired" }, 503);
 		}
+		// A reply with several pictures loads them at once: inline loads queue for a turn and a capture slot instead of failing.
+		let releaseInline = (): void => {};
 		let correlation: BulkCorrelation;
 		try {
-			correlation = transport.createBulkCorrelation(workspaceId, { capture: true });
+			if (inline) {
+				releaseInline = await this.#inlineSlots.acquire(req.signal);
+				correlation = await openCapture(
+					() => transport.createBulkCorrelation(workspaceId, { capture: true }),
+					req.signal,
+				);
+			} else {
+				correlation = transport.createBulkCorrelation(workspaceId, { capture: true });
+			}
 		} catch (error) {
+			releaseInline();
 			const reason = error instanceof Error ? error.message : "bulk transport busy";
 			return json({ error: `download unavailable: ${reason}` }, 503);
 		}
@@ -2892,9 +2911,15 @@ export class FleetEdge {
 					else controller.enqueue(chunk);
 				},
 			});
-			const inlineHeaders = inline ? inlineDownloadHeaders(path, result.bytes) : null;
-			if (inlineHeaders !== null)
+			const etag = inline ? inlineEtag(chunks, result.bytes) : undefined;
+			const inlineHeaders = inline ? inlineDownloadHeaders(path, result.bytes, etag) : null;
+			if (inlineHeaders !== null && etag !== undefined) {
+				if (etagMatches(req.headers.get("if-none-match"), etag)) {
+					const { "content-length": _length, ...validators } = inlineHeaders;
+					return new Response(null, { status: 304, headers: validators });
+				}
 				return new Response(body, { status: 200, headers: inlineHeaders });
+			}
 			const name = path.split("/").pop() ?? "download";
 			return new Response(body, {
 				status: 200,
@@ -2906,6 +2931,7 @@ export class FleetEdge {
 			});
 		} finally {
 			req.signal.removeEventListener("abort", onAbort);
+			releaseInline();
 		}
 	}
 

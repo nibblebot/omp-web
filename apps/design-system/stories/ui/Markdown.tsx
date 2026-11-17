@@ -34,7 +34,7 @@ export default defineStory({
 		{
 			name: "Untrusted HTML",
 			description:
-				"Raw script, image handler, and javascript: link in the source. None of them may execute or render as live markup.",
+				"Raw script, image handler, style block, style attribute, and javascript: link in the source. None of them may execute, restyle the page or render as live markup.",
 			render: () => <Markdown src={markdownUntrusted} />,
 		},
 		{

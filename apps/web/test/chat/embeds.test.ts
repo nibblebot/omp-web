@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { planEmbed, sessionFileUrl } from "../../chat/embeds";
+import { elementSpec, planEmbed, sessionFileUrl } from "../../chat/embeds";
 
 const ws = "ws-1";
 
@@ -10,13 +10,12 @@ describe("planEmbed", () => {
 			src: "https://example.com/a.png",
 			href: "https://example.com/a.png",
 			text: "a",
+			remote: true,
 		});
-		expect(
-			planEmbed({ tag: "iframe", src: "http://localhost:3000/", label: "" }, undefined),
-		).toEqual({
-			tag: "iframe",
+		const page = planEmbed({ tag: "iframe", src: "http://localhost:3000/", label: "" }, undefined);
+		expect(page).toMatchObject({
 			src: "http://localhost:3000/",
-			href: "http://localhost:3000/",
+			remote: true,
 			text: "http://localhost:3000/",
 		});
 	});
@@ -27,6 +26,7 @@ describe("planEmbed", () => {
 			tag: "img",
 			src: data,
 			text: "dot",
+			remote: false,
 		});
 		expect(
 			planEmbed({ tag: "img", src: "data:text/html,<script>1</script>", label: "x" }, ws).src,
@@ -39,13 +39,15 @@ describe("planEmbed", () => {
 		).toBeUndefined();
 	});
 
-	test("a relative or absolute path loads through the session's jailed file route", () => {
-		const plan = planEmbed({ tag: "img", src: "out/shot one.png", label: "shot" }, ws);
-		expect(plan.src).toBe("/ctl/sessions/ws-1/download?path=out%2Fshot%20one.png&inline=1");
-		expect(plan.href).toBe(plan.src);
-		expect(planEmbed({ tag: "iframe", src: "/tmp/report.html", label: "r" }, ws).src).toBe(
-			sessionFileUrl(ws, "/tmp/report.html"),
-		);
+	test("a path loads through the session's jailed file route; an image's link is that route, a page's link the attachment", () => {
+		const image = planEmbed({ tag: "img", src: "out/shot one.png", label: "shot" }, ws);
+		expect(image.src).toBe("/ctl/sessions/ws-1/download?path=out%2Fshot%20one.png&inline=1");
+		expect(image.href).toBe(image.src);
+		expect(image.remote).toBe(false);
+		const page = planEmbed({ tag: "iframe", src: "/tmp/report.html", label: "r" }, ws);
+		expect(page.src).toBe(sessionFileUrl(ws, "/tmp/report.html", true));
+		expect(page.href).toBe("/ctl/sessions/ws-1/download?path=%2Ftmp%2Freport.html");
+		expect(page.href).not.toContain("inline");
 		// `..` is the jail's to refuse: the path is sent as written, never normalized into the cwd here.
 		expect(planEmbed({ tag: "img", src: "../x.png", label: "" }, ws).src).toContain(
 			"path=..%2Fx.png",
@@ -56,6 +58,7 @@ describe("planEmbed", () => {
 		expect(planEmbed({ tag: "img", src: "a.png", label: "a" }, undefined)).toEqual({
 			tag: "img",
 			text: "a",
+			remote: false,
 		});
 	});
 
@@ -89,5 +92,49 @@ describe("planEmbed", () => {
 		);
 		expect(plan.width).toBeUndefined();
 		expect(plan.height).toBe("20vh");
+	});
+});
+
+describe("elementSpec", () => {
+	const plan = (tag: "img" | "iframe", extra = {}) =>
+		({ tag, src: "https://example.com/x", text: "t", remote: true, ...extra }) as never;
+
+	test("a page is sandboxed without allow-same-origin, sends no referrer, loads lazily, and never carries srcdoc", () => {
+		const spec = elementSpec(plan("iframe"));
+		expect(spec.attrs.sandbox).toBe("allow-scripts");
+		expect(spec.attrs.sandbox).not.toContain("same-origin");
+		expect(spec.attrs.sandbox).not.toContain("top-navigation");
+		expect(spec.attrs.referrerpolicy).toBe("no-referrer");
+		expect(spec.attrs.loading).toBe("lazy");
+		expect(Object.keys(spec.attrs).sort()).toEqual([
+			"loading",
+			"referrerpolicy",
+			"sandbox",
+			"src",
+			"title",
+		]);
+	});
+
+	test("an image sends no referrer, loads lazily, and carries only inert attributes", () => {
+		const spec = elementSpec(plan("img"));
+		expect(spec.attrs.referrerpolicy).toBe("no-referrer");
+		expect(Object.keys(spec.attrs).sort()).toEqual([
+			"alt",
+			"decoding",
+			"loading",
+			"referrerpolicy",
+			"src",
+		]);
+		expect(spec.attrs).not.toHaveProperty("srcdoc");
+	});
+
+	test("both size variables are always set, so none is inherited from markup around the embed", () => {
+		expect(elementSpec(plan("img")).vars).toEqual({
+			"--embed-w": "initial",
+			"--embed-h": "initial",
+		});
+		const sized = elementSpec(plan("img", { width: "50%" }));
+		expect(sized.vars).toEqual({ "--embed-w": "50%", "--embed-h": "initial" });
+		expect(sized.sized).toBe("w");
 	});
 });

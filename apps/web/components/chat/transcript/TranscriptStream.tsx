@@ -11,6 +11,7 @@ import {
 	type Component,
 	type JSX,
 } from "solid-js";
+import type { EmbedContext } from "../../../chat/embed-hosts";
 import { openLightbox, state, type ChatItem } from "../../../state";
 import { ArrowDownIcon } from "../../ui/icons";
 import { ToolCard } from "../tools/ToolCard";
@@ -102,9 +103,14 @@ export const TranscriptStream: Component<{
 	variant: "session" | "agent";
 	/** Extra class on the root (which fills its parent and holds the scroller). */
 	class?: string;
+	/** Session whose files this transcript's embeds load from (a path embed has no other way to resolve). */
+	embedSession?: string;
 	children?: JSX.Element;
 }> = (props) => {
 	const session = () => props.variant === "session";
+	// Embeds draw only where the setting is known on; a reply still streaming mounts no page.
+	const embeds = (live: boolean): EmbedContext | undefined =>
+		renderEmbeds() ? { workspaceId: props.embedSession, live } : undefined;
 	const { containerRef, contentRef, jumpVisible, jumpToBottom, release } = useStickyScroll({
 		mirrorSession: session(),
 	});
@@ -279,6 +285,7 @@ export const TranscriptStream: Component<{
 											thinking={!index.consumed(assistant().id)}
 											meta={index.turnMeta(assistant().id)}
 											turnActions={session()}
+											embeds={embeds(true)}
 										/>
 									)}
 								</Match>
@@ -351,7 +358,7 @@ export const TranscriptStream: Component<{
 											</details>
 										</Show>
 									) : (
-										<StreamingBlock block={block} embeds={renderEmbeds()} />
+										<StreamingBlock block={block} embeds={embeds(false)} />
 									)
 								}
 							</For>

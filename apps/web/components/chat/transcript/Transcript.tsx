@@ -37,7 +37,11 @@ export const Transcript: Component = () => {
 						</Show>
 					}
 				>
-					<TranscriptStream items={state.items} variant="session" />
+					<TranscriptStream
+						items={state.items}
+						variant="session"
+						embedSession={state.currentWorkspaceId || undefined}
+					/>
 				</Show>
 			</div>
 			<TranscriptSkeleton open={skeletonOpen()} />

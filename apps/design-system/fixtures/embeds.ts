@@ -5,6 +5,9 @@ const SWATCH_SVG =
 	'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 48"><rect width="96" height="48" rx="6" fill="#89b4fa"/><circle cx="24" cy="24" r="12" fill="#1e1e2e"/><rect x="44" y="14" width="40" height="8" rx="3" fill="#1e1e2e"/><rect x="44" y="28" width="28" height="8" rx="3" fill="#1e1e2e"/></svg>';
 export const swatchDataUri = `data:image/svg+xml;base64,${btoa(SWATCH_SVG)}`;
 
+/** The setting row that turns embeds on, as the app's boot read answers it. */
+export const embedSettings = { "tui.renderEmbeds": true };
+
 /** Files the design server serves through the session download route (`server.ts`, `?inline=1`). */
 export const EMBED_FIXTURE_PAGE = "fixtures/embeds/dashboard.html";
 export const EMBED_FIXTURE_IMAGE = "fixtures/embeds/coverage.svg";
@@ -30,6 +33,10 @@ export const embedItems: ChatItem[] = [
 					"And the build dashboard, a local page that runs in a sandbox:",
 					"",
 					`<iframe src="${EMBED_FIXTURE_PAGE}" title="Build dashboard"></iframe>`,
+					"",
+					"A page on another site never loads until the reader asks:",
+					"",
+					'<iframe src="https://docs.example.org/guide" title="Provider guide"></iframe>',
 					"",
 					'Everything else in this reply is ordinary markdown, and a tag inside a sentence like <img src="x"> stays plain.',
 				].join("\n"),

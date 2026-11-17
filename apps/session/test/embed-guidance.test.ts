@@ -4,6 +4,7 @@
  */
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import * as sdk from "@oh-my-pi/pi-coding-agent";
+import { claimPromptSources } from "@oh-my-pi/pi-tui/status-line/context-usage";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { cfgTuiRenderEmbeds } from "@oh-my-pi/pi-coding-agent/modes/settings";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
@@ -29,38 +30,44 @@ describe("embed guidance", () => {
 		expect(guidance?.text).not.toMatch(/mermaid|svg|chart/i);
 	});
 
-	test("lands behind the line the SDK template puts it after when the setting is on", () => {
-		const [head, project] = withEmbedGuidance(
+	test("is a block of its own after the SDK's blocks, which stay untouched", () => {
+		const out = withEmbedGuidance(DEFAULT_BLOCKS, Settings.isolated({ "tui.renderEmbeds": true }));
+		expect(out).toHaveLength(DEFAULT_BLOCKS.length + 1);
+		expect(out.slice(0, DEFAULT_BLOCKS.length)).toEqual(DEFAULT_BLOCKS);
+		expect(out.at(-1)).toContain("<iframe");
+		expect(out.at(-1)).toStartWith("- Visuals:");
+	});
+
+	test("keeps the SDK's prompt source attribution intact", () => {
+		const metadata = {
+			blocks: DEFAULT_BLOCKS.slice(),
+			sources: [
+				{ block: 0, start: 10, end: 40, kind: "skill", label: "skills" },
+				{ block: 1, start: 0, end: 12, kind: "context", label: "cwd" },
+			],
+		} as never;
+		const withGuidance = withEmbedGuidance(
 			DEFAULT_BLOCKS,
 			Settings.isolated({ "tui.renderEmbeds": true }),
 		);
-		const latex = head.indexOf("Final chat MAY use LaTeX");
-		const visuals = head.indexOf("- Visuals:");
-		expect(latex).toBeGreaterThan(0);
-		expect(visuals).toBeGreaterThan(latex);
-		expect(head.indexOf("- Next rule.")).toBeGreaterThan(head.indexOf("<iframe"));
-		expect(project).toBe(DEFAULT_BLOCKS[1]);
-	});
-
-	test("is added to the end of a prompt that lacks that line (a custom prompt)", () => {
-		const [head] = withEmbedGuidance(
-			["Custom prompt."],
-			Settings.isolated({ "tui.renderEmbeds": true }),
-		);
-		expect(head).toStartWith("Custom prompt.\n\n- Visuals:");
+		const claims = claimPromptSources(withGuidance, metadata);
+		expect(claims.left).toEqual([]);
+		expect([...claims.byBlock.keys()].sort()).toEqual([0, 1]);
 	});
 
 	test("the SDK default is on, and turning the row off drops the guidance", () => {
-		expect(withEmbedGuidance(DEFAULT_BLOCKS, Settings.isolated({}))[0]).toContain("<iframe");
+		expect(withEmbedGuidance(DEFAULT_BLOCKS, Settings.isolated({})).at(-1)).toContain("<iframe");
 		expect(
 			withEmbedGuidance(DEFAULT_BLOCKS, Settings.isolated({ "tui.renderEmbeds": false })),
 		).toEqual(DEFAULT_BLOCKS);
 	});
 
-	test("is never added twice", () => {
+	test("is never added twice, and a prompt that only mentions <iframe> still gets it", () => {
 		const settings = Settings.isolated({ "tui.renderEmbeds": true });
 		const once = withEmbedGuidance(DEFAULT_BLOCKS, settings);
 		expect(withEmbedGuidance(once, settings)).toEqual(once);
+		const mention = ["Never put an <iframe> in commit messages."];
+		expect(withEmbedGuidance(mention, settings)).toHaveLength(2);
 	});
 });
 
@@ -113,10 +120,10 @@ describe("the session's systemPrompt option", () => {
 		expect(typeof build).toBe("function");
 		// tuiTranscript stays unset: it would also switch on the Mermaid, SVG and graph hints.
 		expect(options?.tuiTranscript).toBeUndefined();
-		expect(build?.(DEFAULT_BLOCKS)[0]).toContain("<iframe");
+		expect(build?.(DEFAULT_BLOCKS).at(-1)).toContain("<iframe");
 		cfgTuiRenderEmbeds.override(settings, false);
 		expect(build?.(DEFAULT_BLOCKS)).toEqual(DEFAULT_BLOCKS);
 		cfgTuiRenderEmbeds.override(settings, true);
-		expect(build?.(DEFAULT_BLOCKS)[0]).toContain("<iframe");
+		expect(build?.(DEFAULT_BLOCKS).at(-1)).toContain("<iframe");
 	});
 });

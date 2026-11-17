@@ -3,7 +3,12 @@ import type { DisplayPrefs } from "../../../../web/prefs/display";
 import { setState, state, type ChatItem } from "../../../../web/state";
 import { assistantBlocks } from "../../../../web/store/chat";
 import { answerCalls } from "../../../session";
-import { embedFailureItems, embedItems, embedStreamingBlocks } from "../../../fixtures/embeds";
+import {
+	embedFailureItems,
+	embedItems,
+	embedSettings,
+	embedStreamingBlocks,
+} from "../../../fixtures/embeds";
 import { screenItems, screenSessionSeed } from "../../../fixtures/screen";
 import { subagentTranscriptItems } from "../../../fixtures/subagents";
 import {
@@ -237,11 +242,21 @@ export default defineStory({
 		{
 			name: "Session: embeds",
 			description:
-				"An assistant reply with embeds, each an `<img>` or `<iframe>` alone on its line: an image from a session file, a `data:` image at half width, and a local page in a sandboxed frame (it runs its own script but has an opaque origin). Each keeps a link that opens it in a new tab; a tag inside a sentence stays plain sanitized HTML.",
-			seed: { ...screenSessionSeed, items: embedItems, live: idleLive, streaming: false },
+				"An assistant reply with embeds, each an `<img>` or `<iframe>` alone on its line: an image from a session file, a `data:` image at half width, a local page in a sandboxed frame (it runs its own script but has an opaque origin), and a remote page that waits for Load page. Each keeps a link that opens it in a new tab (a page's link downloads the file); a tag inside a sentence stays plain sanitized HTML.",
+			seed: {
+				...screenSessionSeed,
+				items: embedItems,
+				live: idleLive,
+				streaming: false,
+				settingValues: embedSettings,
+			},
 			render: () => (
 				<div class="ds-frame ds-frame-tall ds-frame-column">
-					<TranscriptStream items={state.items} variant="session" />
+					<TranscriptStream
+						items={state.items}
+						variant="session"
+						embedSession={state.currentWorkspaceId}
+					/>
 				</div>
 			),
 		},
@@ -249,10 +264,20 @@ export default defineStory({
 			name: "Session: embeds that fail",
 			description:
 				"A missing image file, a `javascript:` source and a `file:` page. None loads: each shows its alt or title text (a link when the source can be opened) in a dashed box, and the layout holds.",
-			seed: { ...screenSessionSeed, items: embedFailureItems, live: idleLive, streaming: false },
+			seed: {
+				...screenSessionSeed,
+				items: embedFailureItems,
+				live: idleLive,
+				streaming: false,
+				settingValues: embedSettings,
+			},
 			render: () => (
 				<div class="ds-frame ds-frame-tall ds-frame-column">
-					<TranscriptStream items={state.items} variant="session" />
+					<TranscriptStream
+						items={state.items}
+						variant="session"
+						embedSession={state.currentWorkspaceId}
+					/>
 				</div>
 			),
 		},
@@ -265,10 +290,15 @@ export default defineStory({
 				items: [{ kind: "user", id: 1, text: "Show the coverage picture." }],
 				live: { active: true, blocks: embedStreamingBlocks },
 				streaming: true,
+				settingValues: embedSettings,
 			},
 			render: () => (
 				<div class="ds-frame ds-frame-tall ds-frame-column">
-					<TranscriptStream items={state.items} variant="session" />
+					<TranscriptStream
+						items={state.items}
+						variant="session"
+						embedSession={state.currentWorkspaceId}
+					/>
 				</div>
 			),
 		},

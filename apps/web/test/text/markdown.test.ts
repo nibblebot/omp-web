@@ -10,6 +10,7 @@ import type {
 	getMarkdownSanitizer as GetMarkdownSanitizer,
 	renderMarkdown as RenderMarkdown,
 	createStreamSplitter as CreateStreamSplitter,
+	splitEmbedBlocks as SplitEmbedBlocks,
 } from "../../text/markdown";
 
 // ---------------------------------------------------------------------------
@@ -564,6 +565,7 @@ function installMinimalDom(): () => void {
 let restoreMinimalDom: (() => void) | undefined;
 let renderMarkdown: typeof RenderMarkdown;
 let createStreamSplitter: typeof CreateStreamSplitter;
+let splitEmbedBlocks: typeof SplitEmbedBlocks;
 let getMarkdownSanitizer: typeof GetMarkdownSanitizer;
 let highlightCode: typeof HighlightCode;
 let highlightCodeRaw: typeof HighlightCodeRaw;
@@ -591,7 +593,7 @@ beforeAll(async () => {
 	const privateHighlight: HighlightModule = await import(highlightPath);
 	fileHighlight = privateHighlight;
 	mock.module("../../text/highlight", () => privateHighlight);
-	({ renderMarkdown, createStreamSplitter, getMarkdownSanitizer } = (await import(
+	({ renderMarkdown, createStreamSplitter, getMarkdownSanitizer, splitEmbedBlocks } = (await import(
 		markdownPath
 	)) as MarkdownModule);
 	({ highlightCode, highlightCodeRaw, highlightLines, languageForPath, loadHighlighter } =
@@ -1201,6 +1203,53 @@ describe("renderMarkdown embeds", () => {
 		// `<`, `<i` and a tag that turns out to be something else are ordinary text again.
 		expect(renderMarkdown("a <i>b</i>", hold)).toBe("<p>a <i>b</i></p>\n");
 		expect(renderMarkdown(`<img src="a.png"> trailing\nnext`, hold)).toContain("trailing");
+	});
+});
+
+describe("renderMarkdown styling", () => {
+	test("a <style> block is stripped", () => {
+		expect(renderMarkdown("intro\n\n<style>.md-embed{position:fixed;inset:0}</style>")).toBe(
+			"<p>intro</p>\n",
+		);
+		expect(removedBySanitizer()).toEqual(["element:style"]);
+	});
+
+	test("style attributes are stripped, so model markup cannot move an embed or set its size variables", () => {
+		const html = renderMarkdown(
+			`<div class="md-embed" style="--embed-w:9999px;position:fixed" data-embed="img" data-src="a.png">x</div>`,
+			{ embeds: "render" },
+		);
+		expect(html).not.toMatch(/style=|position:fixed|--embed-w/i);
+		expect(removedBySanitizer()).toEqual(["attribute:style"]);
+		expect(renderMarkdown(`<p style="color:red">y</p>`)).toBe("<p>y</p>");
+	});
+
+	test("markdown output that carries no style is untouched: tables keep align, fences keep classes", () => {
+		const html = renderMarkdown("| a | b |\n|:-:|--|\n| 1 | 2 |\n\n```ts\nlet x = 1;\n```");
+		expect(html).toContain('align="center"');
+		expect(html).toContain('<pre><code class="language-ts">');
+		expect(removedBySanitizer()).toEqual([]);
+	});
+});
+
+describe("splitEmbedBlocks", () => {
+	test("a message with embed lines splits into blocks that concatenate back to it", () => {
+		const src = `Intro.\n\n<img src="a.png" alt="a">\n\n\`\`\`ts\nlet x = 1;\n\`\`\`\n\n<iframe src="p.html" title="p"></iframe>\n\nEnd`;
+		const blocks = splitEmbedBlocks(src);
+		expect(blocks.length).toBeGreaterThan(3);
+		expect(blocks.join("")).toBe(src);
+		expect(blocks.filter((block) => block.startsWith("<"))).toHaveLength(2);
+	});
+
+	test("text with no embed line, reference links or raw html blocks stays whole", () => {
+		for (const src of [
+			"plain\n\ntext",
+			"<b>x</b>\n\ny",
+			`[a]: http://x\n\n<img src="a.png">\n\n[a]`,
+			`<div>\n\n<img src="a.png">\n</div>`,
+		]) {
+			expect(splitEmbedBlocks(src)).toEqual([src]);
+		}
 	});
 });
 

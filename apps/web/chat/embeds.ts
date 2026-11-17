@@ -1,5 +1,5 @@
-import { state } from "../state";
 import { parseEmbedSize, type EmbedTag } from "../text/embeds";
+import type { EmbedContext } from "./embed-hosts";
 
 /**
  * Turns the placeholders `text/embeds.ts` leaves in sanitized markdown into the real embed.
@@ -13,10 +13,13 @@ import { parseEmbedSize, type EmbedTag } from "../text/embeds";
  *   draws no embed.
  * - `<iframe>`: an http(s) URL or a local HTML file (the same route). The frame is sandboxed
  *   without `allow-same-origin`, so its page gets an opaque origin: no cookies, storage or
- *   access to the app, and no top navigation.
+ *   access to the app, and no top navigation. A remote page loads only on a click (Load), and
+ *   so does a local one past {@link MAX_LIVE_FRAMES} in a reply; a reply still streaming draws
+ *   no frame at all (`ctx.live`), so a frame is never mounted twice as the reply settles.
  *
- * Every embed keeps a visible link that opens in a new tab, and an image that fails to load
- * falls back to that link and its alt text.
+ * Every embed keeps a visible link that opens in a new tab (a local page's link is the
+ * attachment URL, never the inline one), and an image that fails to load falls back to that
+ * link and its alt text.
  */
 
 export interface EmbedRequest {
@@ -32,10 +35,12 @@ export interface EmbedPlan {
 	tag: EmbedTag;
 	/** URL the `<img>`/`<iframe>` loads; absent when the source is refused or cannot be reached. */
 	src?: string;
-	/** Link that opens the same content in a new tab; absent with `src`. */
+	/** Link that opens the content in a new tab; absent for a `data:` image and a refused source. */
 	href?: string;
 	/** Text of the link and the fallback (alt, title, or the source itself). */
 	text: string;
+	/** The page or picture lives on another site (an http(s) address). */
+	remote: boolean;
 	width?: string;
 	height?: string;
 }
@@ -44,15 +49,22 @@ const IMAGE_DATA_URI = /^data:image\/(?:png|jpe?g|gif|webp|avif|bmp|x-icon|svg\+
 const HTTP_URL = /^https?:\/\/[^\s/]/i;
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 
-/** Route that serves one file of a session inline, inside the session's download jail. */
-export function sessionFileUrl(workspaceId: string, path: string): string {
-	return `/ctl/sessions/${encodeURIComponent(workspaceId)}/download?path=${encodeURIComponent(path)}&inline=1`;
+/** Local pages that mount without a click, per reply. */
+export const MAX_LIVE_FRAMES = 3;
+
+/** Route that serves one file of a session: inline for an embed, as an attachment otherwise. */
+export function sessionFileUrl(workspaceId: string, path: string, inline: boolean): string {
+	return `/ctl/sessions/${encodeURIComponent(workspaceId)}/download?path=${encodeURIComponent(path)}${inline ? "&inline=1" : ""}`;
 }
 
 /** Judges one embed: where it loads from, or that it may not load at all. */
 export function planEmbed(request: EmbedRequest, workspaceId: string | undefined): EmbedPlan {
 	const { tag, src } = request;
-	const plan: EmbedPlan = { tag, text: request.label === "" ? src : request.label };
+	const plan: EmbedPlan = {
+		tag,
+		text: request.label === "" ? src : request.label,
+		remote: false,
+	};
 	const width = parseEmbedSize(request.width);
 	const height = parseEmbedSize(request.height);
 	if (width !== undefined) plan.width = width;
@@ -60,18 +72,68 @@ export function planEmbed(request: EmbedRequest, workspaceId: string | undefined
 	if (HTTP_URL.test(src)) {
 		plan.src = src;
 		plan.href = src;
+		plan.remote = true;
 	} else if (tag === "img" && IMAGE_DATA_URI.test(src)) {
 		// Too large and opaque to be a useful link: the image alone, with its alt text as the fallback.
 		plan.src = src;
 	} else if (!SCHEME.test(src) && !src.startsWith("//") && workspaceId !== undefined) {
-		const url = sessionFileUrl(workspaceId, src);
-		plan.src = url;
-		plan.href = url;
+		plan.src = sessionFileUrl(workspaceId, src, true);
+		// A page's link is a download of the file, never the inline answer: the server shows a page only inside the app's frame.
+		plan.href = tag === "img" ? plan.src : sessionFileUrl(workspaceId, src, false);
 	}
 	return plan;
 }
 
 const IFRAME_SANDBOX = "allow-scripts";
+
+/** What {@link elementSpec} says to build: a tag, its attributes, and the size custom properties. */
+export interface ElementSpec {
+	tag: EmbedTag;
+	attrs: Record<string, string>;
+	/** `--embed-w`/`--embed-h`: always both, `initial` when the model gave no size, so nothing is inherited from markup around the embed. */
+	vars: Record<"--embed-w" | "--embed-h", string>;
+	/** Which sides the model sized, for the stylesheet's aspect-ratio rules. */
+	sized: "none" | "w" | "h" | "both";
+}
+
+/** The element an embed becomes: every attribute it carries, in one place (never `srcdoc`, never `allow-same-origin`). */
+export function elementSpec(plan: EmbedPlan & { src: string }): ElementSpec {
+	const vars = { "--embed-w": plan.width ?? "initial", "--embed-h": plan.height ?? "initial" };
+	const sized =
+		plan.width !== undefined
+			? plan.height !== undefined
+				? "both"
+				: "w"
+			: plan.height !== undefined
+				? "h"
+				: "none";
+	if (plan.tag === "img") {
+		return {
+			tag: "img",
+			attrs: {
+				alt: plan.text,
+				loading: "lazy",
+				decoding: "async",
+				referrerpolicy: "no-referrer",
+				src: plan.src,
+			},
+			vars,
+			sized,
+		};
+	}
+	return {
+		tag: "iframe",
+		attrs: {
+			title: plan.text,
+			loading: "lazy",
+			referrerpolicy: "no-referrer",
+			sandbox: IFRAME_SANDBOX,
+			src: plan.src,
+		},
+		vars,
+		sized,
+	};
+}
 
 function linkOf(plan: EmbedPlan): HTMLElement {
 	if (plan.href === undefined) {
@@ -89,63 +151,96 @@ function linkOf(plan: EmbedPlan): HTMLElement {
 	return link;
 }
 
-function sizeOf(el: HTMLElement, plan: EmbedPlan): void {
-	if (plan.width !== undefined) el.style.setProperty("--embed-w", plan.width);
-	if (plan.height !== undefined) el.style.setProperty("--embed-h", plan.height);
-	el.dataset.sized =
-		plan.width !== undefined
-			? plan.height !== undefined
-				? "both"
-				: "w"
-			: plan.height !== undefined
-				? "h"
-				: "none";
+function mount(spec: ElementSpec): HTMLElement {
+	const el = document.createElement(spec.tag);
+	for (const [name, value] of Object.entries(spec.attrs)) el.setAttribute(name, value);
+	for (const [name, value] of Object.entries(spec.vars)) el.style.setProperty(name, value);
+	el.dataset.sized = spec.sized;
+	return el;
 }
 
-function build(host: HTMLElement, plan: EmbedPlan): void {
+function hostOf(src: string): string {
+	try {
+		return new URL(src).host;
+	} catch {
+		return src;
+	}
+}
+
+/** A page that has not loaded: its title and address, a Load button when the viewer may start it, and the link. */
+function gateOf(host: HTMLElement, plan: EmbedPlan & { src: string }, canLoad: boolean): void {
+	const gate = document.createElement("div");
+	gate.className = "md-embed-gate";
+	const title = document.createElement("span");
+	title.className = "md-embed-gate-title";
+	title.textContent = plan.text;
+	gate.append(title);
+	if (plan.remote) {
+		const origin = document.createElement("span");
+		origin.className = "md-embed-gate-host";
+		origin.textContent = hostOf(plan.src);
+		gate.append(origin);
+	}
+	if (canLoad) {
+		const load = document.createElement("button");
+		load.type = "button";
+		load.className = "md-embed-load";
+		load.textContent = "Load page";
+		load.addEventListener(
+			"click",
+			() => {
+				gate.replaceWith(mount(elementSpec(plan)));
+				host.dataset.embedState = "live";
+			},
+			{ once: true },
+		);
+		gate.append(load);
+	}
+	host.dataset.embedState = "gated";
+	host.append(gate);
+}
+
+function liveFrames(host: HTMLElement): number {
+	return (host.closest(".msg-assistant") ?? host).querySelectorAll("iframe").length;
+}
+
+function build(host: HTMLElement, plan: EmbedPlan, ctx: EmbedContext): void {
 	host.replaceChildren();
-	host.dataset.embedReady = "";
 	if (plan.src === undefined) {
+		host.dataset.embedState = "failed";
 		host.classList.add("md-embed-failed");
 		host.append(linkOf(plan));
 		return;
 	}
+	const ready = plan as EmbedPlan & { src: string };
 	if (plan.tag === "img") {
-		const img = document.createElement("img");
-		img.alt = plan.text;
-		img.loading = "lazy";
-		img.decoding = "async";
-		img.referrerPolicy = "no-referrer";
+		const img = mount(elementSpec(ready));
 		img.addEventListener(
 			"error",
 			() => {
 				// A 404, a blocked host or a file that is no image: the link and the alt text stay, in place of the picture.
 				img.remove();
+				host.dataset.embedState = "failed";
 				host.classList.add("md-embed-failed");
 			},
 			{ once: true },
 		);
-		sizeOf(img, plan);
-		img.src = plan.src;
+		host.dataset.embedState = "live";
 		host.append(img);
+	} else if (!plan.remote && ctx.live && liveFrames(host) < MAX_LIVE_FRAMES) {
+		host.dataset.embedState = "live";
+		host.append(mount(elementSpec(ready)));
 	} else {
-		const frame = document.createElement("iframe");
-		frame.title = plan.text;
-		frame.loading = "lazy";
-		frame.referrerPolicy = "no-referrer";
-		frame.setAttribute("sandbox", IFRAME_SANDBOX);
-		sizeOf(frame, plan);
-		frame.src = plan.src;
-		host.append(frame);
+		// A remote page, a local page past the cap, and any page while the reply streams wait; only a settled card offers Load.
+		gateOf(host, ready, ctx.live);
 	}
 	host.append(linkOf(plan));
 }
 
 /** Draws every embed placeholder under `root` that has not been drawn yet. */
-export function decorateEmbeds(root: HTMLElement): void {
-	const workspaceId = state.currentWorkspaceId ?? undefined;
+export function decorateEmbeds(root: HTMLElement, ctx: EmbedContext): void {
 	for (const host of root.querySelectorAll<HTMLElement>(".md-embed[data-embed]")) {
-		if (host.dataset.embedReady !== undefined) continue;
+		if (host.dataset.embedState !== undefined) continue;
 		const tag =
 			host.dataset.embed === "iframe" ? "iframe" : host.dataset.embed === "img" ? "img" : null;
 		const src = host.dataset.src?.trim();
@@ -160,8 +255,9 @@ export function decorateEmbeds(root: HTMLElement): void {
 					width: host.dataset.width,
 					height: host.dataset.height,
 				},
-				workspaceId,
+				ctx.workspaceId,
 			),
+			ctx,
 		);
 	}
 }

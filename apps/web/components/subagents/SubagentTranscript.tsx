@@ -4,6 +4,7 @@ import {
 	subagentTranscript,
 	syncSubagentTranscript,
 } from "../../store/subagents";
+import { state } from "../../state";
 import { ShellVizSubagentContext } from "../chat/tools/ShellVisualizer";
 import { TranscriptStream } from "../chat/transcript/TranscriptStream";
 
@@ -19,7 +20,12 @@ export const SubagentTranscript: Component<{ id: string }> = (props) => {
 	const transcript = () => subagentTranscript(props.id);
 	return (
 		<ShellVizSubagentContext.Provider value={props.id}>
-			<TranscriptStream items={transcript().items} variant="agent" class="subagent-transcript">
+			<TranscriptStream
+				items={transcript().items}
+				variant="agent"
+				class="subagent-transcript"
+				embedSession={state.currentWorkspaceId || undefined}
+			>
 				<Show when={transcript().loading}>
 					<p class="subagent-transcript-status">Loading transcript…</p>
 				</Show>

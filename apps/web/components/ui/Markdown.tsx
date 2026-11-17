@@ -1,5 +1,6 @@
-import { createEffect, createMemo, type Component } from "solid-js";
-import { renderMarkdown } from "../../text/markdown";
+import { createEffect, createMemo, For, Show, type Component } from "solid-js";
+import type { EmbedContext } from "../../chat/embed-hosts";
+import { renderMarkdown, splitEmbedBlocks } from "../../text/markdown";
 import { copyText } from "../../text/clipboard";
 import { COPY_FEEDBACK_MS } from "./CopyButton";
 
@@ -30,19 +31,34 @@ function decorateCodeBlocks(root: HTMLElement): void {
 	}
 }
 
-// The embed drawing code loads on the first embed a transcript shows, so it stays out of the entry chunk.
-let embedsModule: Promise<typeof import("../../chat/embeds")> | undefined;
-function drawEmbeds(root: HTMLElement): void {
-	embedsModule ??= import("../../chat/embeds");
-	void embedsModule.then((module) => {
-		if (root.isConnected) module.decorateEmbeds(root);
-	});
+// The embed drawing code loads on the first embed a transcript shows, so it stays out of the entry
+// chunk; a chunk that fails to load is retried a few times.
+const EMBED_RETRY_MS = 3000;
+const EMBED_MAX_ATTEMPTS = 3;
+let embedsChunk: Promise<typeof import("../../chat/embeds")> | undefined;
+function drawEmbeds(root: HTMLElement, ctx: EmbedContext, attempt = 0): void {
+	embedsChunk ??= import("../../chat/embeds");
+	embedsChunk.then(
+		(loaded) => {
+			if (root.isConnected) loaded.decorateEmbeds(root, ctx);
+		},
+		() => {
+			embedsChunk = undefined;
+			if (attempt + 1 < EMBED_MAX_ATTEMPTS) {
+				setTimeout(() => {
+					if (root.isConnected) drawEmbeds(root, ctx, attempt + 1);
+				}, EMBED_RETRY_MS);
+			}
+		},
+	);
 }
 
 // Parses only when `src` changes, and `renderMarkdown` caches by source, so a
 // remounted block with the same text does not parse again. `class` adds to `md`.
 // `embeds` draws an `<img>`/`<iframe>` alone on a line as an embed (assistant text only).
-export const Markdown: Component<{ src: string; class?: string; embeds?: boolean }> = (props) => {
+const MarkdownBlock: Component<{ src: string; class?: string; embeds?: EmbedContext }> = (
+	props,
+) => {
 	const html = createMemo(() =>
 		renderMarkdown(props.src, props.embeds ? { embeds: "render" } : undefined),
 	);
@@ -53,7 +69,26 @@ export const Markdown: Component<{ src: string; class?: string; embeds?: boolean
 		// eslint-disable-next-line solid/no-innerhtml -- sanitized by DOMPurify in renderMarkdown
 		el.innerHTML = html();
 		decorateCodeBlocks(el);
-		if (props.embeds && el.querySelector(".md-embed[data-embed]")) drawEmbeds(el);
+		const embeds = props.embeds;
+		if (embeds && el.querySelector(".md-embed[data-embed]")) drawEmbeds(el, embeds);
 	});
 	return <div class={props.class ? `md ${props.class}` : "md"} ref={el} />;
+};
+
+// A message with embed lines renders block by block (`splitEmbedBlocks`), so a block that draws again
+// (highlighting finishing) never rebuilds the page or picture beside it.
+export const Markdown: Component<{ src: string; class?: string; embeds?: EmbedContext }> = (
+	props,
+) => {
+	const blocks = createMemo(() => (props.embeds ? splitEmbedBlocks(props.src) : [props.src]));
+	return (
+		<Show
+			when={blocks().length > 1}
+			fallback={<MarkdownBlock src={props.src} class={props.class} embeds={props.embeds} />}
+		>
+			<For each={blocks()}>
+				{(block) => <MarkdownBlock src={block} class={props.class} embeds={props.embeds} />}
+			</For>
+		</Show>
+	);
 };
