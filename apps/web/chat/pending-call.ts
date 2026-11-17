@@ -46,19 +46,22 @@ export function bashCallBlocks(
 }
 
 /**
- * The pending cards of a settled assistant message that will run, each with the call's final
- * arguments: those the message made as tool calls when it ended asking for tools. A message that
- * stopped any other way (aborted, errored, length) runs none of its calls.
+ * The pending cards a settled assistant message hands to the transcript, each with the call's final
+ * arguments: its leading bash calls, up to the first call of any other tool. Every call of the message
+ * runs whatever its stop reason (an aborted or errored message still starts and ends each call it kept),
+ * but the transcript lists a message's calls in call order, so a bash call after another tool's call
+ * draws no card here: its card is pushed when the call starts, after the earlier calls' cards.
  */
 export function runnableCalls(
 	pending: readonly ToolItem[],
-	message: { stopReason?: string; content: readonly CallBlock[] },
+	message: { content: readonly CallBlock[] },
 ): ToolItem[] {
-	if (message.stopReason !== "toolUse") return [];
 	const runnable: ToolItem[] = [];
-	for (const card of pending) {
-		const block = message.content.find((b) => b.type === "toolCall" && b.id === card.toolCallId);
-		if (block !== undefined) runnable.push({ ...card, args: block.arguments ?? card.args });
+	for (const block of message.content) {
+		if (block.type !== "toolCall") continue;
+		if (block.name !== "bash") break;
+		const card = pending.find((c) => c.toolCallId === block.id);
+		if (card !== undefined) runnable.push({ ...card, args: block.arguments ?? card.args });
 	}
 	return runnable;
 }

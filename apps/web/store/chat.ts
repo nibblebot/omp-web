@@ -679,10 +679,11 @@ function applyLiveCommand(contentIndex: number, command: string, append: boolean
 }
 
 /**
- * A settled assistant message hands its pending cards to the transcript, in call order right after its
- * own card, as the same objects the call's start will fill in; a message that runs none of them drops them.
+ * A settled assistant message hands its leading pending bash cards to the transcript, right after its
+ * own card, as the same objects the call's start will fill in (`runnableCalls`); the others leave, and
+ * their calls draw a card when they start.
  */
-function settleLiveCalls(message: { stopReason?: string; content: AssistantContent }): void {
+function settleLiveCalls(message: { content: AssistantContent }): void {
 	const pending = unwrap(state.liveCalls);
 	if (pending.length === 0) return;
 	for (const card of runnableCalls(pending, message)) pushItem(card);

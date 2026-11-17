@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { unwrap } from "solid-js/store";
 import type { WireSessionEvent } from "#lib/wire/protocol";
-import { setState, state, type ToolItem } from "../../state";
+import { loadHistory, setState, state, type ToolItem } from "../../state";
 import { applyEvent } from "../../store/chat";
 
 function ev(event: unknown): void {
@@ -94,11 +94,103 @@ describe("a bash call being written", () => {
 		expect(moved).toMatchObject({ status: "done", output: "out" });
 	});
 
-	test("a message that ran none of its calls drops the cards", () => {
+	test("an aborted message still starts and ends its call, so its card carries on too", () => {
 		ev({ type: "message_start", message: { role: "assistant", content: [] } });
 		sub({ type: "toolcall_start", contentIndex: 0, id: "c1", name: "bash" });
+		sub({ type: "toolcall_end", contentIndex: 0, command: "sleep 9", append: true });
 		settle("aborted", [{ id: "c1", command: "sleep 9" }]);
+		const moved = unwrap(state.items)[1] as ToolItem;
+		// The SDK emits the call's start and an aborted result for every call the message kept.
+		ev({
+			type: "tool_execution_start",
+			toolCallId: "c1",
+			toolName: "bash",
+			args: { command: "sleep 9" },
+		});
+		ev({
+			type: "tool_execution_end",
+			toolCallId: "c1",
+			toolName: "bash",
+			isError: true,
+			result: { content: [{ type: "text", text: "Aborted" }] },
+		});
+		expect(toolItems()).toHaveLength(1);
+		expect(unwrap(state.items)[1]).toBe(moved);
+		expect(moved.pending).toBeUndefined();
+		expect(moved.status).not.toBe("running");
+	});
+
+	test("a call the message did not keep (cut off by an abort) leaves with the live message", () => {
+		ev({ type: "message_start", message: { role: "assistant", content: [] } });
+		sub({ type: "toolcall_start", contentIndex: 0, id: "c1", name: "bash" });
+		settle("aborted", []);
 		expect(toolItems()).toHaveLength(0);
+		expect(state.liveCalls).toHaveLength(0);
+	});
+
+	test("calls run under any stop reason", () => {
+		ev({ type: "message_start", message: { role: "assistant", content: [] } });
+		sub({ type: "toolcall_start", contentIndex: 0, id: "c1", name: "bash" });
+		settle("stop", [{ id: "c1", command: "ls" }]);
+		expect(toolItems()).toHaveLength(1);
+		expect(toolItems()[0].pending).toBe(true);
+	});
+
+	test("a bash call after another tool's call is listed in call order, live and on reload", () => {
+		const content = [
+			{ type: "toolCall", id: "r1", name: "read", arguments: { path: "a" } },
+			{ type: "toolCall", id: "c1", name: "bash", arguments: { command: "ls" } },
+		];
+		const message = { role: "assistant", content, stopReason: "toolUse" };
+		ev({ type: "message_start", message: { role: "assistant", content: [] } });
+		sub({ type: "toolcall_start", contentIndex: 0, id: "r1", name: "read" });
+		sub({ type: "toolcall_start", contentIndex: 1, id: "c1", name: "bash" });
+		ev({ type: "message_end", message });
+		// The bash card follows the read call's card, so it is not handed over early.
+		expect(toolItems()).toHaveLength(0);
+		for (const [id, name, args] of [
+			["r1", "read", { path: "a" }],
+			["c1", "bash", { command: "ls" }],
+		] as const)
+			ev({ type: "tool_execution_start", toolCallId: id, toolName: name, args });
+		const live = state.items.map((item) => (item.kind === "tool" ? item.toolCallId : item.kind));
+		loadHistory([
+			message,
+			{ role: "toolResult", toolCallId: "r1", toolName: "read", content: [], isError: false },
+			{ role: "toolResult", toolCallId: "c1", toolName: "bash", content: [], isError: false },
+		] as never);
+		const reloaded = state.items.map((item) =>
+			item.kind === "tool" ? item.toolCallId : item.kind,
+		);
+		expect(live).toEqual(["assistant", "r1", "c1"]);
+		expect(reloaded).toEqual(live);
+	});
+
+	test("a leading bash call keeps its place before a later tool's call", () => {
+		const content = [
+			{ type: "toolCall", id: "c1", name: "bash", arguments: { command: "ls" } },
+			{ type: "toolCall", id: "r1", name: "read", arguments: { path: "a" } },
+		];
+		ev({ type: "message_start", message: { role: "assistant", content: [] } });
+		sub({ type: "toolcall_start", contentIndex: 0, id: "c1", name: "bash" });
+		ev({ type: "message_end", message: { role: "assistant", content, stopReason: "toolUse" } });
+		ev({
+			type: "tool_execution_start",
+			toolCallId: "c1",
+			toolName: "bash",
+			args: { command: "ls" },
+		});
+		ev({ type: "tool_execution_start", toolCallId: "r1", toolName: "read", args: { path: "a" } });
+		expect(state.items.map((item) => (item.kind === "tool" ? item.toolCallId : item.kind))).toEqual(
+			["assistant", "c1", "r1"],
+		);
+	});
+
+	test("a history load drops the cards of the message being written", () => {
+		ev({ type: "message_start", message: { role: "assistant", content: [] } });
+		sub({ type: "toolcall_start", contentIndex: 0, id: "c1", name: "bash" });
+		expect(state.liveCalls).toHaveLength(1);
+		loadHistory([]);
 		expect(state.liveCalls).toHaveLength(0);
 	});
 

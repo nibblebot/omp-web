@@ -306,6 +306,26 @@ describe("attached-frame handling", () => {
 		expect(subagentTranscript("owl").items).toHaveLength(0);
 	});
 
+	test("a session switch drops the bash cards the previous session's message was still writing", () => {
+		connect();
+		FakeWebSocket.instances.at(-1)!.onopen?.();
+		dispatch(attached("session-a"));
+		dispatch({
+			type: "event",
+			event: { type: "message_start", message: { role: "assistant", content: [] } as never },
+		});
+		dispatch({
+			type: "event",
+			event: {
+				type: "message_update",
+				assistantMessageEvent: { type: "toolcall_start", contentIndex: 0, id: "c1", name: "bash" },
+			},
+		});
+		expect(state.liveCalls).toHaveLength(1);
+		dispatch(attached("session-b"));
+		expect(state.liveCalls).toHaveLength(0);
+	});
+
 	test("a re-attach of the same session drops the previous generation's scope before the on-attach calls", () => {
 		connect();
 		FakeWebSocket.instances.at(-1)!.onopen?.();

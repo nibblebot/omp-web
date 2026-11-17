@@ -127,12 +127,43 @@ describe("toolcall sub-events", () => {
 	test("a command that did not only grow goes out as a snapshot", () => {
 		const h = "t4";
 		frame(h, sub("toolcall_start", call("c4", "bash", {})));
-		frame(h, sub("toolcall_delta", call("c4", "bash", { command: "echo \\" })));
+		frame(h, sub("toolcall_delta", call("c4", "bash", { command: "echo a" })));
 		setSystemTime(new Date(START + 1000));
 		expect(frame(h, sub("toolcall_delta", call("c4", "bash", { command: "echo ok" })))).toEqual({
 			type: "toolcall_delta",
 			contentIndex: 1,
 			command: "echo ok",
+		});
+	});
+
+	test("a cut escape's literal backslash stays off a delta, so the next frame is an append", () => {
+		const h = "t4b";
+		frame(h, sub("toolcall_start", call("c4b", "bash", {})));
+		expect(frame(h, sub("toolcall_delta", call("c4b", "bash", { command: "echo a\\" })))).toEqual({
+			type: "toolcall_delta",
+			contentIndex: 1,
+			command: "echo a",
+			append: true,
+		});
+		setSystemTime(new Date(START + 1000));
+		// The escape completed: a real newline replaces the backslash.
+		expect(frame(h, sub("toolcall_delta", call("c4b", "bash", { command: "echo a\nb" })))).toEqual({
+			type: "toolcall_delta",
+			contentIndex: 1,
+			command: "\nb",
+			append: true,
+		});
+	});
+
+	test("the end sends the head unchanged, a trailing backslash included", () => {
+		const h = "t4c";
+		frame(h, sub("toolcall_start", call("c4c", "bash", {})));
+		frame(h, sub("toolcall_delta", call("c4c", "bash", { command: "echo a" })));
+		expect(frame(h, sub("toolcall_end", call("c4c", "bash", { command: "echo a\\" })))).toEqual({
+			type: "toolcall_end",
+			contentIndex: 1,
+			command: "\\",
+			append: true,
 		});
 	});
 
@@ -177,6 +208,53 @@ describe("late joiners", () => {
 		const [primed] = streamingPrimeFrames(entry);
 		const content = (primed.event as { message: AssistantMessage }).message.content;
 		expect(content[1]).toMatchObject({ id: "c7", arguments: { command: "echo one" } });
+	});
+
+	test("the frame after a prime is an append to the head the prime carried", () => {
+		const entry = { handle: "t9" } as SessionEntry;
+		const start = sub("toolcall_start", call("c9", "bash", {}));
+		trackStreamingAssistant(entry, start);
+		toWireEvent(entry.handle, start);
+		const first = sub("toolcall_delta", call("c9", "bash", { command: "echo one" }));
+		trackStreamingAssistant(entry, first);
+		toWireEvent(entry.handle, first);
+		setSystemTime(new Date(START + 1));
+		const ahead = sub("toolcall_delta", call("c9", "bash", { command: "echo one two" }));
+		trackStreamingAssistant(entry, ahead);
+		toWireEvent(entry.handle, ahead);
+		const [primed] = streamingPrimeFrames(entry);
+		const carried = (primed.event as { message: AssistantMessage }).message.content[1] as ToolCall;
+		expect((carried.arguments as { command: string }).command).toBe("echo one");
+		setSystemTime(new Date(START + STREAMING_COMMAND_INTERVAL_MS + 10));
+		const next = sub("toolcall_delta", call("c9", "bash", { command: "echo one two three" }));
+		trackStreamingAssistant(entry, next);
+		expect(frame(entry.handle, next)).toEqual({
+			type: "toolcall_delta",
+			contentIndex: 1,
+			command: " two three",
+			append: true,
+		});
+	});
+
+	test("agent_end forgets in-flight commands", () => {
+		const entry = { handle: "t10" } as SessionEntry;
+		const start = sub("toolcall_start", call("c10", "bash", {}));
+		trackStreamingAssistant(entry, start);
+		toWireEvent(entry.handle, start);
+		const delta = sub("toolcall_delta", call("c10", "bash", { command: "echo one" }));
+		trackStreamingAssistant(entry, delta);
+		toWireEvent(entry.handle, delta);
+		const end = { type: "agent_end", messages: [] } as unknown as AgentSessionEvent;
+		toWireEvent(entry.handle, end);
+		// No tracked call: the SDK's own partial primes (nothing to line up with), and a stray delta is bare.
+		const [primed] = streamingPrimeFrames(entry);
+		expect(
+			((primed.event as { message: AssistantMessage }).message.content[1] as ToolCall).arguments,
+		).toEqual({ command: "echo one" });
+		setSystemTime(new Date(START + 1000));
+		expect(
+			frame(entry.handle, sub("toolcall_delta", call("c10", "bash", { command: "echo one two" }))),
+		).toEqual({ type: "toolcall_delta", contentIndex: 1 });
 	});
 
 	test("message_end forgets in-flight commands", () => {

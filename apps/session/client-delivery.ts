@@ -516,7 +516,10 @@ function toolCallSubEvent(
 	const now = Date.now();
 	if (sub.type === "toolcall_delta" && now - tracked.at < STREAMING_COMMAND_INTERVAL_MS)
 		return null;
-	const head = callCommand(call).slice(0, STREAMING_COMMAND_CAP);
+	let head = callCommand(call).slice(0, STREAMING_COMMAND_CAP);
+	// The SDK's partial-JSON parse reads a cut escape (`\n` cut after its backslash) as a literal
+	// backslash that the next token replaces; a delta leaves it off so appends stay appends.
+	if (sub.type === "toolcall_delta" && head.endsWith("\\")) head = head.slice(0, -1);
 	if (head === tracked.sent)
 		return sub.type === "toolcall_end" ? { type: sub.type, contentIndex: sub.contentIndex } : null;
 	const appended = head.startsWith(tracked.sent);
