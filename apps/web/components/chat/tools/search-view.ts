@@ -94,7 +94,7 @@ export function parseGrepOutput(output: string, fallbackPath?: string): SearchRo
 export const BINARY_MATCH_SHOWN = 5;
 
 export interface BinaryMatches {
-	/** The first `BINARY_MATCH_SHOWN` paths, as the SDK reported them (relative to the search scope). */
+	/** The first `BINARY_MATCH_SHOWN` paths, as the SDK reported them (relative to the session's working directory, absolute outside it). */
 	shown: string[];
 	/** Paths past the cap; 0 when every one is shown. */
 	more: number;

@@ -419,10 +419,6 @@ button.search-no {
 	color: var(--muted);
 	margin-top: var(--space-3);
 }
-.search-binary {
-	color: var(--muted);
-	margin-top: var(--space-3);
-}
 .search-col {
 	color: var(--muted-2);
 	font-size: var(--fs-sm);

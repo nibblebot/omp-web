@@ -1549,7 +1549,7 @@ export const grepBinaryOnlyTool: ToolItem = {
 		{ pattern: "OMP_PROTO", path: "dist" },
 		lines(
 			"No matches in text files",
-			"Binary files also match (name one as `path` to search it as text): omp-web.exe, assets/app.wasm, assets/fonts/mono.woff2",
+			"Binary files also match (name one as `path` to search it as text): dist/omp-web.exe, dist/assets/app.wasm, dist/assets/fonts/mono.woff2",
 		),
 	),
 	details: {
@@ -1560,7 +1560,7 @@ export const grepBinaryOnlyTool: ToolItem = {
 		fileCount: 0,
 		files: [],
 		truncated: false,
-		binaryMatches: ["omp-web.exe", "assets/app.wasm", "assets/fonts/mono.woff2"],
+		binaryMatches: ["dist/omp-web.exe", "dist/assets/app.wasm", "dist/assets/fonts/mono.woff2"],
 	},
 };
 /** SearchToolCard: text hits plus seven matching binary files, so the warning row caps its list and counts the rest. */
@@ -1575,7 +1575,7 @@ export const grepBinaryAlsoTool: ToolItem = {
 			"*12:export const OMP_PROTO = 6;",
 			" 13:",
 			"",
-			"Binary files also match (name one as `path` to search it as text): out/a.bin, out/b.bin, out/c.bin, out/d.bin, out/e.bin and 2 more files",
+			"Binary files also match (name one as `path` to search it as text): build/out/a.bin, build/out/b.bin, build/out/c.bin, build/out/d.bin, build/out/e.bin and 2 more files",
 		),
 	),
 	details: {
@@ -1584,17 +1584,17 @@ export const grepBinaryAlsoTool: ToolItem = {
 		cwd: "/home/dev/omp-web",
 		matchCount: 1,
 		fileCount: 1,
-		files: ["manifest.ts"],
-		fileMatches: [{ path: "manifest.ts", count: 1 }],
+		files: ["build/manifest.ts"],
+		fileMatches: [{ path: "build/manifest.ts", count: 1 }],
 		truncated: false,
 		binaryMatches: [
-			"out/a.bin",
-			"out/b.bin",
-			"out/c.bin",
-			"out/d.bin",
-			"out/e.bin",
-			"out/f.bin",
-			"out/g.bin",
+			"build/out/a.bin",
+			"build/out/b.bin",
+			"build/out/c.bin",
+			"build/out/d.bin",
+			"build/out/e.bin",
+			"build/out/f.bin",
+			"build/out/g.bin",
 		],
 	},
 };

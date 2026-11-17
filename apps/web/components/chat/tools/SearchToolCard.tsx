@@ -124,7 +124,9 @@ export const SearchToolCard: Component<{ item: ToolItem }> = (props) => {
 					)}
 				</Show>
 				<Show when={binary()}>
-					{(files) => <div class="search-line search-binary">{binaryMatchText(files())}</div>}
+					{(files) => (
+						<div class="search-line search-note search-binary">{binaryMatchText(files())}</div>
+					)}
 				</Show>
 			</div>
 		</ToolCardShell>
