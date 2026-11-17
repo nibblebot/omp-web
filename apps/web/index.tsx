@@ -1,6 +1,7 @@
 import { render } from "solid-js/web";
 import { App, startBoot } from "./App";
 import { preloadShortcutModals } from "./ModalHost";
+import { preloadAskForm } from "./components/requests/AskBar";
 import { activateFeatures } from "./features/registry";
 import { preferredFeatureIds } from "./features/preferences";
 import "./styles.css";
@@ -36,11 +37,15 @@ render(() => <App booted />, root);
 // attach renders plain, then again highlighted.
 setTimeout(() => void loadHighlighter(), 0);
 
-// The dialogs behind Ctrl+K and Ctrl+, load once the page is idle, not with the entry chunk.
+// The dialogs behind Ctrl+K and Ctrl+, and the ask form load once the page is idle, not with the entry chunk.
+const preloadOnDemandChunks = (): void => {
+	preloadShortcutModals();
+	preloadAskForm();
+};
 const whenIdle = (): void => {
 	if (typeof requestIdleCallback === "function")
-		requestIdleCallback(preloadShortcutModals, { timeout: 5000 });
-	else setTimeout(preloadShortcutModals, 2000);
+		requestIdleCallback(preloadOnDemandChunks, { timeout: 5000 });
+	else setTimeout(preloadOnDemandChunks, 2000);
 };
 if (document.readyState === "complete") whenIdle();
 else window.addEventListener("load", whenIdle, { once: true });

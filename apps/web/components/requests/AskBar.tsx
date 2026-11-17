@@ -1,6 +1,7 @@
 import {
 	createEffect,
 	createSignal,
+	ErrorBoundary,
 	For,
 	Match,
 	on,
@@ -27,7 +28,19 @@ import type { UiFormParams } from "#lib/wire/ask-form";
 import { isImeKey } from "../../prompt/key-input";
 import { mayAutoFocusComposer } from "../../store/chat";
 import { PickerRow } from "../ui/PickerRow";
-import { AskForm } from "./AskForm";
+import { lazyComponent } from "../ui/lazy";
+
+/** The ask tool's HTML form is a separate chunk: only a `formDialog` request needs it, so it stays out of the entry chunk. */
+const AskForm = lazyComponent(() => import("./AskForm").then((m) => m.AskForm));
+
+/**
+ * Fetch the form's chunk ahead of the first `formDialog` request so it opens
+ * without a round trip. index.tsx runs this once the page is idle; failures are
+ * ignored, the request's own render retries the load.
+ */
+export function preloadAskForm(): void {
+	AskForm.preload().catch(() => undefined);
+}
 
 /**
  * Agent-to-user dialogs (ExtensionUIContext): docked above the prompt in the
@@ -69,7 +82,13 @@ const AskRequest: Component<{ req: UiRequest }> = (props) => {
 	return (
 		<Switch fallback={null}>
 			<Match when={props.req.method === "formDialog"}>
-				<AskForm id={props.req.id} params={props.req.params as UiFormParams} />
+				<ErrorBoundary
+					fallback={(error, reset) => (
+						<AskFormFailure id={props.req.id} error={error} retry={reset} />
+					)}
+				>
+					<AskForm id={props.req.id} params={props.req.params as UiFormParams} />
+				</ErrorBoundary>
 			</Match>
 			<Match when={props.req.method === "askDialog"}>
 				<AskQuestions id={props.req.id} questions={params.questions ?? []} />
@@ -96,6 +115,24 @@ const AskRequest: Component<{ req: UiRequest }> = (props) => {
 		</Switch>
 	);
 };
+
+/** What the dock shows when the form's chunk fails to load: the request stays pending, so retry the fetch or cancel it. */
+const AskFormFailure: Component<{ id: string; error: unknown; retry: () => void }> = (props) => (
+	<div class="ask-bar" role="alert">
+		<p class="ask-message">
+			The form could not load:{" "}
+			{props.error instanceof Error ? props.error.message : String(props.error)}
+		</p>
+		<div class="ask-actions">
+			<button type="button" class="ask-bar-next" onClick={() => props.retry()}>
+				Retry
+			</button>
+			<button type="button" class="ask-bar-cancel" onClick={() => cancelUiRequest(props.id)}>
+				Cancel
+			</button>
+		</div>
+	</div>
+);
 
 interface Keys {
 	/** Rows navigable with Up/Down. */
