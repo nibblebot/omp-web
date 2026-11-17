@@ -120,6 +120,7 @@ import {
 	shellVizAnswers,
 	shellVizCalls,
 	shellVizDoneTool,
+	shellVizStreamingTool,
 	shellVizFailedTool,
 	shellVizRunning,
 } from "../../../fixtures/shell-viz";
@@ -287,6 +288,12 @@ const stories: Story[] = [
 		},
 		variants: [
 			{ name: "Running (streaming)", render: () => <BashToolCard item={bashRunningTool} /> },
+			{
+				name: "Command being written",
+				description:
+					"The model is still writing the command: the card is up with the command so far (a pending card, filled in place when the call starts). Open Visualize for the script drawn as it will continue.",
+				render: () => <BashToolCard item={shellVizStreamingTool} />,
+			},
 			{ name: "Done, short output", render: () => <BashToolCard item={bashDoneTool} /> },
 			{ name: "Error, failing test run", render: () => <BashToolCard item={bashErrorTool} /> },
 			{

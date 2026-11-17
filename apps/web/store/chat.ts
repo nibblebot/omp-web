@@ -12,6 +12,7 @@ import type {
 	WireToolLive,
 } from "#lib/wire/protocol";
 import { extractText, scanImages } from "#lib/wire/tool-result";
+import { bashCallBlocks, commandOf, pendingBashItem, runnableCalls } from "../chat/pending-call";
 import { promptTimestamp } from "../chat/turn-usage";
 import { abortedTools, toolResultStatus } from "../chat/tool-interrupt";
 import {
@@ -649,6 +650,54 @@ function extractWorkingIntent(
 	return undefined;
 }
 
+/** The bash call each content index of the message being written holds (a delta addresses its block by index). */
+const liveCallAt = new Map<number, string>();
+
+/** Seed the live message's pending bash cards: a late joiner's primed message holds the calls written so far. */
+function liveCallsOf(content: AssistantContent): ToolItem[] {
+	liveCallAt.clear();
+	return bashCallBlocks(content).map((call) => {
+		liveCallAt.set(call.contentIndex, call.toolCallId);
+		return pendingBashItem(nextId++, call.toolCallId, call.command);
+	});
+}
+
+/** A bash call's `command` head arrived (appended, or replacing what the card shows) on the card of its content block. */
+function applyLiveCommand(contentIndex: number, command: string, append: boolean): void {
+	const toolCallId = liveCallAt.get(contentIndex);
+	if (toolCallId === undefined) return;
+	const at = state.liveCalls.findIndex((card) => card.toolCallId === toolCallId);
+	if (at < 0) return;
+	setState(
+		"liveCalls",
+		at,
+		produce((card) => {
+			const args = card.args as { command: string };
+			args.command = append ? commandOf(args) + command : command;
+		}),
+	);
+}
+
+/**
+ * A settled assistant message hands its pending cards to the transcript, in call order right after its
+ * own card, as the same objects the call's start will fill in; a message that runs none of them drops them.
+ */
+function settleLiveCalls(message: { stopReason?: string; content: AssistantContent }): void {
+	const pending = unwrap(state.liveCalls);
+	if (pending.length === 0) return;
+	for (const card of runnableCalls(pending, message)) pushItem(card);
+	liveCallAt.clear();
+	setState("liveCalls", []);
+}
+
+/** Cards of calls that were written but never started (the run moved on without them) leave the transcript. */
+function dropUnstartedCalls(): void {
+	if (!state.items.some((item) => item.kind === "tool" && item.pending === true)) return;
+	setState("items", (items) =>
+		items.filter((item) => !(item.kind === "tool" && item.pending === true)),
+	);
+}
+
 export function applyEvent(e: WireSessionEvent): void {
 	switch (e.type) {
 		case "agent_start":
@@ -692,6 +741,7 @@ export function applyEvent(e: WireSessionEvent): void {
 			break;
 		case "message_start": {
 			const msg = e.message;
+			if (msg.role === "user" || msg.role === "assistant") dropUnstartedCalls();
 			if (msg.role === "user") {
 				const images = scanImages(msg.content);
 				const stamp = promptTimestamp(msg);
@@ -703,7 +753,10 @@ export function applyEvent(e: WireSessionEvent): void {
 					...(stamp !== undefined ? { timestamp: stamp } : {}),
 				});
 			} else if (msg.role === "assistant") {
-				setState("live", { active: true, blocks: liveBlocks(msg.content) });
+				setState({
+					live: { active: true, blocks: liveBlocks(msg.content) },
+					liveCalls: liveCallsOf(msg.content),
+				});
 			}
 			break;
 		}
@@ -728,9 +781,25 @@ export function applyEvent(e: WireSessionEvent): void {
 					scheduleFlush();
 					break;
 				}
+				case "toolcall_start":
+					// A bash call's card draws while its arguments are still being written; any other
+					// call's card draws at tool_execution_start with its full args.
+					if (
+						ev.name === "bash" &&
+						ev.id !== undefined &&
+						!state.liveCalls.some((c) => c.toolCallId === ev.id)
+					) {
+						liveCallAt.set(ev.contentIndex, ev.id);
+						setState("liveCalls", state.liveCalls.length, pendingBashItem(nextId++, ev.id, ""));
+					}
+					break;
+				case "toolcall_delta":
+				case "toolcall_end":
+					if (ev.command !== undefined)
+						applyLiveCommand(ev.contentIndex, ev.command, ev.append === true);
+					break;
 				default:
-					// toolcall_*/done/error: full args arrive on tool_execution_start;
-					// commit happens on message_end.
+					// done/error: commit happens on message_end.
 					break;
 			}
 			break;
@@ -760,6 +829,7 @@ export function applyEvent(e: WireSessionEvent): void {
 					...(typeof msg.timestamp === "number" ? { timestamp: msg.timestamp } : {}),
 					...(meta.stopReason === "aborted" ? { interrupted: true } : {}),
 				});
+				settleLiveCalls(msg);
 				setState("live", "active", false);
 			} else {
 				// A background job settled after its call returned: finish the cards parked on it.
@@ -775,16 +845,37 @@ export function applyEvent(e: WireSessionEvent): void {
 			break;
 		}
 		case "tool_execution_start": {
-			pushItem({
-				kind: "tool",
-				id: nextId++,
-				toolCallId: e.toolCallId,
-				name: e.toolName,
-				args: e.args ?? null,
-				status: "running",
-				...callStartedAt(),
-				output: "",
-			});
+			const written = findToolIndex(e.toolCallId);
+			if (state.items[written]?.kind === "tool" && state.items[written].pending === true) {
+				// The card the call drew while it was written is the call's card from here on: same object, filled in.
+				const startedAt = callStartedAt().startedAt;
+				setState(
+					"items",
+					written,
+					produce((item) => {
+						if (item.kind !== "tool") return;
+						item.args = e.args ?? null;
+						item.pending = undefined;
+						if (startedAt !== undefined) item.startedAt = startedAt;
+					}),
+				);
+			} else {
+				// A call whose message has not ended (it started early) draws no second card.
+				if (state.liveCalls.some((card) => card.toolCallId === e.toolCallId))
+					setState("liveCalls", (cards) =>
+						cards.filter((card) => card.toolCallId !== e.toolCallId),
+					);
+				pushItem({
+					kind: "tool",
+					id: nextId++,
+					toolCallId: e.toolCallId,
+					name: e.toolName,
+					args: e.args ?? null,
+					status: "running",
+					...callStartedAt(),
+					output: "",
+				});
+			}
 			// TUI parity (event-controller #updateWorkingMessageFromIntent): the
 			// working label tracks the latest call's intent; last one wins.
 			const intent = extractWorkingIntent(e);

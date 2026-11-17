@@ -219,6 +219,8 @@ export type ChatItem =
 			watch?: WireGithubWatch;
 			/** The background job a returned bash/eval/task call stays parked on (chat/background-job.ts); absent for every other call. */
 			background?: BackgroundJob;
+			/** A bash call the model is still writing, or has finished writing and the loop has not started: `args.command` is the head the wire carried so far, and `tool_execution_start` makes the card the real one in place. */
+			pending?: true;
 	  }
 	| BashItem
 	| CompactionItem
@@ -386,6 +388,8 @@ export const [state, setState] = createStore({
 	browserUi: createBrowserUiState(),
 	items: [] as ChatItem[],
 	live: { active: false, blocks: [] as Block[] },
+	/** Bash calls of the assistant message being written, drawn under its text as `pending` cards; they move into `items` when the message ends. */
+	liveCalls: [] as ToolItem[],
 	// --- WebSessionState mirror (verbatim; see protocol state frames) ---
 	streaming: false,
 	// Transcript scroll pin, mirrored from useStickyScroll: true while the
@@ -797,6 +801,7 @@ export function loadHistory(messages: AgentMessage[]): void {
 	setState({
 		items,
 		live: { active: false, blocks: [] },
+		liveCalls: [],
 		retryInfo: null,
 		workingIntent: undefined,
 		awaitingAsyncWork: false,
@@ -1357,6 +1362,7 @@ function resetSessionView(): void {
 		modelSynced: false,
 		items: [],
 		live: { active: false, blocks: [] },
+		liveCalls: [],
 		subagents: new ReactiveMap<string, SubagentInfo>() as Map<string, SubagentInfo>,
 		jobWidgets: createJobWidgetsState(),
 		stats: null,

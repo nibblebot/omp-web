@@ -95,3 +95,23 @@ describe("remembered misses", () => {
 		expect(store.shellVizUnavailable(store.shellVizKey("c500"))).toBe(true);
 	});
 });
+
+describe("open Visualize bodies", () => {
+	test("an open body is remembered per call until it closes, so a card that moves opens as it was", () => {
+		const key = store.shellVizKey("open-1");
+		expect(store.shellVizWasOpen(key)).toBe(false);
+		store.rememberShellVizOpen(key, true);
+		expect(store.shellVizWasOpen(key)).toBe(true);
+		expect(store.shellVizWasOpen(store.shellVizKey("open-2"))).toBe(false);
+		store.rememberShellVizOpen(key, false);
+		expect(store.shellVizWasOpen(key)).toBe(false);
+	});
+
+	test("the memory is bounded and forgotten with the misses", () => {
+		for (let i = 0; i < 501; i++) store.rememberShellVizOpen(store.shellVizKey(`o${i}`), true);
+		expect(store.shellVizWasOpen(store.shellVizKey("o0"))).toBe(false);
+		expect(store.shellVizWasOpen(store.shellVizKey("o500"))).toBe(true);
+		store.forgetShellVizUnavailable();
+		expect(store.shellVizWasOpen(store.shellVizKey("o500"))).toBe(false);
+	});
+});

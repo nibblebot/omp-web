@@ -1,5 +1,5 @@
 import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
-import type { AssistantMessage, ToolCall } from "@oh-my-pi/pi-ai";
+import type { AssistantMessage, AssistantMessageEvent, ToolCall } from "@oh-my-pi/pi-ai";
 import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session-events";
 import {
 	type WireAgentEnd as SdkWireAgentEnd,
@@ -16,11 +16,14 @@ import {
 	CLIENT_STALL_MS,
 	DELTA_SEQ_START,
 	isRingedFrameType,
+	STREAMING_COMMAND_CAP,
+	STREAMING_COMMAND_INTERVAL_MS,
 	CLIENT_KEEPALIVE_MS,
 	CLIENT_RING_CAP,
 	CLIENT_RING_BYTES,
 	type ServerFrame,
 	type SessionScopedFrame,
+	type WireAssistantMessageEvent,
 	type WireAsyncFrame,
 	type WireGithubWatch,
 	type WireSessionEvent,
@@ -461,6 +464,78 @@ export function streamingToolCall(entry: SessionEntry, toolCallId: string): Tool
 	return undefined;
 }
 
+/** The head of a bash call's command as the wire last carried it, and when (see `WireAssistantMessageEvent`). */
+interface StreamedCommand {
+	sent: string;
+	at: number;
+}
+
+/** Bash calls whose arguments the model is writing, per session handle, keyed by toolCallId; cleared at the call's `toolcall_end`, the message's end and the run's end. */
+const streamedCommands = new Map<string, Map<string, StreamedCommand>>();
+
+/** The `command` of a tool call's arguments (partial JSON while streaming), or "" when it has none yet. */
+function callCommand(call: ToolCall | undefined): string {
+	const command =
+		typeof call?.arguments === "object" && call.arguments !== null
+			? Reflect.get(call.arguments, "command")
+			: undefined;
+	return typeof command === "string" ? command : "";
+}
+
+/**
+ * The wire form of a `toolcall_start`/`toolcall_delta`/`toolcall_end` sub-event. A start names its call;
+ * a bash call's delta and end carry its command head as an append (or a snapshot when it did not
+ * only grow), a delta no oftener than {@link STREAMING_COMMAND_INTERVAL_MS} and an end always when
+ * the head moved. Null for a delta throttled away or with nothing new.
+ */
+function toolCallSubEvent(
+	handle: string,
+	sub: Extract<
+		AssistantMessageEvent,
+		{ type: "toolcall_start" | "toolcall_delta" | "toolcall_end" }
+	>,
+): WireAssistantMessageEvent | null {
+	const call: ToolCall | undefined =
+		sub.type === "toolcall_end" ? sub.toolCall : toolCallAt(sub.partial, sub.contentIndex);
+	if (sub.type === "toolcall_start") {
+		if (call?.name === "bash") {
+			let calls = streamedCommands.get(handle);
+			if (calls === undefined) streamedCommands.set(handle, (calls = new Map()));
+			calls.set(call.id, { sent: "", at: 0 });
+		}
+		return {
+			type: "toolcall_start",
+			contentIndex: sub.contentIndex,
+			...(call !== undefined ? { id: call.id, name: call.name } : {}),
+		};
+	}
+	const tracked = call === undefined ? undefined : streamedCommands.get(handle)?.get(call.id);
+	if (sub.type === "toolcall_end" && call !== undefined)
+		streamedCommands.get(handle)?.delete(call.id);
+	if (tracked === undefined) return { type: sub.type, contentIndex: sub.contentIndex };
+	const now = Date.now();
+	if (sub.type === "toolcall_delta" && now - tracked.at < STREAMING_COMMAND_INTERVAL_MS)
+		return null;
+	const head = callCommand(call).slice(0, STREAMING_COMMAND_CAP);
+	if (head === tracked.sent)
+		return sub.type === "toolcall_end" ? { type: sub.type, contentIndex: sub.contentIndex } : null;
+	const appended = head.startsWith(tracked.sent);
+	const command = appended ? head.slice(tracked.sent.length) : head;
+	tracked.sent = head;
+	tracked.at = now;
+	return {
+		type: sub.type,
+		contentIndex: sub.contentIndex,
+		command,
+		...(appended ? { append: true as const } : {}),
+	};
+}
+
+function toolCallAt(message: AssistantMessage, contentIndex: number): ToolCall | undefined {
+	const block = message.content[contentIndex];
+	return block?.type === "toolCall" ? block : undefined;
+}
+
 /** What a running tool call's card shows on the browsers, as last sent on the wire. */
 interface ToolProgress {
 	toolName: string;
@@ -492,6 +567,25 @@ export function runningShellTrace(handle: string, toolCallId: string): unknown {
 	return runningTools.get(handle)?.get(toolCallId)?.trace;
 }
 
+/**
+ * The in-progress assistant message as a late joiner is primed with it. A bash call still being
+ * written carries the command head the stream has sent so far, not the SDK's newer partial: the
+ * call's next frame is an append to that head.
+ */
+function primedMessage(handle: string, message: AssistantMessage): AssistantMessage {
+	const calls = streamedCommands.get(handle);
+	if (calls === undefined || calls.size === 0) return message;
+	return {
+		...message,
+		content: message.content.map((block) => {
+			const tracked = block.type === "toolCall" ? calls.get(block.id) : undefined;
+			return block.type === "toolCall" && tracked !== undefined
+				? { ...block, arguments: { command: tracked.sent } }
+				: block;
+		}),
+	};
+}
+
 /** Priming for a late joiner: the in-progress assistant message and every running tool's output so far. */
 export function streamingPrimeFrames(
 	entry: SessionEntry,
@@ -499,7 +593,10 @@ export function streamingPrimeFrames(
 	const frames: Array<{ type: "event"; event: WireSessionEvent }> = [];
 	const message = streamingAssistant.get(entry);
 	if (message !== undefined)
-		frames.push({ type: "event", event: { type: "message_start", message } });
+		frames.push({
+			type: "event",
+			event: { type: "message_start", message: primedMessage(entry.handle, message) },
+		});
 	for (const [toolCallId, progress] of runningTools.get(entry.handle) ?? []) {
 		if (
 			progress.output === "" &&
@@ -674,6 +771,14 @@ export function toWireEvent(handle: string, event: AgentSessionEvent): WireSessi
 			if (sub.type === "start" || sub.type === "done" || sub.type === "error") {
 				return { type: "message_update", assistantMessageEvent: { type: sub.type } };
 			}
+			if (
+				sub.type === "toolcall_start" ||
+				sub.type === "toolcall_delta" ||
+				sub.type === "toolcall_end"
+			) {
+				const slim = toolCallSubEvent(handle, sub);
+				return slim === null ? null : { type: "message_update", assistantMessageEvent: slim };
+			}
 			return {
 				type: "message_update",
 				assistantMessageEvent: { type: sub.type, contentIndex: sub.contentIndex },
@@ -681,6 +786,8 @@ export function toWireEvent(handle: string, event: AgentSessionEvent): WireSessi
 		}
 		case "message_start":
 		case "message_end":
+			if (event.type === "message_end" && event.message.role === "assistant")
+				streamedCommands.delete(handle);
 			return event.message.role === "toolResult" ? null : event;
 		case "tool_execution_update":
 			return toolUpdateFrame(handle, event);
@@ -695,6 +802,7 @@ export function toWireEvent(handle: string, event: AgentSessionEvent): WireSessi
 		case "agent_pause":
 		case "agent_end": {
 			runningTools.delete(handle);
+			streamedCommands.delete(handle);
 			// encodeLoopEnd maps both variants to a flagged `agent_end`.
 			const { messages, ...rest } = encodeLoopEnd(event) as SdkWireAgentEnd;
 			const last = messages.findLast((m): m is AssistantMessage => m.role === "assistant");

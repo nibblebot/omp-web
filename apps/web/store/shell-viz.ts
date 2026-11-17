@@ -35,9 +35,31 @@ export function rememberShellVizUnavailable(key: string): void {
 	});
 }
 
-/** Forget every remembered miss (the design system re-seeds each story variant from scratch). */
+/** Calls whose Visualize body is open; the oldest go first. Read once when a card mounts, so not reactive. */
+const openBodies = new Set<string>();
+
+/**
+ * Whether the Visualize body of `key` was left open. A card that moves in the transcript (a bash
+ * call's card leaves the live message for the transcript when its message ends) mounts anew and
+ * opens as it was.
+ */
+export const shellVizWasOpen = (key: string): boolean => openBodies.has(key);
+
+/** Record that the Visualize body of `key` is open or closed. */
+export function rememberShellVizOpen(key: string, open: boolean): void {
+	if (!open) {
+		openBodies.delete(key);
+		return;
+	}
+	openBodies.add(key);
+	const oldest = openBodies.values().next();
+	if (openBodies.size > UNAVAILABLE_LIMIT && !oldest.done) openBodies.delete(oldest.value);
+}
+
+/** Forget every remembered miss and open body (the design system re-seeds each story variant from scratch). */
 export function forgetShellVizUnavailable(): void {
 	setUnavailable(new Set<string>());
+	openBodies.clear();
 }
 
 /**

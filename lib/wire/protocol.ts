@@ -1339,21 +1339,49 @@ export interface SubagentProgressFrame {
 /**
  * Streaming sub-event of a wire `message_update`: an append keyed by content
  * block. A text/thinking delta carries only its block index and the appended
- * text; every other sub-event (block start/end, tool-call progress, done,
- * error) is a bare marker. The cumulative `partial` message, the settled block
- * text and the tool call payload never ride a per-token frame: the committed
- * message arrives once, on `message_end` (and in history for late joiners).
+ * text; every other sub-event (block start/end, done, error) is a bare marker.
+ * The cumulative `partial` message, the settled block text and the tool call
+ * payload never ride a per-token frame: the committed message arrives once, on
+ * `message_end` (and in history for late joiners).
+ *
+ * Tool calls add two things the web draws a card from while the model is still
+ * writing the arguments: `toolcall_start` names the call (`id`, `name`), and a
+ * bash call's `toolcall_delta`/`toolcall_end` carry its partial `command` as the
+ * text appended since the call's previous frame (a replacement snapshot, with
+ * no `append`, when the command changed any other way). Only the first
+ * {@link STREAMING_COMMAND_CAP} characters of the command ride the wire, at most one
+ * delta per {@link STREAMING_COMMAND_INTERVAL_MS}; `toolcall_end` flushes the rest
+ * of that head. No other tool's arguments are sent: they can be file-sized and the
+ * full args arrive on `tool_execution_start`.
  */
 export type WireAssistantMessageEvent =
 	| { type: "text_delta" | "thinking_delta"; contentIndex: number; delta: string }
+	| { type: "toolcall_start"; contentIndex: number; id?: string; name?: string }
+	| {
+			type: "toolcall_delta" | "toolcall_end";
+			contentIndex: number;
+			command?: string;
+			append?: true;
+	  }
 	| {
 			type: Exclude<
 				AssistantMessageEvent["type"],
-				"text_delta" | "thinking_delta" | WireTurnMarker
+				| "text_delta"
+				| "thinking_delta"
+				| "toolcall_start"
+				| "toolcall_delta"
+				| "toolcall_end"
+				| WireTurnMarker
 			>;
 			contentIndex: number;
 	  }
 	| { type: WireTurnMarker };
+
+/** Characters of a streaming bash command the wire carries (the card shows a row-capped head). */
+export const STREAMING_COMMAND_CAP = 4096;
+
+/** Shortest gap between two partial-command frames of one call. */
+export const STREAMING_COMMAND_INTERVAL_MS = 100;
 
 /** Sub-events that belong to the whole message, not a content block. */
 type WireTurnMarker = "start" | "done" | "error";
@@ -2519,6 +2547,8 @@ export type ShellVizDto =
 			available: true;
 			/** The call is still running: the answer is its latest snapshot. */
 			running: boolean;
+			/** The model is still writing the call's command: the rows are the script as it will most likely continue, from no trace. */
+			streaming?: true;
 			/** Exit status of the run; absent while it runs. */
 			status?: number;
 			/** Python-like rendering. */

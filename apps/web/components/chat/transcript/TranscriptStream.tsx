@@ -348,6 +348,10 @@ export const TranscriptStream: Component<{
 								}
 							</For>
 						</div>
+						{/* Bash calls the model is still writing draw their card under the text; the call's start fills it in. */}
+						<Show when={!hideToolActivity()}>
+							<For each={state.liveCalls}>{(call) => <ToolCard item={call} />}</For>
+						</Show>
 					</Show>
 					{props.children}
 				</div>

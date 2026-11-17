@@ -174,6 +174,11 @@ export const ShellVisualization: Component<{
 					</p>
 				</Show>
 			</div>
+			<Show when={props.view.streaming}>
+				<p class="shell-viz-note" role="status">
+					The command is still being written; this is how it will most likely continue.
+				</p>
+			</Show>
 			<Show when={props.view.historyTrimmed}>
 				<p class="shell-viz-note">Replay history was trimmed to the SDK's retention limits.</p>
 			</Show>

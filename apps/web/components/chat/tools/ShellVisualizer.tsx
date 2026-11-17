@@ -3,6 +3,7 @@ import {
 	createSignal,
 	ErrorBoundary,
 	Show,
+	untrack,
 	useContext,
 	type Component,
 } from "solid-js";
@@ -10,9 +11,11 @@ import { shellVisualization } from "../../../chat/display-prefs";
 import { shellVizOffered } from "../../../chat/shell-viz";
 import type { ToolItem } from "../../../state";
 import {
+	rememberShellVizOpen,
 	rememberShellVizUnavailable,
 	shellVizKey,
 	shellVizUnavailable,
+	shellVizWasOpen,
 } from "../../../store/shell-viz";
 import { createLazyOpen } from "../../ui/lazy-open";
 import { lazyComponent } from "../../ui/lazy";
@@ -49,14 +52,16 @@ const LoadedBody: Component<ShellVisualizerBodyProps> = (props) => {
 /**
  * Visualize control of a bash card: a closed `<details>` whose body mounts, and asks the session for
  * the call's visualization, only when first opened. The browser frames carry no shell trace; the
- * session renders it on demand. The control shows for a running call and for a settled result that carries
+ * session renders it on demand (for a command the model is still writing, from the script so far, redrawn as it grows; the
+ * call's own card carries on from there, so an open body stays open). The control shows for a running call and for a settled result that carries
  * the session's `details.shellTrace` marker, and not at all while `display.shellVisualization` is off; a
  * settled call the session still has no visualization for hides it.
  */
 export const ShellVisualizer: Component<{ item: ToolItem }> = (props) => {
 	const subagentId = useContext(ShellVizSubagentContext);
 	const key = () => shellVizKey(props.item.toolCallId, subagentId);
-	const lazy = createLazyOpen(false);
+	const startsOpen = untrack(() => shellVizWasOpen(key()));
+	const lazy = createLazyOpen(startsOpen);
 	return (
 		<Show
 			when={
@@ -66,7 +71,15 @@ export const ShellVisualizer: Component<{ item: ToolItem }> = (props) => {
 				!shellVizUnavailable(key())
 			}
 		>
-			<details class="shell-viz" onToggle={lazy.onToggle} onClick={lazy.onClick}>
+			<details
+				class="shell-viz"
+				open={startsOpen}
+				onToggle={(event) => {
+					rememberShellVizOpen(key(), event.currentTarget.open);
+					lazy.onToggle(event);
+				}}
+				onClick={lazy.onClick}
+			>
 				<summary class="shell-viz-summary">Visualize</summary>
 				<Show when={lazy.opened()}>
 					<ErrorBoundary

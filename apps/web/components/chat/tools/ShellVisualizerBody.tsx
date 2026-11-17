@@ -5,6 +5,7 @@ import {
 	type ShellVizMode,
 	type ShellVizView,
 } from "../../../chat/shell-viz";
+import { commandOf } from "../../../chat/pending-call";
 import { createVisibleInterval } from "../../../page-visibility";
 import type { ToolItem } from "../../../state";
 import { createDebouncer } from "../../../store/search-debounce";
@@ -15,6 +16,8 @@ type UnavailableReason = Extract<ShellVizDto, { available: false }>["reason"];
 
 /** How often an open visualization of a running call refreshes. */
 const LIVE_REFRESH_MS = 1500;
+/** While the model writes the command: the longest the drawing lags a burst of new text. */
+const STREAMING_REFRESH_MS = 400;
 /** Pause after the scrubber stops moving before its replay position is asked for. */
 const SCRUB_PAUSE_MS = 120;
 
@@ -69,8 +72,33 @@ export const ShellVisualizerBody: Component<ShellVisualizerBodyProps> = (props) 
 	// First open fetches; so does the call settling while the body is open (its final answer).
 	createEffect(on(running, () => void refresh()));
 	createVisibleInterval(() => {
-		if (running() && cursor() === undefined) void refresh();
+		if (running() && !props.item.pending && cursor() === undefined) void refresh();
 	}, LIVE_REFRESH_MS);
+	// A command still being written changes with every few tokens; one request covers the burst
+	// (the wire already thins the frames), so the drawing follows without a request per frame.
+	let streamTimer: ReturnType<typeof setTimeout> | undefined;
+	onCleanup(() => clearTimeout(streamTimer));
+	createEffect(
+		on(
+			() => (props.item.pending ? commandOf(props.item.args) : undefined),
+			(command) => {
+				if (command === undefined || streamTimer !== undefined) return;
+				streamTimer = setTimeout(() => {
+					streamTimer = undefined;
+					if (untrack(() => props.item.pending) && untrack(cursor) === undefined) void refresh();
+				}, STREAMING_REFRESH_MS);
+			},
+			{ defer: true },
+		),
+	);
+	// The call started: what the session answers now is the run, not the script being written.
+	createEffect(
+		on(
+			() => props.item.pending,
+			() => void refresh(),
+			{ defer: true },
+		),
+	);
 
 	const shownCursor = (view: ShellVizView): number => cursor() ?? view.timeline.cursor;
 	const move = (view: ShellVizView, next: number): void => {
@@ -96,9 +124,13 @@ export const ShellVisualizerBody: Component<ShellVisualizerBodyProps> = (props) 
 							</button>
 						</p>
 					) : (
-						<p class="shell-viz-note" role="status">
-							{running() ? "Waiting for the first trace." : shellVizUnavailableNote(current.reason)}
-						</p>
+						<Show when={view() === undefined}>
+							<p class="shell-viz-note" role="status">
+								{running()
+									? "Waiting for the first trace."
+									: shellVizUnavailableNote(current.reason)}
+							</p>
+						</Show>
 					)
 				}
 			</Show>

@@ -252,11 +252,13 @@ describe("calls whose arguments are still streaming", () => {
 		const asWritten = shellVizDto(
 			(await runBash("stream-ref", "for i in 1 2 3; do\n  echo $i; done")).details?.trace as never,
 		);
+		expect(asWritten).not.toHaveProperty("streaming");
 		expect(pseudoText(asWritten)).toContain('for i in ["1", "2", +1 more]:');
 		streamingCall(entry, "stream-1", "for i in 1 2 3; do\n  echo $i");
 		const streaming = available(await ask(entry, { toolCallId: "stream-1" }));
 		expect(streaming.running).toBe(true);
 		expect(streaming.status).toBeUndefined();
+		expect(streaming.streaming).toBe(true);
 		expect(streaming.timeline.length).toBe(0);
 		expect(streaming.pseudo.map(text)).toEqual(['for i in ["1", "2", +1 more]:', "print(i)"]);
 	});

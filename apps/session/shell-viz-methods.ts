@@ -201,6 +201,7 @@ function presentShellViz(
 	return {
 		available: true,
 		running: status === undefined,
+		...(streaming ? { streaming: true as const } : {}),
 		...(status === undefined ? {} : { status }),
 		pseudo: fittedPseudo.rows,
 		raw: fittedRaw.rows,

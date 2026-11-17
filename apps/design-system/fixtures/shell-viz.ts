@@ -509,6 +509,27 @@ export const shellVizRunning: ShellVizFixture = (() => {
 	};
 })();
 
+/**
+ * The same script while the model is still writing it: the engine's streaming rendering of the
+ * first lines, no trace, nothing run (no replay clock), the open loop drawn as it will continue.
+ */
+export const shellVizStreaming: ShellVizFixture = (() => {
+	const view = structuredClone(shellVizRetry);
+	const { status: _status, historyTrimmed: _trimmed, ...rest } = view;
+	return {
+		...rest,
+		running: true,
+		streaming: true,
+		pseudo: view.pseudo
+			.slice(0, 3)
+			.map(({ failed: _f, gutter: _g, meta: _m, variables: _v, ...row }) => row),
+		raw: view.raw
+			.slice(0, 3)
+			.map(({ failed: _f, gutter: _g, meta: _m, variables: _v, ...row }) => row),
+		timeline: { length: 0, cursor: 0, elapsedNs: 0, durationNs: 0 },
+	};
+})();
+
 /** The answer for a call the session has no visualization for (a result from before SDK 18.17.0). */
 export const shellVizUnavailable: ShellVizDto = { available: false, reason: "no_trace" };
 
@@ -614,6 +635,17 @@ export const shellVizRunningTool = bashItem(
 	"running",
 	"api.example.test is down",
 );
+/** A bash card whose command the model is still writing: pending, the command cut mid-loop. */
+export const shellVizStreamingTool: ToolItem = {
+	...bashItem(
+		9107,
+		"call_viz_streaming",
+		shellVizRetryScript.split("\n").slice(0, 3).join("\n"),
+		"running",
+		"",
+	),
+	pending: true,
+};
 /** Marked, yet the session has nothing to show (the call left the transcript): opening hides the control. */
 export const shellVizNoTraceTool = bashItem(
 	9105,
@@ -657,4 +689,5 @@ export const shellVizAnswers: Record<string, ShellVizDto> = {
 	[shellVizTruncatedTool.toolCallId]: shellVizTruncated,
 	[shellVizRunningTool.toolCallId]: shellVizRunning,
 	[shellVizNoTraceTool.toolCallId]: shellVizUnavailable,
+	[shellVizStreamingTool.toolCallId]: shellVizStreaming,
 };

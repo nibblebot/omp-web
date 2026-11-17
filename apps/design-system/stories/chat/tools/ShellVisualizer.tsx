@@ -8,6 +8,7 @@ import {
 	shellVizFailedTool,
 	shellVizNoTraceTool,
 	shellVizRunningTool,
+	shellVizStreamingTool,
 	shellVizTruncatedTool,
 	shellVizUnmarkedTool,
 } from "../../../fixtures/shell-viz";
@@ -59,6 +60,13 @@ export default defineStory({
 				"A call still running: the open view refreshes while the call runs, with the executing statement marked.",
 			seed,
 			render: () => frame(shellVizRunningTool),
+		},
+		{
+			name: "Command being written",
+			description:
+				"The model is still writing the call's command: the card is pending and the open view draws the script so far as it will continue, with a note that it is still being written. It refreshes as the command grows.",
+			seed,
+			render: () => frame(shellVizStreamingTool),
 		},
 		{
 			name: "Unavailable",
