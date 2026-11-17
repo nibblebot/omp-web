@@ -281,8 +281,10 @@ export function removeNoteImage(state: ChoiceState, option: number, index: numbe
 			return n > gone && n <= images.length + 1 ? `[Image #${n - 1}${tail}]` : match;
 		},
 	);
-	const { [option]: _previous, ...rest } = state.noteImages ?? {};
+	// An emptied note is gone, and setNote takes its images with it: none can be referenced.
 	const written = setNote(state, option, text);
+	if (text === "") return written;
+	const { [option]: _previous, ...rest } = written.noteImages ?? {};
 	return { ...written, noteImages: images.length > 0 ? { ...rest, [option]: images } : rest };
 }
 

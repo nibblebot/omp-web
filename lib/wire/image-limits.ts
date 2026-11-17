@@ -12,6 +12,14 @@ export function imageDecodedBytes(base64: string): number {
 	return Math.floor((base64.length * 3) / 4);
 }
 
+/**
+ * Image types a model takes as they are, the SDK's `SUPPORTED_IMAGE_MIME_TYPES`. Anything else is
+ * converted to PNG before it is attached (the TUI's pasted-image path); an ask-form note image
+ * must already be one of these, so the browser converts it and the session refuses the rest.
+ * `apps/session/test/ui-form.test.ts` holds this to the SDK's set.
+ */
+export const MODEL_IMAGE_MIME_RE = /^image\/(png|jpeg|gif|webp)$/;
+
 /** Refusal text for the first image over the limit, or undefined when every image fits. */
 export function oversizedImageNotice(
 	images: ReadonlyArray<{ data: string }> | undefined,

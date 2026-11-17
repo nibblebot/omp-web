@@ -8,6 +8,7 @@ import {
 	textValue,
 } from "@oh-my-pi/pi-tui/html-form/data";
 import type { ImageContent } from "@oh-my-pi/pi-ai";
+import { SUPPORTED_INPUT_IMAGE_MIME_TYPES } from "@oh-my-pi/pi-tui/chat/image-loading";
 import { loadMedia, type Media, svgMedia } from "@oh-my-pi/pi-tui/media";
 import { compactImageAttachments } from "@oh-my-pi/pi-tui/prompt/composer-attachments";
 import {
@@ -31,7 +32,7 @@ import {
 	type UiFormNoteImage,
 	type UiFormParams,
 } from "#lib/wire/ask-form";
-import { IMAGE_MIME_RE, MAX_IMAGE_BYTES } from "#lib/wire/image-limits";
+import { MAX_IMAGE_BYTES } from "#lib/wire/image-limits";
 
 // ---------------------------------------------------------------------------
 // The `formDialog` ui_request, session side: the SDK's parsed HTML form as the
@@ -160,7 +161,12 @@ function base64Bytes(data: string): number | undefined {
 	return (data.length / 4) * 3 - padding;
 }
 
-/** One note's pasted images: only on a form that accepts them, image types of the composer's gate, each non-empty and within the size, count and total caps. */
+/**
+ * One note's pasted images: only on a form that accepts them, each of a type a model takes as
+ * is, non-empty and within the size, count and total caps. The TUI converts any other type to
+ * PNG (`ensureSupportedImageInput`) before it attaches it, but that cannot decode SVG, so the
+ * browser converts and a type the SDK would have to convert is refused here.
+ */
 function checkNoteImages(images: unknown, acceptImages: boolean, tally: ImageTally): void {
 	if (images === undefined) return;
 	if (!acceptImages) throw new InvalidFormAnswerError("this form does not take images");
@@ -181,7 +187,7 @@ function checkNoteImages(images: unknown, acceptImages: boolean, tally: ImageTal
 		) {
 			throw new InvalidFormAnswerError("note images are malformed");
 		}
-		if (!IMAGE_MIME_RE.test(entry.mimeType)) {
+		if (!SUPPORTED_INPUT_IMAGE_MIME_TYPES.has(entry.mimeType)) {
 			throw new InvalidFormAnswerError(`a note image has an unsupported type: ${entry.mimeType}`);
 		}
 		const bytes = base64Bytes(entry.data);

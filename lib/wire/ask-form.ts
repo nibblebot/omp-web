@@ -121,7 +121,11 @@ export const UI_FORM_IMAGES_MAX = 8;
  */
 export const UI_FORM_IMAGES_MAX_BYTES = 20_000_000;
 
-/** A pasted image of an option note: base64 `data` and its `mimeType`, the wire's image content shape. */
+/**
+ * A pasted image of an option note: base64 `data` and its `mimeType`, the wire's image content
+ * shape. The type is one a model takes as is (`MODEL_IMAGE_MIME_RE`: PNG, JPEG, GIF, WebP); the
+ * browser converts anything else to PNG before it sends, as the TUI does when it attaches one.
+ */
 export interface UiFormNoteImage {
 	data: string;
 	mimeType: string;

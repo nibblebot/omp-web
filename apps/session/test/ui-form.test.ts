@@ -5,10 +5,11 @@
  * own helpers.
  */
 import { afterAll, describe, expect, test } from "bun:test";
+import { SUPPORTED_INPUT_IMAGE_MIME_TYPES } from "@oh-my-pi/pi-tui/chat/image-loading";
 import { defaultFormData } from "@oh-my-pi/pi-tui/html-form/data";
 import { type HtmlForm, parseHtmlForm } from "@oh-my-pi/pi-tui/html-form/parse";
 import { cleanupTempDirs, tempDir } from "#lib/testkit/temp-dir.testkit";
-import { MAX_IMAGE_BYTES } from "#lib/wire/image-limits";
+import { MAX_IMAGE_BYTES, MODEL_IMAGE_MIME_RE } from "#lib/wire/image-limits";
 import {
 	UI_FORM_IMAGES_MAX,
 	UI_FORM_IMAGES_MAX_BYTES,
@@ -492,15 +493,26 @@ describe("formResultFromSubmit: note images", () => {
 		for (const raw of bad) {
 			expect(() => formResultFromSubmit(form, raw, accept)).toThrow(InvalidFormAnswerError);
 		}
-		for (const mimeType of [
-			"image/png",
-			"image/jpeg",
-			"image/gif",
-			"image/webp",
-			"image/svg+xml",
-		]) {
+		for (const mimeType of ["image/png", "image/jpeg", "image/gif", "image/webp"]) {
 			expect(formResultFromSubmit(form, note([{ ...png, mimeType }]), accept).notes).toHaveLength(
 				1,
+			);
+		}
+	});
+
+	test("a type a model cannot take as is is refused, never passed on unconverted", () => {
+		// The SDK's own conversion (ensureSupportedImageInput) cannot decode SVG, and the browser has
+		// already converted what it can: these reach the model as `[unsupported image]` text, so they stop here.
+		for (const mimeType of ["image/svg+xml", "image/bmp", "image/avif", "image/tiff"]) {
+			const raw = answer([imageNote(0, "[Image #1]", [{ ...image(1), mimeType }])]);
+			expect(() => formResultFromSubmit(form, raw, accept)).toThrow(InvalidFormAnswerError);
+		}
+	});
+
+	test("the wire's native image types are the SDK's", () => {
+		for (const mimeType of [...SUPPORTED_INPUT_IMAGE_MIME_TYPES, "image/svg+xml", "image/bmp"]) {
+			expect(MODEL_IMAGE_MIME_RE.test(mimeType)).toBe(
+				SUPPORTED_INPUT_IMAGE_MIME_TYPES.has(mimeType),
 			);
 		}
 	});
@@ -532,18 +544,22 @@ describe("formResultFromSubmit: note images", () => {
 			formResultFromSubmit(form, answer([note(0, UI_FORM_NOTE_IMAGES_MAX + 1)]), accept),
 		).toThrow(InvalidFormAnswerError);
 
-		const perField = Math.ceil(UI_FORM_IMAGES_MAX / 2);
-		const twoFields = (second: number) =>
-			submit(
-				{ kind: "choice", index: 0, checked: [0], notes: [note(0, perField)] },
-				{ kind: "choice", index: 1, checked: [0], notes: [note(0, second)] },
-			);
-		expect(
-			formResultFromSubmit(form, twoFields(UI_FORM_IMAGES_MAX - perField), accept).notes,
-		).toHaveLength(2);
-		expect(() =>
-			formResultFromSubmit(form, twoFields(UI_FORM_IMAGES_MAX - perField + 1), accept),
-		).toThrow(InvalidFormAnswerError);
+		// Three notes of one field, each within the note cap: only the form's tally fails the third.
+		expect(UI_FORM_NOTE_IMAGES_MAX * 2).toBe(UI_FORM_IMAGES_MAX);
+		const spread = (third: number) =>
+			submit({
+				kind: "choice",
+				index: 1,
+				checked: [0, 1, 2],
+				notes: [
+					note(0, UI_FORM_NOTE_IMAGES_MAX),
+					note(1, UI_FORM_NOTE_IMAGES_MAX),
+					...(third > 0 ? [note(2, third)] : []),
+				],
+			});
+		expect(formResultFromSubmit(form, spread(0), accept).notes).toHaveLength(2);
+		expect(() => formResultFromSubmit(form, spread(1), accept)).toThrow(/images/);
+		expect(() => formResultFromSubmit(form, spread(1), accept)).toThrow(InvalidFormAnswerError);
 
 		const big = { mimeType: "image/png", data: new Uint8Array(MAX_IMAGE_BYTES).toBase64() };
 		const sizes = (count: number) =>

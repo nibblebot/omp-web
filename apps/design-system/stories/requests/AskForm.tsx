@@ -29,7 +29,7 @@ const FormWithNote: Component = () => {
 	);
 };
 
-/** A small screenshot stand-in: an SVG with a size, which the note reads as `[Image #1, 320x120]`. */
+/** A small screenshot stand-in: an SVG with a size. A model cannot take SVG, so the note converts it to PNG and reads `[Image #1, 320x120]` off the result. */
 const SCREENSHOT = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="120" viewBox="0 0 320 120">
 <rect width="320" height="120" rx="8" fill="#1e1e2e"/>
 <rect x="12" y="12" width="296" height="22" rx="4" fill="#313244"/>
@@ -90,7 +90,7 @@ export default defineStory({
 		{
 			name: "Pasting an image into a note",
 			description:
-				"A request that accepts images: pasting into the open note adds an [Image #N, WxH] marker at the cursor and a thumbnail with a remove button. Delete the marker and its thumbnail dims: an image without its marker is not sent. Without acceptImages the note takes no images and shows nothing new.",
+				"A request that accepts images: pasting into the open note adds an [Image #N, WxH] marker at the cursor and a thumbnail with a remove button; the pasted SVG is converted to PNG first, as the image a model gets. Delete the marker and its thumbnail dims: an image without its marker is not sent. Without acceptImages the note takes no images and shows nothing new.",
 			render: () => <FormWithPastedImage />,
 		},
 		{

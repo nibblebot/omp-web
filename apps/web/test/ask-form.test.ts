@@ -584,6 +584,22 @@ describe("note images", () => {
 		expect(all.noteImages).toEqual({});
 	});
 
+	test("removing the image that empties the note leaves no orphans behind", async () => {
+		const { state } = await noteForm();
+		let note = addNoteImage(choice(state, STORE), 0, png(1), undefined, at(0)).state;
+		note = addNoteImage(note, 0, png(2), undefined, at(999)).state;
+		// The second marker is deleted by hand: image 2 stays in the list, referenced by nothing.
+		note = setNote(note, 0, "[Image #1]");
+		expect(noteImages(note, 0)).toEqual([png(1), png(2)]);
+		const removed = removeNoteImage(note, 0, 0);
+		expect(removed.notes).toEqual({});
+		expect(removed.noteImages).toEqual({});
+		// With text left, the remaining images stay.
+		const kept = removeNoteImage(setNote(note, 0, "x [Image #1]"), 0, 0);
+		expect(kept.notes[0]).toBe("x ");
+		expect(noteImages(kept, 0)).toEqual([png(2)]);
+	});
+
 	test("clearing a note clears its images", async () => {
 		const { state } = await noteForm();
 		const note = addNoteImage(choice(state, STORE), 0, png(1), undefined, at(0)).state;
