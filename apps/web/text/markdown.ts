@@ -1,5 +1,6 @@
 import DOMPurify from "dompurify";
 import { Marked, type Token, type Tokens, type TokensList } from "marked";
+import { embedExtension, type EmbedMode } from "./embeds";
 import { highlightCodeRaw, highlightReady } from "./highlight";
 
 let sanitizer: typeof DOMPurify | undefined;
@@ -49,19 +50,28 @@ function isClosedFence(raw: string): boolean {
 // `consultedHighlighter` records that a render depended on the highlighter's
 // ready state, so a cached result is only reused under the state it was made in.
 let consultedHighlighter = false;
-const markdown = new Marked({
-	renderer: {
-		code({ text, lang, raw }: Tokens.Code) {
-			const language = lang?.match(/^\S*/)?.[0];
-			if (!language || !isClosedFence(raw)) return false;
-			consultedHighlighter = true;
-			const html = highlightCodeRaw(text.replace(/\n$/, ""), language);
-			if (html === null) return false;
-			const cls = language.replace(/[&<>"]/g, (ch) => `&#${ch.charCodeAt(0)};`);
-			return `<pre><code class="language-${cls}">${html}\n</code></pre>\n`;
+function createMarked(embeds?: EmbedMode): Marked {
+	const instance = new Marked({
+		renderer: {
+			code({ text, lang, raw }: Tokens.Code) {
+				const language = lang?.match(/^\S*/)?.[0];
+				if (!language || !isClosedFence(raw)) return false;
+				consultedHighlighter = true;
+				const html = highlightCodeRaw(text.replace(/\n$/, ""), language);
+				if (html === null) return false;
+				const cls = language.replace(/[&<>"]/g, (ch) => `&#${ch.charCodeAt(0)};`);
+				return `<pre><code class="language-${cls}">${html}\n</code></pre>\n`;
+			},
 		},
-	},
-});
+	});
+	if (embeds !== undefined) instance.use({ extensions: [embedExtension(embeds)] });
+	return instance;
+}
+const markdown = createMarked();
+// Embed lines (`<img>`/`<iframe>` alone on a line) are their own tokens, and only where the
+// caller draws embeds: `render` draws them, `hold` is for a streaming tail and draws none.
+const markdownEmbeds = createMarked("render");
+const markdownHold = createMarked("hold");
 
 interface Rendered {
 	/** Sanitized HTML: only ever the output of `DOMPurify.sanitize`. */
@@ -77,42 +87,62 @@ interface Rendered {
 // (source + HTML); the least recently used entry goes first.
 const RENDER_CACHE_MAX_ENTRIES = 4000;
 const RENDER_CACHE_MAX_CHARS = 16_000_000;
-const renderCache = new Map<string, Rendered>();
-let renderCacheChars = 0;
 
-function cacheGet(src: string): string | undefined {
-	const entry = renderCache.get(src);
-	if (entry === undefined) return undefined;
-	// Reading the signal re-subscribes a memo to the highlighter finishing its load.
-	if (entry.highlighted !== null && entry.highlighted !== highlightReady()) return undefined;
-	renderCache.delete(src);
-	renderCache.set(src, entry);
-	return entry.html;
+/** One LRU of rendered sources. A pipeline owns its own: the same text renders differently with embeds on. */
+class RenderCache {
+	#entries = new Map<string, Rendered>();
+	#chars = 0;
+
+	has(src: string): boolean {
+		return this.#entries.has(src);
+	}
+
+	peek(src: string): Rendered | undefined {
+		return this.#entries.get(src);
+	}
+
+	get(src: string): string | undefined {
+		const entry = this.#entries.get(src);
+		if (entry === undefined) return undefined;
+		// Reading the signal re-subscribes a memo to the highlighter finishing its load.
+		if (entry.highlighted !== null && entry.highlighted !== highlightReady()) return undefined;
+		this.#entries.delete(src);
+		this.#entries.set(src, entry);
+		return entry.html;
+	}
+
+	put(src: string, entry: Rendered): void {
+		// One giant message must not flush every other entry.
+		if (src.length + entry.html.length > RENDER_CACHE_MAX_CHARS / 8) return;
+		const old = this.#entries.get(src);
+		if (old !== undefined) {
+			this.#chars -= src.length + old.html.length;
+			this.#entries.delete(src);
+		}
+		this.#entries.set(src, entry);
+		this.#chars += src.length + entry.html.length;
+		for (const [key, evicted] of this.#entries) {
+			if (this.#entries.size <= RENDER_CACHE_MAX_ENTRIES && this.#chars <= RENDER_CACHE_MAX_CHARS)
+				break;
+			if (key === src) continue;
+			this.#entries.delete(key);
+			this.#chars -= key.length + evicted.html.length;
+		}
+	}
 }
 
-function cachePut(src: string, entry: Rendered): void {
-	// One giant message must not flush every other entry.
-	if (src.length + entry.html.length > RENDER_CACHE_MAX_CHARS / 8) return;
-	const old = renderCache.get(src);
-	if (old !== undefined) {
-		renderCacheChars -= src.length + old.html.length;
-		renderCache.delete(src);
-	}
-	renderCache.set(src, entry);
-	renderCacheChars += src.length + entry.html.length;
-	for (const [key, evicted] of renderCache) {
-		if (renderCache.size <= RENDER_CACHE_MAX_ENTRIES && renderCacheChars <= RENDER_CACHE_MAX_CHARS)
-			break;
-		if (key === src) continue;
-		renderCache.delete(key);
-		renderCacheChars -= key.length + evicted.html.length;
-	}
+/** A markdown parser and the cache of what it rendered. */
+interface Pipeline {
+	marked: Marked;
+	cache: RenderCache;
 }
+const plain: Pipeline = { marked: markdown, cache: new RenderCache() };
+const withEmbeds: Pipeline = { marked: markdownEmbeds, cache: new RenderCache() };
 
 /** Sanitized HTML of already-lexed `tokens`; sanitization is mandatory, because model output can contain raw HTML. */
-function renderTokens(tokens: Token[]): Rendered {
+function renderTokens(marked: Marked, tokens: Token[]): Rendered {
 	consultedHighlighter = false;
-	const html = getMarkdownSanitizer().sanitize(markdown.parser(tokens));
+	const html = getMarkdownSanitizer().sanitize(marked.parser(tokens));
 	return { html, highlighted: consultedHighlighter ? highlightReady() : null };
 }
 
@@ -153,7 +183,11 @@ const SEGMENTED_MIN_CHARS = 1500;
  * is not self-contained. Link reference definitions resolve across blocks and
  * a raw HTML block can span blank lines, so a source with either renders whole.
  */
-function renderFromSegments(src: string, tokens: TokensList): Rendered | undefined {
+function renderFromSegments(
+	pipeline: Pipeline,
+	src: string,
+	tokens: TokensList,
+): Rendered | undefined {
 	if (Object.keys(tokens.links).length > 0 || tokens.some((token) => token.type === "html")) {
 		return undefined;
 	}
@@ -161,19 +195,19 @@ function renderFromSegments(src: string, tokens: TokensList): Rendered | undefin
 	if (segments.join("") !== normalizeNewlines(src)) return undefined;
 	let cached = 0;
 	for (const segment of segments) {
-		if (renderCache.has(segment)) cached += segment.length;
+		if (pipeline.cache.has(segment)) cached += segment.length;
 	}
 	if (cached * 2 < src.length) return undefined;
 	let html = "";
 	let highlighted: boolean | null = null;
 	for (const segment of segments) {
-		let entry = renderCache.get(segment);
+		let entry = pipeline.cache.peek(segment);
 		if (
 			entry === undefined ||
 			(entry.highlighted !== null && entry.highlighted !== highlightReady())
 		) {
-			entry = renderTokens(markdown.lexer(segment));
-			cachePut(segment, entry);
+			entry = renderTokens(pipeline.marked, pipeline.marked.lexer(segment));
+			pipeline.cache.put(segment, entry);
 		}
 		html += entry.html;
 		if (entry.highlighted !== null) highlighted = entry.highlighted;
@@ -184,18 +218,28 @@ function renderFromSegments(src: string, tokens: TokensList): Rendered | undefin
 // `highlightCodeRaw` reads the highlighter's ready signal, so a memo wrapping
 // this call re-runs once highlight.js finishes loading (cache hits that depend
 // on it read the signal too). `cache: false` skips the cache for text that will
-// not be rendered again, such as the streaming tail.
-export function renderMarkdown(src: string, options?: { cache?: boolean }): string {
-	const useCache = options?.cache !== false;
+// not be rendered again, such as the streaming tail. `embeds` is for assistant text
+// (see embeds.ts): "render" draws an `<img>`/`<iframe>` alone on a line as an embed
+// placeholder, "hold" (the streaming tail) draws such a line, and one still being
+// typed, as nothing. Without it those lines are ordinary sanitized HTML.
+export function renderMarkdown(
+	src: string,
+	options?: { cache?: boolean; embeds?: EmbedMode },
+): string {
+	const embeds = options?.embeds;
+	const useCache = options?.cache !== false && embeds !== "hold";
+	const pipeline = embeds === "render" ? withEmbeds : plain;
 	if (useCache) {
-		const hit = cacheGet(src);
+		const hit = pipeline.cache.get(src);
 		if (hit !== undefined) return hit;
 	}
-	const tokens = markdown.lexer(src);
+	const marked = embeds === "hold" ? markdownHold : pipeline.marked;
+	const tokens = marked.lexer(src);
 	const entry =
-		(useCache && src.length >= SEGMENTED_MIN_CHARS ? renderFromSegments(src, tokens) : undefined) ??
-		renderTokens(tokens);
-	if (useCache) cachePut(src, entry);
+		(useCache && src.length >= SEGMENTED_MIN_CHARS
+			? renderFromSegments(pipeline, src, tokens)
+			: undefined) ?? renderTokens(marked, tokens);
+	if (useCache) pipeline.cache.put(src, entry);
 	return entry.html;
 }
 
@@ -218,7 +262,9 @@ export interface StreamSplit {
  * source stops extending what was frozen (a different text altogether), it
  * starts over.
  */
-export function createStreamSplitter(): (src: string) => StreamSplit {
+export function createStreamSplitter(options?: { embeds?: boolean }): (src: string) => StreamSplit {
+	// With embeds, a line that is (or may become) an embed is a block of its own, as the tail draws it.
+	const marked = options?.embeds === true ? markdownHold : markdown;
 	let frozen: readonly string[] = [];
 	let frozenText = "";
 	return (source) => {
@@ -228,7 +274,7 @@ export function createStreamSplitter(): (src: string) => StreamSplit {
 			frozenText = "";
 		}
 		let rest = frozenText === "" ? src : src.slice(frozenText.length);
-		const tokens = markdown.lexer(rest);
+		const tokens = marked.lexer(rest);
 		let open = tokens.length - 1;
 		while (open >= 0 && tokens[open].type === "space") open--;
 		// A bare number may be the start of an ordered-list marker ("2" of "2. two"):

@@ -21,6 +21,7 @@ import {
 	hideThinkingBlock,
 	hideToolActivity,
 	proseOnlyThinking,
+	renderEmbeds,
 	showTokenUsage,
 	showTurnTime,
 } from "../../../chat/display-prefs";
@@ -350,7 +351,7 @@ export const TranscriptStream: Component<{
 											</details>
 										</Show>
 									) : (
-										<StreamingBlock block={block} />
+										<StreamingBlock block={block} embeds={renderEmbeds()} />
 									)
 								}
 							</For>

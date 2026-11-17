@@ -33,7 +33,7 @@ const SLOW_TAIL_GAP = 4;
 // Renders the live tail like Markdown, but when Soft fade (state.display.softFade) is on, the characters
 // appended since the previous frame are excluded from the markdown parse and
 // shown in a single fading span instead (re-parsed into real markdown next frame).
-const StreamingTail: Component<{ text: string }> = (props) => {
+const StreamingTail: Component<{ text: string; embeds?: boolean }> = (props) => {
 	let el!: HTMLDivElement;
 	let prevLen = 0;
 	let lastCost = 0;
@@ -44,13 +44,16 @@ const StreamingTail: Component<{ text: string }> = (props) => {
 		const freshCount = softFade ? text.length - prevLen : 0;
 		prevLen = text.length;
 		const cut = Math.min(Math.max(freshCount, 0), text.length);
+		// An embed line (or one being typed) draws as nothing here: it draws once it is frozen into
+		// its own segment, so a page is never mounted or reloaded per frame and no half tag shows.
+		const rendered = { cache: false, embeds: props.embeds ? ("hold" as const) : undefined };
 		// Skip the fresh span when there is no stable text to anchor it to
 		// (e.g. start of a new tail segment). An unwrapped span would miss
 		// the paragraph styling for a frame.
 		if (cut === 0 || cut === text.length) {
-			el.innerHTML = renderMarkdown(text, { cache: false });
+			el.innerHTML = renderMarkdown(text, rendered);
 		} else {
-			el.innerHTML = renderMarkdown(text.slice(0, text.length - cut), { cache: false });
+			el.innerHTML = renderMarkdown(text.slice(0, text.length - cut), rendered);
 			appendFresh(el, text.slice(text.length - cut));
 			// The fresh span holds raw, unreparsed markdown source. Once its fade
 			// has played, re-parse the full text so raw syntax never lingers when
@@ -59,7 +62,7 @@ const StreamingTail: Component<{ text: string }> = (props) => {
 			// sees the size change and re-snaps a pinned viewport.
 			setTimeout(() => {
 				if (el.isConnected && prevLen === text.length) {
-					el.innerHTML = renderMarkdown(text, { cache: false });
+					el.innerHTML = renderMarkdown(text, rendered);
 				}
 			}, 160);
 		}
@@ -95,13 +98,17 @@ const StreamingTail: Component<{ text: string }> = (props) => {
 /** Live-streaming block: settled blocks render once as frozen segments and the
  *  tail, the block still growing, as a softening stream (160ms re-parse on pause).
  *  `proseOnly` formats thinking text the way the TUI does (fenced code elided). */
-export const StreamingBlock: Component<{ block: Pick<Block, "text">; proseOnly?: boolean }> = (
-	props,
-) => {
+export const StreamingBlock: Component<{
+	block: Pick<Block, "text">;
+	proseOnly?: boolean;
+	/** Draw embed lines (`<img>`/`<iframe>` alone on a line) once their block is settled. */
+	embeds?: boolean;
+}> = (props) => {
 	// The splitter lexes only the unfrozen remainder and keeps the frozen list's
 	// identity until a block freezes, so a frame that only grows the tail does no
 	// work per frozen segment.
-	const splitter = createStreamSplitter();
+	// Whether embeds draw is fixed for the life of the block: a setting toggled mid-stream applies to the next one.
+	const splitter = createStreamSplitter({ embeds: untrack(() => props.embeds) });
 	const split = createMemo(() =>
 		splitter(props.proseOnly ? formatThinkingForDisplay(props.block.text, true) : props.block.text),
 	);
@@ -109,8 +116,10 @@ export const StreamingBlock: Component<{ block: Pick<Block, "text">; proseOnly?:
 	const tail = createMemo(() => split().tail);
 	return (
 		<>
-			<For each={frozen()}>{(segment) => <Markdown src={segment} class="md-frozen" />}</For>
-			<StreamingTail text={tail()} />
+			<For each={frozen()}>
+				{(segment) => <Markdown src={segment} class="md-frozen" embeds={props.embeds} />}
+			</For>
+			<StreamingTail text={tail()} embeds={props.embeds} />
 		</>
 	);
 };

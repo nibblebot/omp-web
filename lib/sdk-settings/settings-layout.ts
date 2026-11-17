@@ -47,7 +47,7 @@ export const TAB_SECTION_ORDER: Readonly<Record<string, readonly string[]>> = {
 /** Name of the group that holds a tab's Advanced rows; always the last group of its tab. */
 export const ADVANCED_GROUP = "Advanced";
 
-/** Terminal-only rows that never appear on the web (70). */
+/** Terminal-only rows that never appear on the web (69). */
 export const HIDDEN_SETTING_PATHS: Readonly<Record<string, true>> = {
 	"theme.dark": true,
 	"theme.light": true,
@@ -112,8 +112,6 @@ export const HIDDEN_SETTING_PATHS: Readonly<Record<string, true>> = {
 	"extensionRenderers.assistantText": true,
 	"extensionHandlers.modeControl": true,
 	"tui.colorfulMarkdown": true,
-	// The web never sets the SDK's tuiTranscript session option, so the prompt hint for <img>/<iframe> embeds is always off.
-	"tui.renderEmbeds": true,
 	"tui.spinnerInterval": true,
 	"tui.maxFps": true,
 	"tui.motion": true,

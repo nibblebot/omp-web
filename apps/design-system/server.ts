@@ -1,5 +1,6 @@
 import { basename, join } from "node:path";
 import { isInteractiveDesktop, openBrowser } from "#lib/platform/open-browser";
+import { inlineDownloadHeaders } from "../fleet/download-inline";
 import { bundleConfig, root, type ViewName, VIEWS } from "./bundle";
 
 /**
@@ -11,12 +12,14 @@ import { bundleConfig, root, type ViewName, VIEWS } from "./bundle";
  * on every top-level page load so a refresh shows current sources. Inspector
  * frames (`?embed=`) reuse the current bundle instead. The server answers no
  * fetches beyond the page, its two bundle files and the font files the
- * stylesheet references (`/assets/`): fixture routes and the fake
+ * stylesheet references (`/assets/`), plus the session file route the embed stories load their image and page from
+ * (`/ctl/sessions/<id>/download?inline=1`, answered from `fixtures/embeds/`): other fixture routes and the fake
  * session run in the page (session.ts), exactly as in the static demo build
  * (`build.ts`). Startup opens the page in the default browser only from an
  * interactive local terminal with a display and no agent/CI marker
  * (`isInteractiveDesktop`), matching `bun run dev` and `omp-web`.
  */
+const embedFixtureDir = join(import.meta.dir, "fixtures", "embeds");
 const arg = process.argv[2];
 if (arg !== "stories" && arg !== "demo") {
 	console.error("usage: bun apps/design-system/server.ts <stories|demo>");
@@ -87,6 +90,17 @@ const server = Bun.serve({
 				console.error(message);
 				return new Response(message, { status: 500 });
 			}
+		}
+		const embedFile = /^\/ctl\/sessions\/[^/]+\/download$/.test(pathname)
+			? url.searchParams.get("path")
+			: null;
+		if (embedFile !== null && url.searchParams.get("inline") === "1") {
+			// The fleet's inline download route for the embed stories, answered from fixtures with the fleet's own headers.
+			const file = Bun.file(join(embedFixtureDir, basename(embedFile)));
+			if (!(await file.exists())) return new Response("not found", { status: 404 });
+			const headers = inlineDownloadHeaders(embedFile, file.size);
+			if (headers === null) return new Response("unsupported", { status: 415 });
+			return new Response(file, { headers });
 		}
 		if (pathname.startsWith("/assets/")) {
 			const blob =

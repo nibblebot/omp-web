@@ -18,6 +18,7 @@ export const LIVE_SETTING_TRACE: Readonly<Record<string, string>> = {
 	"tui.renderMermaid": "sdk.ts:5553",
 	"tui.renderSvg": "sdk.ts:5553",
 	"tui.autoGraph": "sdk.ts:5553",
+	"tui.renderEmbeds": "sdk.ts:5553",
 	"tui.reactions": "sdk.ts:5553",
 	"tui.codexResetFireworks": "modes/status-line-host.ts:50",
 	"display.shimmer": "modes/settings.ts:735",

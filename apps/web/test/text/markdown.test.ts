@@ -1088,3 +1088,157 @@ describe("renderMarkdown code fences", () => {
 		expect(removedBySanitizer()).toEqual([]);
 	});
 });
+
+describe("renderMarkdown embeds", () => {
+	const embedsOn = { embeds: "render" } as const;
+
+	test("an <img> alone on its line becomes a placeholder with its data, only when embeds are on", () => {
+		const src = `look:\n\n<img src="shot.png" alt="the page" width="50%" height="120">\n`;
+		expect(renderMarkdown(src, embedsOn)).toBe(
+			'<p>look:</p>\n<div class="md-embed" data-embed="img" data-src="shot.png" data-label="the page" data-width="50%" data-height="120px"><span class="md-embed-label">the page</span></div>\n',
+		);
+		// Embeds off: the same text is ordinary sanitized HTML, as before.
+		expect(renderMarkdown(src)).toBe(
+			'<p>look:</p>\n<img src="shot.png" alt="the page" width="50%" height="120">\n',
+		);
+	});
+
+	test("an <iframe> alone on its line, closed or not, is a placeholder whose label is its title", () => {
+		const html = renderMarkdown(
+			`<iframe src="https://example.com/a?x=1&y=2" title="Docs"></iframe>\n`,
+			embedsOn,
+		);
+		expect(html).toContain('data-embed="iframe"');
+		expect(html).toContain('data-src="https://example.com/a?x=1&amp;y=2"');
+		expect(html).toContain('data-label="Docs"');
+		expect(renderMarkdown(`<iframe src="page.html">\n`, embedsOn)).toContain(
+			'data-src="page.html"',
+		);
+		expect(html).not.toContain("<iframe");
+	});
+
+	test("an embed line that interrupts a paragraph is its own block", () => {
+		const html = renderMarkdown(`before\n<img src="a.png" alt="a">\nafter`, embedsOn);
+		expect(html).toBe(
+			'<p>before</p>\n<div class="md-embed" data-embed="img" data-src="a.png" data-label="a"><span class="md-embed-label">a</span></div>\n<p>after</p>\n',
+		);
+	});
+
+	test("an embed inside a list item is still an embed", () => {
+		expect(renderMarkdown(`- item\n\n  <img src="a.png" alt="a">\n`, embedsOn)).toContain(
+			"md-embed",
+		);
+	});
+
+	test("a tag that is not alone on its line, or inside a fence, is no embed", () => {
+		for (const src of [
+			`caption <img src="a.png" alt="a">`,
+			`<img src="a.png" alt="a"> caption`,
+			'```html\n<img src="a.png" alt="a">\n```',
+			`    <img src="a.png" alt="a">`,
+			`<img alt="no source">`,
+		]) {
+			expect(renderMarkdown(src, embedsOn)).not.toContain("md-embed");
+		}
+	});
+
+	test("sizes keep only the units the prompt names", () => {
+		const html = renderMarkdown(
+			`<img src="a.png" width="30vw" height="calc(100% - 1px)">\n<img src="b.png" width="0" height="-3">\n<img src="c.png" width="2em" height="10ch">\n`,
+			embedsOn,
+		);
+		expect(html).toContain('data-src="a.png" data-label="" data-width="30vw">');
+		expect(html).toContain('data-src="b.png" data-label=""><');
+		expect(html).toContain('data-width="2em" data-height="10ch"');
+	});
+
+	test("attributes that would run code never reach the output", () => {
+		const html = renderMarkdown(
+			`<img src="a.png" alt="a" onload="alert(1)" srcdoc="<b>x</b>">\n<iframe src="javascript:alert(1)" title="x" onload="alert(2)" srcdoc="<script>1</script>"></iframe>\n`,
+			embedsOn,
+		);
+		expect(html).not.toMatch(/onload|srcdoc|<iframe|<img/i);
+		// A javascript: source is data in a placeholder; chat/embeds.ts refuses to load it.
+		expect(html).toContain('data-src="javascript:alert(1)"');
+	});
+
+	test("a placeholder the model writes by hand is only a div the sanitizer allows", () => {
+		const html = renderMarkdown(
+			`<div class="md-embed" data-embed="iframe" data-src="x" onclick="alert(1)">y</div>`,
+			embedsOn,
+		);
+		expect(html).not.toContain("onclick");
+		expect(removedBySanitizer()).toEqual(["attribute:onclick"]);
+	});
+
+	test("the embeds cache never serves a plain render and the reverse", () => {
+		const src = `<img src="cache.png" alt="c">\n`;
+		const plain = renderMarkdown(src);
+		const embed = renderMarkdown(src, embedsOn);
+		expect(embed).toContain("md-embed");
+		expect(plain).not.toContain("md-embed");
+		expect(renderMarkdown(src)).toBe(plain);
+		expect(renderMarkdown(src, embedsOn)).toBe(embed);
+	});
+
+	test("held text draws no embed line and no half tag", () => {
+		const hold = { embeds: "hold", cache: false } as const;
+		expect(renderMarkdown(`done\n<img src="a.png" alt="a">\n`, hold)).toBe("<p>done</p>\n");
+		for (const partial of [
+			"<",
+			"<i",
+			"<im",
+			"<img",
+			`<img src="a.p`,
+			"<ifra",
+			`<iframe src="x" title="y`,
+		]) {
+			const html = renderMarkdown(`text\n${partial}`, hold);
+			expect(html).not.toContain("&lt;im");
+			expect(html).not.toContain("&lt;if");
+			expect(html).not.toContain("md-embed");
+		}
+		// `<`, `<i` and a tag that turns out to be something else are ordinary text again.
+		expect(renderMarkdown("a <i>b</i>", hold)).toBe("<p>a <i>b</i></p>\n");
+		expect(renderMarkdown(`<img src="a.png"> trailing\nnext`, hold)).toContain("trailing");
+	});
+});
+
+describe("createStreamSplitter with embeds", () => {
+	const doc = `Intro text.\n<img src="a.png" alt="a">\nAfter the picture.\n\n<iframe src="https://example.com" title="t"></iframe>\n\nEnd`;
+
+	test("an embed line is its own frozen segment, whatever streams after it", () => {
+		const split = createStreamSplitter({ embeds: true });
+		let sawEmbedFrozen = false;
+		for (let i = 1; i <= doc.length; i++) {
+			const src = doc.slice(0, i);
+			const { frozen, tail } = split(src);
+			expect(frozen.join("") + tail).toBe(src);
+			// A frozen segment never changes once it exists, and no half tag is ever frozen.
+			for (const segment of frozen) {
+				expect(segment).not.toMatch(/<(?:i|im|img|if|ifr|ifra|ifram|iframe)?$/);
+			}
+			if (frozen.includes(`<img src="a.png" alt="a">\n`)) sawEmbedFrozen = true;
+		}
+		expect(sawEmbedFrozen).toBe(true);
+	});
+
+	test("a growing embed line is held in the tail until it is a line, then frozen once a block follows", () => {
+		const split = createStreamSplitter({ embeds: true });
+		expect(split('hi\n<img src="a.p')).toEqual({ frozen: ["hi\n"], tail: '<img src="a.p' });
+		expect(split('hi\n<img src="a.png" alt="a">\n')).toEqual({
+			frozen: ["hi\n"],
+			tail: '<img src="a.png" alt="a">\n',
+		});
+		expect(split('hi\n<img src="a.png" alt="a">\nnext')).toEqual({
+			frozen: ["hi\n", '<img src="a.png" alt="a">\n'],
+			tail: "next",
+		});
+	});
+
+	test("the frozen embed segment renders as an embed through the embeds pipeline", () => {
+		expect(renderMarkdown(`<img src="a.png" alt="a">\n`, { embeds: "render" })).toContain(
+			"md-embed",
+		);
+	});
+});

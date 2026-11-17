@@ -653,6 +653,63 @@ pre {
 	font-weight: 600;
 	text-align: left;
 }
+/* Embeds (chat/embeds.ts): an `<img>`/`<iframe>` an assistant reply put alone on a line.
+   `--embed-w`/`--embed-h` carry the model's width/height; one side alone keeps the aspect
+   ratio, and nothing outgrows the column. The link under it opens the content in a new tab
+   and is all that is left when the embed fails (`md-embed-failed`). */
+.md-embed {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--space-1);
+	margin: var(--space-3) 0;
+	max-width: 100%;
+}
+.md-embed img {
+	width: var(--embed-w, auto);
+	height: var(--embed-h, auto);
+	max-width: 100%;
+	max-height: 80vh;
+	object-fit: contain;
+	border-radius: var(--r-md);
+	border: 1px solid var(--border);
+}
+.md-embed iframe {
+	display: block;
+	width: var(--embed-w, 100%);
+	max-width: 100%;
+	height: var(--embed-h, auto);
+	max-height: 80vh;
+	aspect-ratio: 16 / 9;
+	border: 1px solid var(--border);
+	border-radius: var(--r-md);
+	background: var(--bg-deep);
+}
+/* Only a height: the width follows the 16:9 ratio. */
+.md-embed iframe[data-sized="h"] {
+	width: calc(var(--embed-h) * 16 / 9);
+}
+.md-embed-link,
+.md-embed-label {
+	font-size: var(--fs-sm);
+	color: var(--muted-2);
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.md-embed-link {
+	color: var(--accent);
+}
+/* An embed that loads shows its link only when the content has an address to open. */
+.md-embed:not(.md-embed-failed) > .md-embed-label {
+	display: none;
+}
+.md-embed-failed {
+	padding: var(--space-2) var(--space-3);
+	border: 1px dashed var(--border);
+	border-radius: var(--r-md);
+}
 /* The composer never shrinks: on short viewports the transcript and the
    bars above give way first. */
 .prompt-box {

@@ -4,6 +4,7 @@ import {
 	expandThinkingBlocks,
 	hideThinkingBlock,
 	proseOnlyThinking,
+	renderEmbeds,
 	showTokenUsage,
 } from "../../../../chat/display-prefs";
 import { isProseless } from "../../../../chat/tool-runs";
@@ -88,7 +89,7 @@ export const AssistantCard: Component<{
 								}}
 							</Show>
 						) : (
-							<Markdown src={block.text} />
+							<Markdown src={block.text} embeds={renderEmbeds()} />
 						)
 					}
 				</For>

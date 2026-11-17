@@ -29,6 +29,8 @@ export const showTurnTime = (): boolean => flag("display.showTurnTime", false);
 export const cacheMissMarker = (): boolean => flag("display.cacheMissMarker", false);
 /** display.shellVisualization: offer the execution visualization on bash cards (the TUI draws bash calls as it by default). */
 export const shellVisualization = (): boolean => flag("display.shellVisualization", true);
+/** tui.renderEmbeds: draw an `<img>`/`<iframe>` alone on a line of assistant text as an embed (and invite the model to write them). */
+export const renderEmbeds = (): boolean => flag("tui.renderEmbeds", true);
 /** terminal.showImages: render tool-result images inline. */
 export const showImages = (): boolean => flag("terminal.showImages", true);
 /** display.smoothStreaming: paced reveal of streamed assistant text. */

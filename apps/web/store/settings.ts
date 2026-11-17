@@ -54,6 +54,7 @@ export const BOOT_SETTING_PATHS: readonly string[] = [
 	"read.toolResultPreview",
 	"readLineNumbers",
 	"read.renderMarkdown",
+	"tui.renderEmbeds",
 	"spelling.autocomplete",
 	"composer.predictions",
 	"magicKeywords.enabled",

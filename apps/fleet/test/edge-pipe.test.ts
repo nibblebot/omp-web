@@ -862,6 +862,33 @@ describe("edge pipe session file over the callback pair", () => {
 		}
 	});
 
+	test("an inline download of a file that is no image or HTML page is refused before any transfer", async () => {
+		const rig = await startRig();
+		try {
+			const remote = await connectRemote(rig, "dl-inline");
+			const base = `http://127.0.0.1:${rig.port}/ctl/sessions/${remote.workspaceId}/download`;
+			const refused = await fetch(
+				`${base}?path=${encodeURIComponent("notes/secret.txt")}&inline=1`,
+			);
+			expect(refused.status).toBe(415);
+			expect(await refused.json()).toEqual({
+				error: "inline download supports image and HTML files only",
+			});
+			const downloads = remote.session.received().filter((env) => {
+				const payload = env.payload;
+				return (
+					typeof payload === "object" &&
+					payload !== null &&
+					"type" in payload &&
+					payload.type === "download_bulk"
+				);
+			});
+			expect(downloads).toEqual([]);
+		} finally {
+			await rig.close();
+		}
+	});
+
 	test("a browser that aborts a download frees its capture slot at once", async () => {
 		const rig = await startRig();
 		try {

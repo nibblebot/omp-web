@@ -187,6 +187,7 @@ import type { CloneCreateInput, LifecycleApi } from "./workspace-lifecycle";
 import type { FleetEventLog, FleetFacts } from "./events";
 import { NOT_GIT_PROJECT_MESSAGE } from "./discovery";
 import { listProjectBranches, realpathOf } from "./worktrees";
+import { inlineDownloadHeaders } from "./download-inline";
 
 /** Reclaim grace for a disconnected browser's ring (`after` resume window). */
 const CLIENT_RECLAIM_MS = 60_000;
@@ -2842,6 +2843,11 @@ export class FleetEdge {
 		if (typeof path !== "string" || path === "") {
 			return json({ error: "download requires a ?path=" }, 400);
 		}
+		// `inline=1` serves an embedded image or local HTML page (download-inline.ts); a file of any other type is refused before any transfer.
+		const inline = new URL(req.url).searchParams.get("inline") === "1";
+		if (inline && inlineDownloadHeaders(path, 0) === null) {
+			return json({ error: "inline download supports image and HTML files only" }, 415);
+		}
 		const transport = this.#transport;
 		if (!transport) {
 			return json({ error: "download unavailable: no callback transport wired" }, 503);
@@ -2886,6 +2892,9 @@ export class FleetEdge {
 					else controller.enqueue(chunk);
 				},
 			});
+			const inlineHeaders = inline ? inlineDownloadHeaders(path, result.bytes) : null;
+			if (inlineHeaders !== null)
+				return new Response(body, { status: 200, headers: inlineHeaders });
 			const name = path.split("/").pop() ?? "download";
 			return new Response(body, {
 				status: 200,

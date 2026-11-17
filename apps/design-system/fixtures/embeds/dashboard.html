@@ -1,0 +1,23 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Build dashboard</title>
+<style>
+	body { margin: 0; padding: 16px; font: 14px system-ui, sans-serif; background: #1e1e2e; color: #cdd6f4; }
+	h1 { margin: 0 0 12px; font-size: 16px; }
+	.bar { height: 10px; margin: 6px 0 14px; border-radius: 5px; background: #313244; overflow: hidden; }
+	.bar > i { display: block; height: 100%; background: #a6e3a1; }
+</style>
+<h1>Build dashboard</h1>
+<div>Unit tests: <span id="n">0</span> / 412</div>
+<div class="bar"><i id="fill" style="width: 0"></i></div>
+<div>Types: clean</div>
+<div class="bar"><i style="width: 100%"></i></div>
+<script>
+	var n = 0;
+	var timer = setInterval(function () {
+		n += 103;
+		if (n >= 412) { n = 412; clearInterval(timer); }
+		document.getElementById("n").textContent = n;
+		document.getElementById("fill").style.width = (n / 412 * 100) + "%";
+	}, 120);
+</script>
