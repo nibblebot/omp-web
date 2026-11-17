@@ -98,12 +98,34 @@ export interface UiFormParams {
 	 * the browser may count down to it, but typing does not postpone it.
 	 */
 	deadline?: number;
+	/**
+	 * The form takes pasted images in option notes (the SDK's `acceptImages` dialog option).
+	 * Absent or false: the browser offers no image paste and the session refuses an answer
+	 * that carries images. Additive: a browser that predates it never offers the paste.
+	 */
+	acceptImages?: boolean;
 }
 
 /** Longest option note (UTF-16 code units, as a textarea's `maxlength` counts them). */
 export const UI_FORM_NOTE_MAX_LENGTH = 2000;
 /** Most option notes one form answer carries, over all its fields. */
 export const UI_FORM_NOTES_MAX = 64;
+
+/** Most images one option note carries. */
+export const UI_FORM_NOTE_IMAGES_MAX = 4;
+/** Most images one form answer carries, over all its notes. */
+export const UI_FORM_IMAGES_MAX = 8;
+/**
+ * Decoded bytes of all images in one form answer. Two full-size images (`MAX_IMAGE_BYTES`) fit
+ * the browser command's `MAX_COMMAND_BYTES` with base64 overhead, which this keeps well inside.
+ */
+export const UI_FORM_IMAGES_MAX_BYTES = 20_000_000;
+
+/** A pasted image of an option note: base64 `data` and its `mimeType`, the wire's image content shape. */
+export interface UiFormNoteImage {
+	data: string;
+	mimeType: string;
+}
 
 /**
  * A note on one chosen option (SDK 18.18.8+), kept apart from the submitted values: the
@@ -113,8 +135,18 @@ export const UI_FORM_NOTES_MAX = 64;
 export interface UiFormOptionNote {
 	/** Index into the field's `options`. */
 	option: number;
-	/** At most {@link UI_FORM_NOTE_MAX_LENGTH} long. */
+	/**
+	 * At most {@link UI_FORM_NOTE_MAX_LENGTH} long. Pasted images appear in it as `[Image #N, WxH]`
+	 * markers (the SDK's note format; the size part may be absent), N counting from 1 in
+	 * {@link images}.
+	 */
 	text: string;
+	/**
+	 * Pasted images, `images[N-1]` for marker N; only on a form that set `acceptImages`, at most
+	 * {@link UI_FORM_NOTE_IMAGES_MAX} per note. The session drops those whose marker is gone and
+	 * renumbers the rest by appearance, as the TUI does. Additive.
+	 */
+	images?: UiFormNoteImage[];
 }
 
 /** A choice field's answer: the checked option indices plus the free-text Other answer. */

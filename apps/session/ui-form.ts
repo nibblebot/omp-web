@@ -7,7 +7,9 @@ import {
 	type OptionNote,
 	textValue,
 } from "@oh-my-pi/pi-tui/html-form/data";
+import type { ImageContent } from "@oh-my-pi/pi-ai";
 import { loadMedia, type Media, svgMedia } from "@oh-my-pi/pi-tui/media";
+import { compactImageAttachments } from "@oh-my-pi/pi-tui/prompt/composer-attachments";
 import {
 	type ChoiceField,
 	type ChoiceOption,
@@ -17,14 +19,19 @@ import {
 	spansText,
 } from "@oh-my-pi/pi-tui/html-form/parse";
 import {
+	UI_FORM_IMAGES_MAX,
+	UI_FORM_IMAGES_MAX_BYTES,
+	UI_FORM_NOTE_IMAGES_MAX,
 	UI_FORM_NOTE_MAX_LENGTH,
 	UI_FORM_NOTES_MAX,
 	type UiFormBlock,
 	type UiFormChoiceAnswer,
 	type UiFormField,
 	type UiFormFieldAnswer,
+	type UiFormNoteImage,
 	type UiFormParams,
 } from "#lib/wire/ask-form";
+import { IMAGE_MIME_RE, MAX_IMAGE_BYTES } from "#lib/wire/image-limits";
 
 // ---------------------------------------------------------------------------
 // The `formDialog` ui_request, session side: the SDK's parsed HTML form as the
@@ -137,14 +144,78 @@ function isIndex(value: unknown, limit: number): value is number {
 	return typeof value === "number" && Number.isInteger(value) && value >= 0 && value < limit;
 }
 
-/** Checked notes of a choice answer; a malformed list, an oversize note or a repeated option is invalid. */
-function checkNotes(notes: unknown, options: number): void {
+/** Running totals of the images one answer carries, against the form-wide caps. */
+interface ImageTally {
+	count: number;
+	bytes: number;
+}
+
+/**
+ * Decoded size of a base64 payload, or undefined when it is not canonical base64 (the
+ * browser's `FileReader` output): a multiple of four characters, padding only at the end.
+ */
+function base64Bytes(data: string): number | undefined {
+	if (data.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(data)) return undefined;
+	const padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
+	return (data.length / 4) * 3 - padding;
+}
+
+/** One note's pasted images: only on a form that accepts them, image types of the composer's gate, each non-empty and within the size, count and total caps. */
+function checkNoteImages(images: unknown, acceptImages: boolean, tally: ImageTally): void {
+	if (images === undefined) return;
+	if (!acceptImages) throw new InvalidFormAnswerError("this form does not take images");
+	if (!Array.isArray(images)) throw new InvalidFormAnswerError("note images are malformed");
+	if (images.length > UI_FORM_NOTE_IMAGES_MAX) {
+		throw new InvalidFormAnswerError(
+			`more than ${UI_FORM_NOTE_IMAGES_MAX} images in one option note`,
+		);
+	}
+	for (const image of images as unknown[]) {
+		// Untrusted wire data, like the answer that carries it.
+		const entry = image as { data?: unknown; mimeType?: unknown } | null;
+		if (
+			typeof entry !== "object" ||
+			entry === null ||
+			typeof entry.data !== "string" ||
+			typeof entry.mimeType !== "string"
+		) {
+			throw new InvalidFormAnswerError("note images are malformed");
+		}
+		if (!IMAGE_MIME_RE.test(entry.mimeType)) {
+			throw new InvalidFormAnswerError(`a note image has an unsupported type: ${entry.mimeType}`);
+		}
+		const bytes = base64Bytes(entry.data);
+		if (bytes === undefined || bytes === 0) {
+			throw new InvalidFormAnswerError("a note image is empty or not base64");
+		}
+		if (bytes > MAX_IMAGE_BYTES) {
+			throw new InvalidFormAnswerError(
+				`a note image is over the ${MAX_IMAGE_BYTES / 1_000_000} MB limit`,
+			);
+		}
+		tally.count += 1;
+		tally.bytes += bytes;
+	}
+	if (tally.count > UI_FORM_IMAGES_MAX || tally.bytes > UI_FORM_IMAGES_MAX_BYTES) {
+		throw new InvalidFormAnswerError(
+			`more than ${UI_FORM_IMAGES_MAX} images, or over ${UI_FORM_IMAGES_MAX_BYTES / 1_000_000} MB of images, in one form`,
+		);
+	}
+}
+
+/** Checked notes of a choice answer; a malformed list, an oversize note, a repeated option or a bad image is invalid. */
+function checkNotes(
+	notes: unknown,
+	options: number,
+	acceptImages: boolean,
+	tally: ImageTally,
+): void {
 	if (notes === undefined) return;
 	if (!Array.isArray(notes)) throw new InvalidFormAnswerError("option notes are malformed");
 	const seen = new Set<number>();
 	for (const note of notes as unknown[]) {
 		// Untrusted wire data, like the answer that carries it.
-		const entry = note as { option?: unknown; text?: unknown } | null;
+		const entry = note as { option?: unknown; text?: unknown; images?: unknown } | null;
 		if (
 			typeof entry !== "object" ||
 			entry === null ||
@@ -159,12 +230,17 @@ function checkNotes(notes: unknown, options: number): void {
 				`an option note is longer than ${UI_FORM_NOTE_MAX_LENGTH} characters`,
 			);
 		}
+		checkNoteImages(entry.images, acceptImages, tally);
 		seen.add(entry.option);
 	}
 }
 
 /** The raw answers by field index; a malformed entry is invalid. */
-function answersByIndex(form: HtmlForm, raw: unknown): Map<number, UiFormFieldAnswer> {
+function answersByIndex(
+	form: HtmlForm,
+	raw: unknown,
+	acceptImages: boolean,
+): Map<number, UiFormFieldAnswer> {
 	if (typeof raw !== "object" || raw === null)
 		throw new InvalidFormAnswerError("not a form answer");
 	const { kind, answers } = raw as { kind?: unknown; answers?: unknown };
@@ -172,6 +248,7 @@ function answersByIndex(form: HtmlForm, raw: unknown): Map<number, UiFormFieldAn
 		throw new InvalidFormAnswerError("not a form answer");
 	const byIndex = new Map<number, UiFormFieldAnswer>();
 	let notes = 0;
+	const tally: ImageTally = { count: 0, bytes: 0 };
 	for (const answer of answers as unknown[]) {
 		// Untrusted wire data: every property is checked before the entry is used as an answer.
 		const entry = answer as {
@@ -199,7 +276,7 @@ function answersByIndex(form: HtmlForm, raw: unknown): Map<number, UiFormFieldAn
 		) {
 			throw new InvalidFormAnswerError("a choice answer is malformed");
 		} else {
-			checkNotes(entry.notes, (field as ChoiceField).options.length);
+			checkNotes(entry.notes, (field as ChoiceField).options.length, acceptImages, tally);
 			notes += Array.isArray(entry.notes) ? entry.notes.length : 0;
 			if (notes > UI_FORM_NOTES_MAX) {
 				throw new InvalidFormAnswerError(`more than ${UI_FORM_NOTES_MAX} option notes`);
@@ -227,10 +304,28 @@ function optionLabel(option: ChoiceOption): string {
 }
 
 /**
+ * A note's text and pasted images as the SDK's dialog saves them: the trimmed text, then
+ * images whose `[Image #N]` marker is gone dropped and the rest renumbered by appearance
+ * (`compactImageAttachments`), so `images[N-1]` is marker N's image.
+ */
+function noteWithImages(
+	text: string,
+	images: readonly UiFormNoteImage[] | undefined,
+): { text: string; images?: ImageContent[] } {
+	if (!images?.length) return { text };
+	const compacted = compactImageAttachments(
+		text,
+		images.map((image) => ({ type: "image", data: image.data, mimeType: image.mimeType })),
+	);
+	return compacted.images.length > 0 ? compacted : { text: compacted.text };
+}
+
+/**
  * The SDK's notes for one choice answer: a note counts only on an option that is part of
  * the submitted value (checked, enabled, and not set aside by a single-choice group's
- * Other text) of a named field, with its text trimmed; a blank note is no note. Fields
- * and options keep form order, as the TUI's `optionNotes` lists them.
+ * Other text) of a named field, with its text trimmed; a blank note is no note, and its
+ * images go with it. Fields and options keep form order, as the TUI's `optionNotes` lists
+ * them.
  */
 function chosenNotes(
 	field: ChoiceField,
@@ -240,12 +335,21 @@ function chosenNotes(
 ): OptionNote[] {
 	if (!field.name || !answer.notes) return [];
 	const typed = field.other ? answer.other?.trim() : undefined;
-	const texts = new Map(answer.notes.map((note) => [note.option, note.text.trim()]));
+	const given = new Map(answer.notes.map((note) => [note.option, note]));
 	return field.options.flatMap((option, index) => {
-		const text = texts.get(index);
+		const note = given.get(index);
+		const text = note?.text.trim();
 		const chosen = checked.includes(index) && !option.disabled && (isArrayChoice(field) || !typed);
-		if (!text || !chosen) return [];
-		return [{ name: field.name, question, option: optionLabel(option), value: option.value, text }];
+		if (!note || !text || !chosen) return [];
+		return [
+			{
+				name: field.name,
+				question,
+				option: optionLabel(option),
+				value: option.value,
+				...noteWithImages(text, note.images),
+			},
+		];
 	});
 }
 
@@ -256,15 +360,17 @@ function chosenNotes(
  * only when there is one, so an answer without notes gives exactly `{ data }`. Every named
  * or answered field must pass the SDK's `fieldError` (required, min/max, length, pattern,
  * email/url): the browser checks the same rules before it submits, so a rejection here
- * comes from a stale or foreign client.
+ * comes from a stale or foreign client. Note images are accepted only with `acceptImages`
+ * (the request's flag) and are bounded in type, size and count (see {@link checkNoteImages}).
  *
  * @throws {InvalidFormAnswerError} the answer or its notes are malformed, or a field fails its rules.
  */
 export function formResultFromSubmit(
 	form: HtmlForm,
 	raw: unknown,
+	options: { acceptImages?: boolean } = {},
 ): { data: HtmlFormData; notes?: OptionNote[] } {
-	const answers = answersByIndex(form, raw);
+	const answers = answersByIndex(form, raw, options.acceptImages === true);
 	const questions = fieldQuestions(form);
 	const data: HtmlFormData = {};
 	const notes: OptionNote[] = [];

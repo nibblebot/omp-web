@@ -731,7 +731,9 @@ export function rejectStreamUiRequests(
  * sends the structured form with its pictures resolved to `data:` URIs; the browser (or a
  * collab guest walking it field by field) answers with {@link UiFormSubmit}, which becomes
  * the SDK's form data plus the browser's notes on chosen options (a guest's walk has none,
- * like the SDK's field-by-field hosts). Cancel is `undefined`. An invalid answer rejects
+ * like the SDK's field-by-field hosts). With `dialogOptions.acceptImages` the request says so
+ * (`acceptImages`) and a note may carry pasted images, which come back as `OptionNote.images`
+ * with `[Image #N, WxH]` markers in its text. Cancel is `undefined`. An invalid answer rejects
  * (see {@link formResultFromSubmit}). `dialogOptions.timeout` is a fixed deadline from the
  * moment the form is shown: at it the form's defaults submit with `timedOut`, `onTimeout`
  * fires and the web dialog ends (typing does not postpone it, unlike the TUI's inactivity
@@ -747,6 +749,8 @@ function formDialog(
 	return withDialogSignal(entry, dialogOptions?.signal, async (signal) => {
 		const params = await buildFormParams(form, { cwd: entry.cwd, signal });
 		if (signal.aborted) return undefined;
+		const acceptImages = dialogOptions?.acceptImages === true;
+		if (acceptImages) params.acceptImages = true;
 		const timeout = dialogOptions?.timeout;
 		const timer = new AbortController();
 		let timedOut = false;
@@ -767,7 +771,7 @@ function formDialog(
 				params,
 				AbortSignal.any([signal, timer.signal]),
 			);
-			if (answer !== undefined) return formResultFromSubmit(form, answer);
+			if (answer !== undefined) return formResultFromSubmit(form, answer, { acceptImages });
 			return timedOut ? { data: defaultFormData(form), timedOut: true } : undefined;
 		} finally {
 			clearTimeout(timeoutId);

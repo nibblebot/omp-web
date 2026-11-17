@@ -8,7 +8,11 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { defaultFormData } from "@oh-my-pi/pi-tui/html-form/data";
 import { type HtmlForm, parseHtmlForm } from "@oh-my-pi/pi-tui/html-form/parse";
 import { cleanupTempDirs, tempDir } from "#lib/testkit/temp-dir.testkit";
+import { MAX_IMAGE_BYTES } from "#lib/wire/image-limits";
 import {
+	UI_FORM_IMAGES_MAX,
+	UI_FORM_IMAGES_MAX_BYTES,
+	UI_FORM_NOTE_IMAGES_MAX,
 	UI_FORM_NOTE_MAX_LENGTH,
 	UI_FORM_NOTES_MAX,
 	type UiFormBlock,
@@ -391,5 +395,169 @@ describe("formResultFromSubmit: option notes", () => {
 			UI_FORM_NOTES_MAX,
 		);
 		expect(() => formResultFromSubmit(many, answer(count))).toThrow(InvalidFormAnswerError);
+	});
+});
+
+describe("formResultFromSubmit: note images", () => {
+	const form = parseHtmlForm(FORM);
+	const accept = { acceptImages: true };
+	const image = (seed: number) => ({
+		data: new Uint8Array([seed, 1, 2, 3, 4, 5]).toBase64(),
+		mimeType: "image/png",
+	});
+	const answer = (notes: unknown[], index = 1, checked = [0, 1]) =>
+		submit({ kind: "choice", index, checked, notes });
+	const imageNote = (option: number, text: string, images: unknown) => ({ option, text, images });
+	/** The data of an `images` entry, as the SDK's ImageContent. */
+	const content = (seed: number) => ({ type: "image" as const, ...image(seed) });
+
+	test("images come back as OptionNote.images with the markers of the text", () => {
+		const result = formResultFromSubmit(
+			form,
+			answer([imageNote(0, "see [Image #1, 4x3] and [Image #2]  ", [image(1), image(2)])]),
+			accept,
+		);
+		expect(result.notes).toEqual([
+			{
+				name: "checks",
+				question: "Checks",
+				option: "types",
+				value: "types",
+				text: "see [Image #1, 4x3] and [Image #2]",
+				images: [content(1), content(2)],
+			},
+		]);
+	});
+
+	test("an image whose marker is gone is dropped and the rest renumbered by appearance", () => {
+		const result = formResultFromSubmit(
+			form,
+			answer([
+				imageNote(0, "later [Image #3, 2x2] first [Image #1]", [image(1), image(2), image(3)]),
+			]),
+			accept,
+		);
+		expect(result.notes?.[0]).toMatchObject({
+			text: "later [Image #1, 2x2] first [Image #2]",
+			images: [content(3), content(1)],
+		});
+	});
+
+	test("a note with no marker keeps its text and carries no images property", () => {
+		const result = formResultFromSubmit(form, answer([imageNote(0, "plain", [image(1)])]), accept);
+		expect(result.notes?.[0]?.text).toBe("plain");
+		expect(result.notes?.[0]).not.toHaveProperty("images");
+	});
+
+	test("a blank note drops its images with it, and a draft on an unchosen option is not sent", () => {
+		const blank = formResultFromSubmit(form, answer([imageNote(0, "   ", [image(1)])]), accept);
+		expect(blank).not.toHaveProperty("notes");
+		const draft = formResultFromSubmit(
+			form,
+			answer([imageNote(2, "[Image #1]", [image(1)])], 1, [0]),
+			accept,
+		);
+		expect(draft).not.toHaveProperty("notes");
+	});
+
+	test("images are refused on a form that did not ask for them", () => {
+		const raw = answer([imageNote(0, "[Image #1]", [image(1)])]);
+		expect(() => formResultFromSubmit(form, raw)).toThrow(InvalidFormAnswerError);
+		expect(() => formResultFromSubmit(form, raw, { acceptImages: false })).toThrow(
+			InvalidFormAnswerError,
+		);
+		// On a form that takes images an empty list is no images at all.
+		expect(formResultFromSubmit(form, answer([imageNote(0, "x", [])]), accept).notes).toHaveLength(
+			1,
+		);
+	});
+
+	test("bad types, payloads and sizes reject the answer", () => {
+		const note = (images: unknown) => answer([imageNote(0, "[Image #1]", images)]);
+		const png = image(1);
+		const bad: unknown[] = [
+			note("image"),
+			note([null]),
+			note([{ data: png.data }]),
+			note([{ mimeType: "image/png", data: 5 }]),
+			note([{ ...png, mimeType: "text/html" }]),
+			note([{ ...png, mimeType: "image/png; charset=x" }]),
+			note([{ ...png, mimeType: "application/pdf" }]),
+			note([{ ...png, data: "" }]),
+			note([{ ...png, data: "not base64!" }]),
+			note([{ ...png, data: "AAA" }]),
+			note([{ ...png, data: `data:image/png;base64,${png.data}` }]),
+			note([{ ...png, data: new Uint8Array(MAX_IMAGE_BYTES + 3).toBase64() }]),
+		];
+		for (const raw of bad) {
+			expect(() => formResultFromSubmit(form, raw, accept)).toThrow(InvalidFormAnswerError);
+		}
+		for (const mimeType of [
+			"image/png",
+			"image/jpeg",
+			"image/gif",
+			"image/webp",
+			"image/svg+xml",
+		]) {
+			expect(formResultFromSubmit(form, note([{ ...png, mimeType }]), accept).notes).toHaveLength(
+				1,
+			);
+		}
+	});
+
+	test("an image at the per-image size is taken, one byte over is not", () => {
+		const note = (bytes: number) =>
+			answer([
+				imageNote(0, "[Image #1]", [
+					{ mimeType: "image/png", data: new Uint8Array(bytes).toBase64() },
+				]),
+			]);
+		// Padding is part of the size: 10 MB is not a multiple of 3, so it ends in "==" or "=".
+		expect(formResultFromSubmit(form, note(MAX_IMAGE_BYTES), accept).notes).toHaveLength(1);
+		expect(() => formResultFromSubmit(form, note(MAX_IMAGE_BYTES + 1), accept)).toThrow(
+			InvalidFormAnswerError,
+		);
+	});
+
+	test("the count caps bind per note and over the form, and the total size caps the form", () => {
+		const many = (count: number) => Array.from({ length: count }, (_, i) => image(i));
+		const markers = (count: number) =>
+			Array.from({ length: count }, (_, i) => `[Image #${i + 1}]`).join(" ");
+		const note = (option: number, count: number) => imageNote(option, markers(count), many(count));
+		expect(
+			formResultFromSubmit(form, answer([note(0, UI_FORM_NOTE_IMAGES_MAX)]), accept).notes?.[0]
+				?.images,
+		).toHaveLength(UI_FORM_NOTE_IMAGES_MAX);
+		expect(() =>
+			formResultFromSubmit(form, answer([note(0, UI_FORM_NOTE_IMAGES_MAX + 1)]), accept),
+		).toThrow(InvalidFormAnswerError);
+
+		const perField = Math.ceil(UI_FORM_IMAGES_MAX / 2);
+		const twoFields = (second: number) =>
+			submit(
+				{ kind: "choice", index: 0, checked: [0], notes: [note(0, perField)] },
+				{ kind: "choice", index: 1, checked: [0], notes: [note(0, second)] },
+			);
+		expect(
+			formResultFromSubmit(form, twoFields(UI_FORM_IMAGES_MAX - perField), accept).notes,
+		).toHaveLength(2);
+		expect(() =>
+			formResultFromSubmit(form, twoFields(UI_FORM_IMAGES_MAX - perField + 1), accept),
+		).toThrow(InvalidFormAnswerError);
+
+		const big = { mimeType: "image/png", data: new Uint8Array(MAX_IMAGE_BYTES).toBase64() };
+		const sizes = (count: number) =>
+			answer([
+				imageNote(
+					0,
+					markers(count),
+					Array.from({ length: count }, () => big),
+				),
+			]);
+		const fits = Math.floor(UI_FORM_IMAGES_MAX_BYTES / MAX_IMAGE_BYTES);
+		expect(formResultFromSubmit(form, sizes(fits), accept).notes?.[0]?.images).toHaveLength(fits);
+		expect(() => formResultFromSubmit(form, sizes(fits + 1), accept)).toThrow(
+			InvalidFormAnswerError,
+		);
 	});
 });

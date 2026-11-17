@@ -8,6 +8,9 @@ import {
 	isImageDataUri,
 	isOptionChosen,
 	isOtherActive,
+	noteImages,
+	referencedImages,
+	removeNoteImage,
 	setChecked,
 	setNote,
 	setOther,
@@ -18,6 +21,7 @@ import {
 	type FormState,
 	type TextState,
 } from "../../prompt/ask-form";
+import { pasteNoteImages } from "../../prompt/ask-note-paste";
 import { isImeKey } from "../../prompt/key-input";
 import {
 	formFields,
@@ -29,7 +33,7 @@ import {
 	type UiFormSpan,
 	type UiFormTextField,
 } from "#lib/wire/ask-form";
-import { PencilIcon } from "../ui/icons";
+import { PencilIcon, XIcon } from "../ui/icons";
 
 /** Longest textarea the form draws (rows); a taller `rows` scrolls. */
 const MAX_TEXTAREA_ROWS = 12;
@@ -37,6 +41,8 @@ const MAX_TEXTAREA_ROWS = 12;
 /** What every field of one form shares: the request id, working state and per-field errors. */
 interface FormContext {
 	id: string;
+	/** Notes take pasted images (the request's `acceptImages`). */
+	acceptImages: boolean;
 	state: () => FormState;
 	errors: () => Record<number, string>;
 	update: (field: UiFormField, next: ChoiceState | TextState) => void;
@@ -85,7 +91,9 @@ const optionLabel = (spans: UiFormSpan[], value: string): string =>
  * no longer chosen stays visible as a draft and is not sent. Esc in the box returns to
  * the button without cancelling the form; an empty box closes. `standalone` rows (under
  * a select) exist only while there is a note to offer; option rows always draw their
- * `children`.
+ * `children`. When the form accepts images, pasting one into the box adds it as an
+ * `[Image #N]` marker in the text plus a thumbnail below; deleting the marker, or the
+ * thumbnail's remove button, drops the image (an image without its marker is not sent).
  */
 const OptionNote: Component<{
 	ctx: FormContext;
@@ -99,7 +107,10 @@ const OptionNote: Component<{
 	const text = () => choice().notes[props.option] ?? "";
 	const chosen = () => isOptionChosen(props.field, choice(), props.option);
 	const offered = () => props.field.name !== "" && (chosen() || text() !== "");
+	const images = () => noteImages(choice(), props.option);
+	const referenced = () => referencedImages(text(), images().length);
 	const [open, setOpen] = createSignal(false);
+	const [pasteError, setPasteError] = createSignal<string>();
 	const editing = () => offered() && (open() || text() !== "");
 	const editorId = `ask-form-${props.ctx.id}-${props.field.index}-note-${props.option}`;
 	let toggle: HTMLButtonElement | undefined;
@@ -139,13 +150,41 @@ const OptionNote: Component<{
 						class="ask-form-input ask-form-note-input"
 						aria-label={`Note on ${props.label}`}
 						aria-describedby={chosen() ? undefined : `${editorId}-draft`}
-						placeholder="A note for the agent on this choice"
+						placeholder={
+							props.ctx.acceptImages
+								? "A note for the agent on this choice. Paste an image to add it."
+								: "A note for the agent on this choice"
+						}
 						maxLength={UI_FORM_NOTE_MAX_LENGTH}
 						rows={2}
 						value={text()}
 						onInput={(e) =>
 							props.ctx.update(props.field, setNote(choice(), props.option, e.currentTarget.value))
 						}
+						onPaste={(e) => {
+							if (!props.ctx.acceptImages) return;
+							const items = [...(e.clipboardData?.items ?? [])].filter((item) =>
+								item.type.startsWith("image/"),
+							);
+							if (items.length === 0) return;
+							// An image paste adds images; the browser must not insert anything else.
+							e.preventDefault();
+							setPasteError(undefined);
+							const box = e.currentTarget;
+							void pasteNoteImages(
+								items,
+								{
+									field: props.field,
+									option: props.option,
+									state: props.ctx.state,
+									apply: (next) => props.ctx.update(props.field, next),
+								},
+								{ start: box.selectionStart, end: box.selectionEnd },
+							).then(({ caret, error }) => {
+								setPasteError(error);
+								box.setSelectionRange(caret, caret);
+							});
+						}}
 						onKeyDown={(e) => {
 							if (e.key !== "Escape" || isImeKey(e)) return;
 							// Esc leaves the note, never the whole form.
@@ -155,6 +194,46 @@ const OptionNote: Component<{
 							toggle?.focus();
 						}}
 					/>
+					<Show when={images().length > 0}>
+						<div class="image-tray ask-form-note-images" role="group" aria-label="Note images">
+							<For each={images()}>
+								{(image, i) => (
+									<span
+										class="image-thumb ask-form-note-image"
+										classList={{ unused: !referenced().has(i() + 1) }}
+										title={
+											referenced().has(i() + 1)
+												? undefined
+												: "Not sent: its marker is no longer in the note"
+										}
+									>
+										<img
+											src={`data:${image.mimeType};base64,${image.data}`}
+											alt={`Image ${i() + 1}`}
+											decoding="async"
+										/>
+										<span class="ask-form-note-image-label">#{i() + 1}</span>
+										<button
+											type="button"
+											class="image-remove"
+											aria-label={`Remove image ${i() + 1}`}
+											onClick={() => {
+												props.ctx.update(props.field, removeNoteImage(choice(), props.option, i()));
+												editor?.focus();
+											}}
+										>
+											<XIcon />
+										</button>
+									</span>
+								)}
+							</For>
+						</div>
+					</Show>
+					<Show when={pasteError()}>
+						<span class="ask-form-error" role="alert">
+							{pasteError()}
+						</span>
+					</Show>
 					<Show when={!chosen()}>
 						<span id={`${editorId}-draft`} class="ask-form-note-draft">
 							Draft: sent only if this option is chosen
@@ -424,7 +503,8 @@ function renderBlock(block: UiFormBlock, ctx: FormContext): JSX.Element {
 
 /**
  * The ask tool's HTML form (`formDialog` ui_request), whole: titled sections, context
- * blocks and fields. A chosen option can carry a note for the agent (see OptionNote).
+ * blocks and fields. A chosen option can carry a note for the agent, with pasted images
+ * when the request sets `acceptImages` (see OptionNote).
  * Enter in a field (Ctrl+Enter in a textarea) or Submit validates with the SDK's field
  * rules and sends one answer per field with its notes; Esc or Cancel resolves undefined.
  * A deadline from the session counts down in the header; the session submits the form's
@@ -437,6 +517,7 @@ export const AskForm: Component<{ id: string; params: UiFormParams }> = (props) 
 	const [errors, setErrors] = createSignal<Record<number, string>>({});
 	const ctx: FormContext = {
 		id: props.id,
+		acceptImages: props.params.acceptImages === true,
 		state,
 		errors,
 		update: (field, next) => {

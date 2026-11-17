@@ -4,6 +4,9 @@
  */
 export const MAX_IMAGE_BYTES = 10_000_000;
 
+/** Image types a prompt or an ask-form note accepts: the browser composer's gate and the session's checks on what it is sent. */
+export const IMAGE_MIME_RE = /^image\/(png|jpeg|gif|webp|avif|bmp|svg\+xml)$/;
+
 /** Decoded byte length of a base64 image payload. */
 export function imageDecodedBytes(base64: string): number {
 	return Math.floor((base64.length * 3) / 4);

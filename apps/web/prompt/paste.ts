@@ -1,6 +1,6 @@
 import { createSignal, type Accessor } from "solid-js";
 import { loadDraft, saveDraft, type DraftBody, type DraftKey } from "../store/drafts";
-import { MAX_IMAGE_BYTES } from "#lib/wire/image-limits";
+import { IMAGE_MIME_RE, imageDecodedBytes, MAX_IMAGE_BYTES } from "#lib/wire/image-limits";
 
 /**
  * P2 paste/attachment helpers (G03). Pure functions + one composer hook, so
@@ -10,8 +10,6 @@ import { MAX_IMAGE_BYTES } from "#lib/wire/image-limits";
 
 export const PASTE_FOLD_LINES = 30;
 export const PASTE_FOLD_CHARS = 4000;
-/** Model attachment gate: images must be image/* and bounded (~10MB each). */
-export const IMAGE_MIME_RE = /^image\/(png|jpeg|gif|webp|avif|bmp|svg\+xml)$/;
 const IMAGE_FORMATS = "PNG, JPEG, GIF, WebP, AVIF, BMP or SVG";
 /** Generic file attachments (external-edit import, drop): text-ish only, bounded. */
 export const MAX_FILE_BYTES = 1_000_000;
@@ -177,6 +175,64 @@ export async function readImagePayload(file: Blob): Promise<{ data: string; mime
 		return await readImagePayload(await canvas.convertToBlob({ type: "image/png" }));
 	} finally {
 		bitmap.close();
+	}
+}
+
+/** One image read off the clipboard: the payload shape the composer and ask-form notes share. */
+export interface ImagePayload {
+	data: string;
+	mimeType: string;
+}
+
+/**
+ * The images of a clipboard paste, read and validated as the composer's paste does (see
+ * `clipboardImageCandidates`, `readImagePayload`, `validateImage`): one payload per supported
+ * item, or the first alternate encoding that converts. `error` is the refusal of the last
+ * image that could not be taken, shown next to the field that was pasted into.
+ */
+export async function readClipboardImages(
+	items: ReadonlyArray<{ type: string; getAsFile(): File | null }>,
+	label = "Pasted image",
+): Promise<{ images: ImagePayload[]; error?: string }> {
+	const { attach, convert } = clipboardImageCandidates(items);
+	const files = (list: typeof items): File[] => list.flatMap((item) => item.getAsFile() ?? []);
+	const images: ImagePayload[] = [];
+	let error: string | undefined;
+	const take = async (candidates: File[]): Promise<void> => {
+		for (const file of candidates) {
+			try {
+				const image = await readImagePayload(file);
+				const check = validateImage(image.mimeType, imageDecodedBytes(image.data), label);
+				if (check.ok) images.push(image);
+				else error = check.reason ?? `${label} was rejected.`;
+				return;
+			} catch {
+				// Undecodable encoding: try the next one.
+			}
+		}
+		error = unsupportedImageReason(
+			label,
+			candidates.map((file) => file.type),
+		);
+	};
+	for (const file of files(attach)) await take([file]);
+	const alternates = files(convert);
+	if (alternates.length > 0) await take(alternates);
+	return error === undefined ? { images } : { images, error };
+}
+
+/** Pixel size of an image payload, or undefined when the browser cannot decode it (an SVG without a size, a corrupt file). */
+export async function imageDimensions(
+	image: ImagePayload,
+): Promise<{ width: number; height: number } | undefined> {
+	try {
+		const element = new Image();
+		element.src = `data:${image.mimeType};base64,${image.data}`;
+		await element.decode();
+		const { naturalWidth: width, naturalHeight: height } = element;
+		return width > 0 && height > 0 ? { width, height } : undefined;
+	} catch {
+		return undefined;
 	}
 }
 

@@ -299,6 +299,9 @@ export const askFormParams: UiFormParams = {
 	hidden: [["source", "ask-form-story"]],
 };
 
+/** The agent form on a request that sets `acceptImages`: option notes take pasted images. */
+export const askFormAcceptingImages: UiFormParams = { ...askFormParams, acceptImages: true };
+
 /** A form with a countdown: the session submits its defaults at the deadline. */
 export function askFormWithDeadline(deadline: number): UiFormParams {
 	return { ...askFormParams, deadline };

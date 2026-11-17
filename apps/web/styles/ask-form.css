@@ -239,6 +239,26 @@ fieldset.ask-form-section {
 	resize: vertical;
 	font-size: var(--fs-sm);
 }
+.ask-form-note-images {
+	/* Room for the remove buttons that overhang each thumbnail's corner. */
+	padding: var(--space-4) var(--space-4) var(--space-3) 0;
+}
+.ask-form-note-image-label {
+	position: absolute;
+	bottom: var(--space-1);
+	left: var(--space-1);
+	padding: 0 var(--space-2);
+	border-radius: var(--r-sm);
+	background: var(--bg);
+	color: var(--muted-2);
+	font-size: var(--fs-sm);
+}
+.ask-form-note-image img {
+	transition: opacity var(--dur-fast) var(--ease-out);
+}
+.ask-form-note-image.unused img {
+	opacity: 0.35;
+}
 .ask-form-note-draft {
 	color: var(--muted-2);
 	font-size: var(--fs-sm);

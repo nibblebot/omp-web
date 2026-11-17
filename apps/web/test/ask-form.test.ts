@@ -17,7 +17,11 @@ import {
 import { parseHtmlForm, type FormField } from "@oh-my-pi/pi-tui/html-form/parse";
 import {
 	formFields,
+	UI_FORM_IMAGES_MAX,
+	UI_FORM_NOTE_IMAGES_MAX,
+	UI_FORM_NOTE_MAX_LENGTH,
 	UI_FORM_NOTES_MAX,
+	type UiFormNoteImage,
 	type UiFormChoiceField,
 	type UiFormField,
 	type UiFormParams,
@@ -25,8 +29,15 @@ import {
 import { buildFormParams, formResultFromSubmit } from "../../session/ui-form";
 import { AskForm } from "../components/requests/AskForm";
 import {
+	addNoteImage,
 	buildSubmit,
 	chosenNotes,
+	compactNoteImages,
+	imageMarker,
+	noteImageRefusal,
+	noteImages,
+	referencedImages,
+	removeNoteImage,
 	clearOther,
 	fieldError,
 	fieldValue,
@@ -509,5 +520,160 @@ describe("AskForm markup", () => {
 		expect(html).not.toContain("<img");
 		expect(html).not.toContain("tracker.example");
 		expect(html).toContain("tracker");
+	});
+});
+
+describe("note images", () => {
+	const png = (seed: number): UiFormNoteImage => ({
+		data: new Uint8Array([seed, 1, 2, 3]).toBase64(),
+		mimeType: "image/png",
+	});
+	const at = (start: number, end = start) => ({ start, end });
+
+	async function noteForm() {
+		const loaded = await load(STORE_FORM);
+		const state = initialFormState(loaded.fields);
+		return { ...loaded, state, store: loaded.fields[STORE] as UiFormChoiceField };
+	}
+
+	test("a paste writes its marker at the selection and the image joins the note's list", async () => {
+		const { state } = await noteForm();
+		const first = addNoteImage(
+			setNote(choice(state, STORE), 0, "see  now"),
+			0,
+			png(1),
+			{ width: 4, height: 3 },
+			at(4),
+		);
+		expect(first.state.notes[0]).toBe("see [Image #1, 4x3] now");
+		expect(first.caret).toBe("see [Image #1, 4x3]".length);
+		expect(noteImages(first.state, 0)).toEqual([png(1)]);
+
+		// Unknown size: a bare marker. A selection is replaced; a stale selection past the end is clamped.
+		const second = addNoteImage(
+			first.state,
+			0,
+			png(2),
+			undefined,
+			at(first.caret + 1, first.caret + 4),
+		);
+		expect(second.state.notes[0]).toBe("see [Image #1, 4x3] [Image #2]");
+		const third = addNoteImage(second.state, 0, png(3), undefined, at(999));
+		expect(third.state.notes[0]).toBe("see [Image #1, 4x3] [Image #2][Image #3]");
+		expect(noteImages(third.state, 0)).toEqual([png(1), png(2), png(3)]);
+		expect(imageMarker(5, { width: 10, height: 20 })).toBe("[Image #5, 10x20]");
+	});
+
+	test("an image paste into an empty note creates the note", async () => {
+		const { state } = await noteForm();
+		const { state: next } = addNoteImage(choice(state, STORE), 1, png(1), undefined, at(0));
+		expect(next.notes).toEqual({ 1: "[Image #1]" });
+	});
+
+	test("removing an image takes its marker and renumbers the later ones", async () => {
+		const { state } = await noteForm();
+		let note = setNote(choice(state, STORE), 0, "a ");
+		for (const seed of [1, 2, 3]) {
+			note = addNoteImage(note, 0, png(seed), undefined, at(999)).state;
+		}
+		const removed = removeNoteImage(note, 0, 1);
+		expect(removed.notes[0]).toBe("a [Image #1][Image #2]");
+		expect(noteImages(removed, 0)).toEqual([png(1), png(3)]);
+		const all = removeNoteImage(removeNoteImage(removeNoteImage(removed, 0, 0), 0, 0), 0, 0);
+		expect(all.notes).toEqual({ 0: "a " });
+		expect(all.noteImages).toEqual({});
+	});
+
+	test("clearing a note clears its images", async () => {
+		const { state } = await noteForm();
+		const note = addNoteImage(choice(state, STORE), 0, png(1), undefined, at(0)).state;
+		expect(setNote(note, 0, "").noteImages).toEqual({});
+	});
+
+	test("compaction drops images with no marker and renumbers by appearance, like the SDK", () => {
+		expect(compactNoteImages("x", [png(1)])).toEqual({ text: "x", images: [] });
+		expect(compactNoteImages("[Image #1]", [png(1)])).toEqual({
+			text: "[Image #1]",
+			images: [png(1)],
+		});
+		expect(
+			compactNoteImages("b [Image #3, 2x2] a [Image #1] again [Image #3]", [
+				png(1),
+				png(2),
+				png(3),
+			]),
+		).toEqual({
+			text: "b [Image #1, 2x2] a [Image #2] again [Image #1]",
+			images: [png(3), png(1)],
+		});
+		// A marker above the count is not this note's image.
+		expect(compactNoteImages("[Image #2] [Image #1]", [png(1)])).toEqual({
+			text: "[Image #2] [Image #1]",
+			images: [png(1)],
+		});
+		expect([...referencedImages("[Image #2] [Image #1] [Image #9]", 2)]).toEqual([2, 1]);
+	});
+
+	test("a submit sends the chosen note's referenced images, matching the session's notes", async () => {
+		const form = parseHtmlForm(STORE_FORM);
+		const { fields, state, store } = await noteForm();
+		const checks = fields[CHECKS] as UiFormChoiceField;
+		let note = setNote(choice(state, STORE), 0, "  keep local ");
+		note = addNoteImage(note, 0, png(1), { width: 4, height: 3 }, at(999)).state;
+		note = addNoteImage(note, 0, png(2), undefined, at(999)).state;
+		// Delete the first marker: its image is dropped and the second becomes #1.
+		note = setNote(note, 0, note.notes[0]!.replace("[Image #1, 4x3]", ""));
+		state[STORE] = note;
+		// A draft: an image on an option that is not chosen is not sent.
+		state[CHECKS] = addNoteImage(
+			setNote(toggleOption(checks, choice(state, CHECKS), 0), 1, "draft"),
+			1,
+			png(9),
+			undefined,
+			at(0),
+		).state;
+		expect(isOptionChosen(checks, choice(state, CHECKS), 1)).toBe(false);
+
+		expect(chosenNotes(store, choice(state, STORE))).toEqual([
+			{ option: 0, text: "keep local [Image #1]", images: [png(2)] },
+		]);
+		const submit = buildSubmit(fields, state);
+		const result = formResultFromSubmit(form, submit, { acceptImages: true });
+		expect(result.notes).toEqual([
+			{
+				name: "store",
+				question: "Which store?",
+				option: "SQLite",
+				value: "sqlite",
+				text: "keep local [Image #1]",
+				images: [{ type: "image" as const, ...png(2) }],
+			},
+		]);
+		// The same answer is refused by a form that did not offer image paste.
+		expect(() => formResultFromSubmit(form, submit)).toThrow();
+	});
+
+	test("the note, the form and the note text have room for another image or the paste is refused", async () => {
+		const { state, store } = await noteForm();
+		const fill = (note: ChoiceState, option: number): ChoiceState => {
+			for (let i = 0; i < UI_FORM_NOTE_IMAGES_MAX; i++) {
+				note = addNoteImage(note, option, png(i), undefined, at(999)).state;
+			}
+			return note;
+		};
+		expect(noteImageRefusal(state, store, 0, png(1), "[Image #1]")).toBeUndefined();
+
+		state[STORE] = fill(choice(state, STORE), 0);
+		expect(noteImageRefusal(state, store, 0, png(1), "[Image #5]")).toMatch(/at most 4 images/);
+		expect(noteImageRefusal(state, store, 1, png(1), "[Image #1]")).toBeUndefined();
+
+		// Another full note brings the form to its total.
+		state[STORE] = fill(choice(state, STORE), 1);
+		expect(UI_FORM_NOTE_IMAGES_MAX * 2).toBe(UI_FORM_IMAGES_MAX);
+		expect(noteImageRefusal(state, store, 2, png(1), "[Image #1]")).toMatch(/at most 8 images/);
+
+		const roomy = initialFormState([store]);
+		roomy[STORE] = setNote(choice(roomy, STORE), 0, "x".repeat(UI_FORM_NOTE_MAX_LENGTH - 5));
+		expect(noteImageRefusal(roomy, store, 0, png(1), "[Image #1]")).toMatch(/too long/);
 	});
 });
