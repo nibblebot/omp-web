@@ -161,7 +161,8 @@ beforeAll(async () => {
 			agentDir: cwd,
 			authStorage: {} as never,
 			modelRegistry: {} as never,
-			settings: {} as never,
+			// The session's system prompt callback reads `tui.renderEmbeds` from these settings.
+			settings: sdk.Settings.isolated(),
 			broker: {
 				broadcastState: async () => {},
 				broadcastAvailableCommands: async () => {},
