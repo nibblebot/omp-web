@@ -7,7 +7,7 @@
  * verified live in the PTY offer walk (this machine's real ~/.omp/agent).
  */
 
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanupTempDirs, tempDir } from "#lib/testkit/temp-dir.testkit";
@@ -87,5 +87,40 @@ describe("checkOmpSetup (sandboxed empty agent dir)", () => {
 		const status = await checkOmpSetup(dir);
 		expect(status.error).toBeNull();
 		expect(status.defaultModel).toBe("anthropic/claude-sonnet-4-6:high");
+	});
+});
+
+describe("checkOmpSetup with an unreachable auth broker", () => {
+	const BROKER_ENV = ["OMP_AUTH_BROKER_URL", "OMP_AUTH_BROKER_TOKEN"] as const;
+	const saved = new Map<string, string | undefined>();
+	beforeAll(() => {
+		// The broker env outranks config.yml; this file's broker comes from the sandbox config alone.
+		for (const key of BROKER_ENV) {
+			saved.set(key, process.env[key]);
+			delete process.env[key];
+		}
+	});
+	afterAll(() => {
+		for (const [key, value] of saved) {
+			if (value === undefined) delete process.env[key];
+			else process.env[key] = value;
+		}
+	});
+
+	test("fails at once instead of waiting out the SDK's startup retry", async () => {
+		// A port nothing listens on: every connection is refused, which the SDK retries for 30 s by default.
+		const closed = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() });
+		const url = `http://127.0.0.1:${closed.port}`;
+		await closed.stop(true);
+		const dir = tempDir("omp-check-broker-");
+		writeFileSync(
+			join(dir, "config.yml"),
+			`auth:\n  broker:\n    url: ${url}\n    token: omp-check-test-token\n`,
+		);
+		const started = performance.now();
+		const status = await checkOmpSetup(dir);
+		expect(performance.now() - started).toBeLessThan(3000);
+		expect(status.error).not.toBeNull();
+		expect(status.providers).toEqual([]);
 	});
 });

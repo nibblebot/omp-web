@@ -49,7 +49,7 @@ export default defineStory({
 		{
 			name: "Accordion, two jobs expanded",
 			description:
-				"Any number of rows stay open at once: a running command and a finished one with its exit code, result tail and artifact id.",
+				"Any number of rows stay open at once: a running command and a finished one with its exit code, result tail and full output file.",
 			seed: () => {
 				seedActivities("accordion");
 				seedJobs();

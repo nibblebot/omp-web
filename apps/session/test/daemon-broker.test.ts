@@ -1,10 +1,22 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { Settings, settings } from "@oh-my-pi/pi-coding-agent";
 import { MODEL_ROLE_IDS } from "@oh-my-pi/pi-coding-agent/config/model-roles";
 import { cfgModelRoles, cfgModelTags } from "@oh-my-pi/pi-coding-agent/config/model-settings";
+import type { UnitPolicy, UnitSnapshot } from "@oh-my-pi/pi-coding-agent/daemon/protocol";
 import type { Model } from "@oh-my-pi/pi-ai";
-import { buildModelRoleCatalog, createDaemonRosterGate, roleCatalogModels } from "../daemon-broker";
+import {
+	buildModelRoleCatalog,
+	createDaemonRosterGate,
+	daemonInfoFromUnit,
+	roleCatalogModels,
+	serviceUnitRef,
+} from "../daemon-broker";
 import type { DaemonInfo } from "#lib/wire/protocol";
+import { cleanupTempDirs, tempDir } from "#lib/testkit/temp-dir.testkit";
+
+afterAll(cleanupTempDirs);
 
 // The catalog builder reads/writes the shared Settings singleton (role
 // values, sources, tags). Initialize it in-memory so tests touch no disk.
@@ -194,5 +206,89 @@ describe("createDaemonRosterGate", () => {
 		gate(roster(1), 0);
 		expect(gate([], 3_000)).toBe(true);
 		expect(gate([], 6_000)).toBe(false);
+	});
+});
+
+describe("daemonInfoFromUnit", () => {
+	const unit = (overrides: Partial<UnitSnapshot> = {}): UnitSnapshot => ({
+		id: "u1",
+		kind: "proc",
+		scope: { kind: "project", dir: "/real/p" },
+		key: "dev",
+		label: "dev",
+		generation: "g2",
+		state: "ready",
+		pids: [4242, 4243],
+		createdAt: 100,
+		startedAt: 200,
+		readyAt: 250,
+		restartCount: 1,
+		outputBytes: 64,
+		owner: "session-1",
+		leases: 1,
+		policy: { hold: "leases", idleMs: 0, onIdle: "stop", restart: "no", survive: "exec" },
+		supervised: true,
+		...overrides,
+	});
+	const hold = (value: UnitPolicy["hold"]) => ({
+		policy: { ...unit().policy, hold: value },
+	});
+
+	test("maps a service unit to its roster entry, addressed by the given project dir", () => {
+		expect(daemonInfoFromUnit("/p", unit())).toEqual({
+			name: "dev",
+			id: "u1",
+			projectDir: "/p",
+			state: "ready",
+			pid: 4242,
+			createdAt: 100,
+			startedAt: 200,
+			readyAt: 250,
+			exitedAt: undefined,
+			exitCode: undefined,
+			restartCount: 1,
+			owner: "session-1",
+			persist: false,
+			detached: false,
+		});
+	});
+
+	test("carries the exit of a finished service and omits a pid it no longer has", () => {
+		const info = daemonInfoFromUnit(
+			"/p",
+			unit({ state: "exited", pids: [], exitedAt: 300, exitCode: 1 }),
+		);
+		expect(info).toMatchObject({ state: "exited", exitedAt: 300, exitCode: 1 });
+		expect(JSON.parse(JSON.stringify(info))).not.toHaveProperty("pid");
+	});
+
+	test("reads persist and detached from the unit's hold; a detached service is persistent", () => {
+		expect(daemonInfoFromUnit("/p", unit(hold("leases")))).toMatchObject({
+			persist: false,
+			detached: false,
+		});
+		expect(daemonInfoFromUnit("/p", unit(hold("persist")))).toMatchObject({
+			persist: true,
+			detached: false,
+		});
+		expect(daemonInfoFromUnit("/p", unit(hold("detached")))).toMatchObject({
+			persist: true,
+			detached: true,
+		});
+	});
+});
+
+describe("serviceUnitRef", () => {
+	test("addresses the named service in the canonical project scope launch/services.ts uses", async () => {
+		const root = fs.realpathSync(tempDir("daemon-broker-"));
+		const project = path.join(root, "project");
+		const link = path.join(root, "link");
+		fs.mkdirSync(project);
+		fs.symlinkSync(project, link);
+		expect(await serviceUnitRef(link, "dev")).toEqual({
+			kind: "proc",
+			scope: { kind: "project", dir: project },
+			key: "dev",
+		});
 	});
 });

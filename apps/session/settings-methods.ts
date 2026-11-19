@@ -9,7 +9,7 @@ import {
 	type SettingsSession,
 } from "#lib/sdk-settings/settings-model";
 import type { SettingsModel, SettingsRevisionAck, SettingValues } from "#lib/wire/protocol";
-import { pinOutRepliesDefault } from "./out-replies-default";
+import { pinWebDefaults } from "./default-pins";
 import { applySettingSideEffects, type AgentSessionLike } from "./settings-effects";
 
 export interface SettingsEntry {
@@ -77,8 +77,8 @@ export function createSettingsMethods(deps: SettingsMethodsDeps): SettingsMethod
 			} else {
 				if (unset) {
 					setting.unset(deps.settings);
-					// Unsetting drops the pin that keeps out:// replies on by default.
-					if (path === "out.enabled") pinOutRepliesDefault(deps.settings);
+					// Unsetting a pinned row drops its pin with the value; re-pinning skips configured rows.
+					pinWebDefaults(deps.settings);
 				} else setting.set(deps.settings, coerceSettingValue(path, args[1], deps.settings));
 				await deps.settings.flush();
 			}

@@ -42,8 +42,8 @@ import { hasQueuedCompaction, removeQueuedCommand } from "./command-queue";
 import { holdsFollowUps, queuedCompactionCommand } from "./queued-compaction";
 import type { DaemonBroker } from "./daemon-broker";
 import { repinModelRole, retakeModelRolePin } from "./model-role-pin";
-import { parseSwitchLevel, roleThinkingBySelector } from "./model-switch-levels";
-import { holdOutRepliesDefault } from "./out-replies-default";
+import { parseSwitchLevel } from "./model-switch-levels";
+import { holdWebDefaults } from "./default-pins";
 import type { SessionEntry } from "./session-entry";
 import {
 	dropHeldQueue,
@@ -317,7 +317,7 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 		arg: string | undefined,
 	): Promise<unknown> {
 		const { session } = entry;
-		holdOutRepliesDefault(session);
+		holdWebDefaults(session);
 		if (kind === "newSession") {
 			const ok = await session.newSession(arg ? { parentSession: arg } : undefined);
 			if (ok) {
@@ -577,17 +577,23 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 		findTurnEntry: async (entry, a) => graph.findTurnEntry(entry, a[0] as TurnRef),
 		retry: (entry) => entry.session.retry(),
 		fork: (entry) => entry.session.fork(),
+		// `/handoff` is the SDK's `/compact handoff` (19.0.0): a background compaction that keeps the
+		// live turn running and commits the handoff summary at its next boundary. Cancelled by abortCompaction.
 		handoff: (entry, a) => {
-			const pending = entry.session.handoff(a[0] as string | undefined);
-			// The SDK marks the session compacting before its first await; publish
+			const pending = entry.session.compact(a[0] as string | undefined, { mode: "handoff" });
+			// The SDK marks the background compaction before its first await; publish
 			// that now so browsers show progress while the document is generated.
 			// A throw skips the post-mutation resync, so a failure republishes the
 			// cleared flag itself.
 			publishState(entry);
-			return pending.catch((err: unknown) => {
-				publishState(entry);
-				throw err;
-			});
+			return pending.then(
+				// The answer keeps its `{ document }` shape: the committed handoff summary.
+				(result) => ({ document: result.summary }),
+				(err: unknown) => {
+					publishState(entry);
+					throw err;
+				},
+			);
 		},
 		setSessionName: (entry, a) => entry.session.setSessionName(a[0] as string, "user"),
 		// Phase 9 (SDK 18.2.6): /goal and /plan are NOT ACP-intercepted server-side, so
@@ -790,18 +796,20 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 				preferences: getModelMatchPreferences(session.settings),
 			});
 			if (!resolved.model) throw new Error(resolved.error ?? `Unknown model: ${selector}`);
-			// The picker's slider level (a[1]) wins, then a `:level` suffix, then what the SDK
-			// resolves for a session-only switch (the model's role level). Model and level
+			// The picker's slider level (a[1]) wins, then a `:level` suffix; with neither, the SDK
+			// keeps the session's level (auto included), clamped to the new model, and applies the
+			// model's own default only when no level is set, as its own picker does. Model and level
 			// land in one call, so the session never runs the model at a stale level.
 			const thinkingLevel: ConfiguredThinkingLevel | undefined =
 				a[1] !== undefined && a[1] !== null
 					? parseSwitchLevel(resolved.model, a[1])
-					: (resolved.thinkingLevel ?? session.resolveTemporaryModelThinkingLevel(resolved.model));
+					: resolved.thinkingLevel;
 			await session.setModelTemporary(resolved.model, thinkingLevel);
 			return {
 				provider: resolved.model.provider,
 				id: resolved.model.id,
-				thinkingLevel,
+				// What the session now runs, after any clamp: `auto` while auto-thinking.
+				thinkingLevel: session.configuredThinkingLevel(),
 			};
 		},
 		getModelBrowser: async (entry): Promise<ModelBrowserEntry[]> => {
@@ -816,9 +824,6 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 			const scope = new Set(
 				session.scopedModels.map(({ model }) => `${model.provider}/${model.id}`),
 			);
-			// Explicit role levels per model, resolved once for the whole catalog; the
-			// switch slider defaults to them as the SDK's own picker does.
-			const roleLevels = roleThinkingBySelector(session);
 			return session.modelRegistry.getAll().map((model) => {
 				const { provider, id, contextWindow, reasoning } = model;
 				const locked: ModelLockReason | undefined = disabled.has(provider)
@@ -842,9 +847,6 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 					model.thinking?.effortMap !== undefined &&
 					Object.keys(model.thinking.effortMap).length > 0
 						? { thinkingEffortMap: { ...model.thinking.effortMap } as Record<string, string> }
-						: {}),
-					...(thinkingEfforts.length > 0 && roleLevels.has(`${provider}/${id}`)
-						? { roleThinking: roleLevels.get(`${provider}/${id}`) }
 						: {}),
 					...(locked ? { locked } : {}),
 					...(scope.has(`${provider}/${id}`) ? { scoped: true as const } : {}),

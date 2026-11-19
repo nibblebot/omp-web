@@ -6,7 +6,7 @@ import { dropHeldQueue } from "./queue-hold";
 import { exitPlanMode } from "./review-plan";
 import type { SessionEntry } from "./session-entry";
 import { retakeModelRolePin } from "./model-role-pin";
-import { holdOutRepliesDefault } from "./out-replies-default";
+import { holdWebDefaults } from "./default-pins";
 import { clearSubagents } from "./subagent-mirror";
 
 export interface LifecycleDeletionTarget {
@@ -168,7 +168,8 @@ export function createLifecycleMethods(deps: LifecycleDeps) {
 		}
 	}
 	async function stop(entry: SessionEntry, workers: boolean): Promise<void> {
-		// abort() awaits manual/automatic/handoff compaction cleanup; abortCompaction() alone does not.
+		// abort() awaits manual/automatic compaction cleanup; abortCompaction() alone does not. A background
+		// `/compact handoff` (SDK 19.0.0) is only cancelled: its commit re-checks the conversation and discards.
 		const host = deps.settleHostWork(entry);
 		await entry.session.abort();
 		await host;
@@ -219,7 +220,7 @@ export function createLifecycleMethods(deps: LifecycleDeps) {
 					throw new Error("Invalid parent session");
 				await stop(entry, true);
 				await exitPlanMode(entry);
-				holdOutRepliesDefault(entry.session);
+				holdWebDefaults(entry.session);
 				const ok = await bracketTranscript(entry, true, () =>
 					entry.session.newSession(parent ? { parentSession: parent } : undefined),
 				);
@@ -251,7 +252,7 @@ export function createLifecycleMethods(deps: LifecycleDeps) {
 				);
 				// SDK hooks may cancel only inside newSession(). Never delete first, and never
 				// use drop:true: that path catches deletion failure and logs-and-continues.
-				holdOutRepliesDefault(entry.session);
+				holdWebDefaults(entry.session);
 				const ok = await bracketTranscript(entry, true, () => entry.session.newSession());
 				if (!ok) return { cancelled: true, deleted: false, sessionId: target.sessionId };
 				retakeModelRolePin(entry.session.settings);

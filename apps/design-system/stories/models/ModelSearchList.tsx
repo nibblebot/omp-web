@@ -36,7 +36,7 @@ export default defineStory({
 		{
 			name: "Thinking selector",
 			description:
-				"The highlighted model's thinking levels (auto, off, its efforts) start at its role's level; left and right arrow keys step them. A model with no effort to pick shows why instead.",
+				"The highlighted model's thinking levels (auto, off, its efforts) start at the session's level (medium), fitted to that model's efforts, which is what an untouched pick keeps; left and right arrow keys step them. A model with no effort to pick shows why instead.",
 			seed: () => {
 				seedRecentModels(["anthropic/claude-opus-5-5", "google/gemini-3-pro"]);
 				setState("modelBrowser", browserEntries);

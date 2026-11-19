@@ -245,6 +245,11 @@ describe("P0.2 argument-aware collision routes", () => {
 			mode: "soft",
 			instructions: "focus",
 		});
+		expect(compactDispatch("handoff focus on api")).toEqual({
+			kind: "run",
+			mode: "handoff",
+			instructions: "focus on api",
+		});
 	});
 
 	test("/dump bare/all/request/unknown", () => {

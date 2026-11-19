@@ -63,7 +63,7 @@ export default defineStory({
 		{
 			name: "Finished with a cut result",
 			description:
-				"Exit code, the result tail, a note that the output was cut, and the artifact id.",
+				"Exit code, the result tail, a note that the output was cut, and the local:// file holding the full output.",
 			render: () => (
 				<JobDetail job={jobOf(JOB_IDS.tests)} detail={jobDetails[JOB_IDS.tests]} now={NOW} />
 			),

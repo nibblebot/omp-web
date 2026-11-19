@@ -80,17 +80,11 @@ function clampEffort(model: ModelBrowserEntry, requested: string): string | unde
 }
 
 /**
- * What a switch to `model` applies when the slider is untouched: its role's explicit level,
- * else the session's `auto` carried over, else the model's own default, else the session's
- * level (the SDK picker's `thinkingLevelFor`). `configured` is the session's current selector.
+ * The slider for `model`: `pending` (the user's choice) when set, else the session's own selector
+ * (`configured`, `auto` included) fitted to the model's ladder, which is what a bare switch keeps
+ * (the SDK picker's `thinkingLevelFor`: `setModelTemporary` clamps the carried level, and the
+ * model's default fills in only when the session has no level).
  */
-function defaultLevel(model: ModelBrowserEntry, configured: string): string {
-	if (model.roleThinking !== undefined) return model.roleThinking;
-	if (configured === "auto") return configured;
-	return model.thinkingDefault ?? configured;
-}
-
-/** The slider for `model`: `pending` (the user's choice) when set, else the default a bare switch resolves. */
 export function switchThinking(
 	model: ModelBrowserEntry,
 	pending: string | undefined,
@@ -98,7 +92,7 @@ export function switchThinking(
 ): SwitchThinking {
 	const { steps, disabled } = stepsOf(model);
 	if (disabled !== undefined) return { steps, value: "off", disabled };
-	return { steps, value: stepFor(model, steps, pending ?? defaultLevel(model, configured)) };
+	return { steps, value: stepFor(model, steps, pending ?? configured) };
 }
 
 /** The level to send with a pick: `pending` fitted to the picked model, or undefined (the server resolves it) when untouched or the model has no effort to pick. */

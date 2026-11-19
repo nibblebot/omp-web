@@ -2,6 +2,7 @@ import { lookup } from "@oh-my-pi/pi-coding-agent/config/registry";
 import { loadBundledAgents } from "@oh-my-pi/pi-coding-agent/task/agents";
 import { createSettingsHost } from "@oh-my-pi/pi-coding-agent/config/settings-ui";
 import { Settings, type RawSettings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { cfgOutEnabled, cfgToolsIntentTracing } from "@oh-my-pi/pi-coding-agent/tools/settings";
 import {
 	getAllSettingDefs,
 	SETTING_TABS,
@@ -232,39 +233,42 @@ function layerValue(layer: unknown, path: string): unknown {
  * `live`: a running session picks the edit up through a settings listener, a tool-gate
  * reconcile, or a read at use time (lib/sdk-settings/test/live-setting-trace.ts holds the
  * per-row evidence; the exhaustiveness test keeps both lists complete). Evidence paths
- * are relative to @oh-my-pi/pi-coding-agent 18.22.0 `src/`.
+ * are relative to @oh-my-pi/pi-coding-agent 19.0.0 `src/`.
  */
 export const NEXT_SESSION_PATHS: Readonly<Record<string, true>> = {
-	// Seeds a new session's level (sdk.ts:2408 pickInitialThinkingLevel, agent-session.ts:14480
-	// on session switch); agent-session.ts:3295-3298 states it is deliberately not listened to.
+	// Seeds a new session's level (sdk.ts:2437 pickInitialThinkingLevel, agent-session.ts:14764
+	// on session switch); agent-session.ts:3397-3400 states it is deliberately not listened to.
 	defaultThinkingLevel: true,
-	// Read once into mcpDiscoverOptions (sdk.ts:2967) at construction; no listener, and
-	// MCP reconnects reuse that captured option (mcp/manager.ts:816,878).
+	// Read once into mcpDiscoverOptions (sdk.ts:3015) at construction; no listener, and
+	// MCP reconnects reuse that captured option (mcp/manager.ts:826,901).
 	"mcp.startupTimeoutMs": true,
 	// Read by startup/new-session discovery only (discovery/custom-context-files.ts:36); the
 	// SDK's own description says "Start a new session to load them" (session/context-settings.ts:58).
 	"contextFiles.extra": true,
 	// Entering plan mode on startup is decided at launch and after /new
-	// (modes/interactive-mode.ts:715, main.ts:2585); no listener.
+	// (modes/interactive-mode.ts:721, main.ts:2577); no listener.
 	"plan.defaultOnStartup": true,
 	// Auto-start of a collab room runs at startup and on session change or guest restore
-	// (collab/controller.ts:121,365; modes/interactive-mode.ts:2845).
+	// (collab/controller.ts:121,365; modes/interactive-mode.ts:3036).
 	"collab.autoStart": true,
-	// Telemetry export is initialised once at process startup (main.ts:2436); no listener.
+	// Telemetry export is initialised once at process startup (main.ts:2429); no listener.
 	"telemetry.otlpExportEnabled": true,
-	// The Spotlight experiment starts once while the session is built (sdk.ts:2850-2854,
-	// spotlight/session.ts:207); no listener.
+	// The Spotlight experiment starts once while the session is built (sdk.ts:2885-2889,
+	// spotlight/session.ts:212); no listener.
 	"spotlight.experiment.enabled": true,
 };
 
 /**
- * Rows a session process holds at their default as a soft runtime pin (apps/session/out-replies-default.ts).
+ * Rows a session process holds at their default as a soft runtime pin (apps/session/default-pins.ts).
+ * Unset, the SDK turns each on only in its interactive TUI; the web draws them like the TUI does.
  * The pin is the default, not an override: a global edit replaces it, so the row reports the
  * `default` source instead of a `runtime` layer that "overrides global edits".
  */
-export const DEFAULT_PINNED_PATHS: Readonly<Record<string, true>> = {
-	"out.enabled": true,
-};
+export const DEFAULT_PINNED_SETTINGS = [cfgOutEnabled, cfgToolsIntentTracing] as const;
+
+const DEFAULT_PINNED_PATHS: ReadonlySet<string> = new Set(
+	DEFAULT_PINNED_SETTINGS.map((setting) => setting.id),
+);
 
 /** When an edit to a setting reaches a running session; see NEXT_SESSION_PATHS. */
 export function settingEffect(path: string): SettingView["effect"] {
@@ -286,7 +290,7 @@ export function settingView(
 	const source =
 		provenance === "overlay"
 			? "cli"
-			: provenance === "runtime" && Object.hasOwn(DEFAULT_PINNED_PATHS, path)
+			: provenance === "runtime" && DEFAULT_PINNED_PATHS.has(path)
 				? "default"
 				: provenance;
 	const owned = layerValue(global, path);

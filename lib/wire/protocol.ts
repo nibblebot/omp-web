@@ -37,7 +37,11 @@ export type ModelBrowserEntry = Pick<Model, "provider" | "id" | "contextWindow" 
 	thinkingDefault?: string;
 	/** The model's SDK `thinking.effortMap` (an unserved effort answered as a served one); only when non-empty and the model has `thinkingEfforts`. */
 	thinkingEffortMap?: Record<string, string>;
-	/** Explicit level of the first role that resolves to this model: what a session-only switch applies unasked. */
+	/**
+	 * Explicit level of the first role that resolves to this model, which a session-only switch
+	 * without a level applied before SDK 19.0.0. No longer sent: such a switch now keeps the
+	 * session's level, so nothing role-specific is applied unasked.
+	 */
 	roleThinking?: string;
 	/** Present (true) only when the session has a model scope and this row is in it; the `^` completion follows the scope. */
 	scoped?: true;
@@ -1849,7 +1853,7 @@ export type ServerFrame =
 	// sidebar's state is signaled by the fleet edge's roster frame, never by
 	// attached (the edge proxies the session's frame through unchanged).
 	| { type: "attached"; scope: string }
-	// Project-wide daemon broker roster (hub launch processes); global broadcast.
+	// Daemons roster: the named services (omp daemon `proc` units) in the session's project scope; global broadcast.
 	| { type: "daemons"; daemons: DaemonInfo[] }
 	// Unicast answer to daemon_logs.
 	| {
@@ -2020,7 +2024,7 @@ export type ServerFrame =
 	  }
 	| { type: "error"; error: string };
 
-/** One supervised long-running process (hub launch / daemon broker), wire-safe. */
+/** One named service supervised by the per-user omp daemon (a `proc` unit in a project scope), wire-safe. */
 export type DaemonInfo = {
 	name: string;
 	id: string;
@@ -2039,7 +2043,7 @@ export type DaemonInfo = {
 	persist: boolean;
 	detached: boolean;
 	/**
-	 * Fleet workspace ids whose session broker listed this process, stamped by the
+	 * Fleet workspace ids whose session roster listed this process, stamped by the
 	 * fleet edge's merge (daemons-aggregator.ts); a session's own roster frame
 	 * omits it. The Activities Daemons section shows only entries the attached session reported.
 	 */
@@ -2444,7 +2448,7 @@ export interface JobDetailDto {
 	output?: string;
 	/** `output` was cut from the front. */
 	outputTruncated?: boolean;
-	/** Artifact holding the full output when the SDK cut it. */
+	/** Spill id of the full output when the SDK cut it (SDK `AsyncJobInspection.artifactId`): the session's `local://<id>.log` file. */
 	artifactId?: string;
 	/** The job's whole widget (SDK `AsyncJobInspection.widget`). */
 	widget?: WireJobWidgetView;

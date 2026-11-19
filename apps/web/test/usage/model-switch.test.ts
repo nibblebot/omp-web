@@ -71,22 +71,27 @@ describe("switchThinking steps", () => {
 });
 
 describe("switchThinking default", () => {
-	test("a role level wins", () => {
-		expect(switchThinking({ ...opus, roleThinking: "high" }, undefined, "auto").value).toBe("high");
-	});
-
-	test("auto carries over, else the model default beats a fixed session level", () => {
+	test("the session's level carries over when the model has it, auto and off included", () => {
 		expect(switchThinking(opus, undefined, "auto").value).toBe("auto");
-		expect(switchThinking(opus, undefined, "low").value).toBe("medium");
+		expect(switchThinking(opus, undefined, "off").value).toBe("off");
+		// A fixed level beats the model's own default (medium) and any role level.
+		expect(switchThinking(opus, undefined, "low").value).toBe("low");
+		expect(switchThinking({ ...opus, roleThinking: "high" }, undefined, "low").value).toBe("low");
+		expect(switchThinking(gemini, undefined, "high").value).toBe("high");
 	});
 
-	test("without a model default the session level carries over, fitted to the ladder", () => {
-		expect(switchThinking(gemini, undefined, "high").value).toBe("high");
+	test("a level the model lacks is clamped to its ladder", () => {
 		// medium is not on gemini's ladder: the nearest lower step.
 		expect(switchThinking(gemini, undefined, "medium").value).toBe("low");
-		// inherit reads as off; an effort below everything the model offers fits to its lowest one.
-		expect(switchThinking(gemini, undefined, "inherit").value).toBe("off");
+		// Above everything opus offers: its top step; below everything gemini offers: its lowest one.
+		expect(switchThinking(opus, undefined, "max").value).toBe("xhigh");
 		expect(switchThinking(gemini, undefined, "minimal").value).toBe("low");
+	});
+
+	test("the model's default applies only when the session has no level", () => {
+		expect(switchThinking(opus, undefined, "inherit").value).toBe("medium");
+		// No model default either: off.
+		expect(switchThinking(gemini, undefined, "inherit").value).toBe("off");
 	});
 
 	test("an effort the model answers as another follows its effortMap, as the SDK clamps it", () => {
@@ -108,7 +113,7 @@ describe("switchThinking default", () => {
 });
 
 describe("pendingSwitchLevel", () => {
-	test("is undefined until the user steps, so the server resolves the default", () => {
+	test("is undefined until the user steps, so the session keeps its own level", () => {
 		expect(pendingSwitchLevel(opus, undefined)).toBeUndefined();
 	});
 

@@ -20,14 +20,14 @@ describe("parseReadOutput", () => {
 	});
 
 	test("plain `N|` numbering and a trailing notice that is not code", () => {
-		const out = "1|a\n2|b\n\n[3 more lines in file. Use a.ts:3 to continue]";
+		const out = "1|a\n2|b\n\n[3 more lines in file. Use a.ts:3- to continue]";
 		const { numbered, rows } = parseReadOutput(out, 1);
 		expect(numbered).toBe(true);
 		expect(rows.map((r) => [r.no, r.text, r.code])).toEqual([
 			[1, "a", true],
 			[2, "b", true],
 			[null, "", false],
-			[null, "[3 more lines in file. Use a.ts:3 to continue]", false],
+			[null, "[3 more lines in file. Use a.ts:3- to continue]", false],
 		]);
 	});
 

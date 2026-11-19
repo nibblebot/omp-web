@@ -565,7 +565,7 @@ export const [state, setState] = createStore({
 	// resetSessionView clears it).
 	lightboxImage: null as ImageArg | null,
 	toolsExpanded: false,
-	// Daemon broker roster (hub/launch long-running processes); project-scoped,
+	// Daemon roster (the per-user daemon's service units in this project's scope); project-scoped,
 	// so resetSessionView must NOT clear it.
 	daemons: new Map<string, DaemonInfo>(),
 	// True once a `daemons` frame has been applied on this page, so a consumer never judges a saved

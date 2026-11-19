@@ -638,7 +638,8 @@ function liveBlocks(content: AssistantContent): Block[] {
 function extractWorkingIntent(
 	e: Extract<AgentSessionEvent, { type: "tool_execution_start" }>,
 ): string | undefined {
-	// tools.intentTracing off: the SDK injects no intent (sdk.ts:3958), so no label.
+	// tools.intentTracing off: the SDK injects no intent (`intentTracingActive` in pi-coding-agent's
+	// sdk.ts), so no label. Unset, the session's soft pin (apps/session/default-pins.ts) keeps it on.
 	if (!(settingValue<boolean>("tools.intentTracing") ?? true)) return undefined;
 	const fromEvent = typeof e.intent === "string" ? e.intent.trim() : "";
 	if (fromEvent) return fromEvent;

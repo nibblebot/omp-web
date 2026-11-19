@@ -31,6 +31,7 @@ function countingSession() {
 		getAvailableEffortSelectors: () => [],
 		isStreaming: false,
 		isCompacting: false,
+		isBackgroundCompacting: false,
 		sessionFile: undefined,
 		sessionManager: { isSessionOnDisk: () => false, getBranch: () => [] },
 		sessionId: "s1",
@@ -96,5 +97,20 @@ describe("state frame context usage", () => {
 			expect(state.contextUsage?.tokens).toBe(messages * 1000);
 			expect(stats.contextUsage).toEqual(state.contextUsage);
 		}
+	});
+});
+
+describe("state frame compacting flag", () => {
+	test("a background handoff compaction reads as compacting, like a blocking one", () => {
+		// SDK 19 runs `/compact handoff` in the background: isCompacting stays false while it runs.
+		const { entry, session } = countingSession();
+		const flags = session as unknown as { isCompacting: boolean; isBackgroundCompacting: boolean };
+		const b = broker();
+		expect(b.buildStateSnapshot(entry).isCompacting).toBe(false);
+		flags.isBackgroundCompacting = true;
+		expect(b.buildStateSnapshot(entry).isCompacting).toBe(true);
+		flags.isBackgroundCompacting = false;
+		flags.isCompacting = true;
+		expect(b.buildStateSnapshot(entry).isCompacting).toBe(true);
 	});
 });

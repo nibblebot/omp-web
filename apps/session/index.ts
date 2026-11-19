@@ -10,7 +10,6 @@ import {
 	cfgCollabWebUrl,
 } from "@oh-my-pi/pi-coding-agent/collab/settings";
 import { DEFAULT_RELAY_URL } from "@oh-my-pi/pi-coding-agent/collab/protocol";
-import { daemonClientForProject } from "@oh-my-pi/pi-coding-agent/launch/client";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { buildAvailableSlashCommands } from "@oh-my-pi/pi-coding-agent/slash-commands/available-commands";
 import { getAgentDir } from "@oh-my-pi/pi-utils";
@@ -127,7 +126,7 @@ import { settingWriteReloadsHistory, transcriptHistoryFrames } from "./transcrip
 import { initSdkTuiGlobals } from "./sdk-tui-globals";
 import { initSettings } from "./settings-boot";
 import { pinModelRoles } from "./model-role-pin";
-import { pinOutRepliesDefault } from "./out-replies-default";
+import { pinWebDefaults } from "./default-pins";
 
 // omp-session owns its process, like the omp CLI: since pi-utils 18.15.0 an embedding host
 // gets the SDK's fatal handlers (cleanup before a fatal exit; benign worker IPC EPIPE and
@@ -174,8 +173,8 @@ const settings = await initSettings({ cwd: config.cwd, agentDir });
 const modelRegistry = new ModelRegistry(authStorage, undefined, { settings });
 // This session keeps the model roles it starts with when another session writes config.yml.
 pinModelRoles(settings);
-// The web draws out:// replies, so they are on until config.yml says otherwise.
-pinOutRepliesDefault(settings);
+// The web draws out:// replies and tool-call intents, so both stay on until config.yml says otherwise.
+pinWebDefaults(settings);
 
 /** Set once the boot session's provider/model/auth resolution completes (R8). */
 let readyAt: number | null = null;
@@ -850,25 +849,12 @@ async function handleCommand(cmd: ClientCommand): Promise<void> {
 			case "daemon_logs": {
 				// Per-daemon log tail/head, answered by unicast daemon_logs_result.
 				try {
-					const client = await daemonClientForProject(cmd.projectDir);
-					const result = await client.request({
-						op: "logs",
-						name: cmd.name,
+					const logs = await daemonBroker.daemonLogs(cmd.projectDir, cmd.name, {
 						lines: cmd.lines,
 						head: cmd.head ?? false,
 						grep: cmd.grep,
-						follow: false,
-						timeoutMs: 30_000,
 					});
-					if (result.op !== "logs") throw new Error("unexpected daemon broker response");
-					answerCommand(cmd.id, {
-						type: "daemon_logs_result",
-						id: cmd.id,
-						ok: true,
-						text: result.text,
-						cursor: result.cursor,
-						state: result.state,
-					});
+					answerCommand(cmd.id, { type: "daemon_logs_result", id: cmd.id, ok: true, ...logs });
 				} catch (err) {
 					answerCommand(cmd.id, {
 						type: "daemon_logs_result",
@@ -881,21 +867,14 @@ async function handleCommand(cmd: ClientCommand): Promise<void> {
 			}
 			case "daemon_stop": {
 				try {
-					const client = await daemonClientForProject(cmd.projectDir);
-					const result = await client.request({
-						op: "stop",
-						name: cmd.name,
-						timeoutMs: cmd.timeoutMs ?? 10_000,
-					});
-					if (result.op !== "stop") throw new Error("unexpected daemon broker response");
 					answerCommand(cmd.id, {
 						type: "daemon_control_result",
 						id: cmd.id,
 						ok: true,
-						daemon: await daemonBroker.daemonInfoWithEndpoint(
-							client,
+						daemon: await daemonBroker.stopDaemon(
 							cmd.projectDir,
-							result.daemon,
+							cmd.name,
+							cmd.timeoutMs ?? 10_000,
 						),
 					});
 				} catch (err) {
@@ -910,18 +889,11 @@ async function handleCommand(cmd: ClientCommand): Promise<void> {
 			}
 			case "daemon_restart": {
 				try {
-					const client = await daemonClientForProject(cmd.projectDir);
-					const result = await client.request({ op: "restart", name: cmd.name });
-					if (result.op !== "restart") throw new Error("unexpected daemon broker response");
 					answerCommand(cmd.id, {
 						type: "daemon_control_result",
 						id: cmd.id,
 						ok: true,
-						daemon: await daemonBroker.daemonInfoWithEndpoint(
-							client,
-							cmd.projectDir,
-							result.daemon,
-						),
+						daemon: await daemonBroker.restartDaemon(cmd.projectDir, cmd.name),
 					});
 				} catch (err) {
 					answerCommand(cmd.id, {

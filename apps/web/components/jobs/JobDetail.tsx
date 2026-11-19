@@ -1,3 +1,4 @@
+import { spillUrl } from "@oh-my-pi/pi-utils/spill-url";
 import { Index, Show, type Component } from "solid-js";
 import type { JobDetailDto, JobDto } from "#lib/wire/protocol";
 import { JOB_STATUS_LABEL, jobElapsedMs, jobTitle } from "../../store/jobs";
@@ -34,7 +35,8 @@ export const JobDetail: Component<{
 				"exit code",
 				props.detail?.exitCode === undefined ? undefined : String(props.detail.exitCode),
 			],
-			["artifact", props.detail?.artifactId],
+			// The SDK's own reference to the spill, as its jobs sheet shows it: `local://<id>.log`.
+			["full output", props.detail?.artifactId ? spillUrl(props.detail.artifactId) : undefined],
 		];
 		return rows.filter((row): row is [string, string] => row[1] !== undefined);
 	};

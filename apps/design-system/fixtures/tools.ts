@@ -1363,7 +1363,7 @@ export const readDoneTool: ToolItem = tool(
 	"read",
 	"done",
 	{ path: copyButtonPath, offset: 1, limit: 12 },
-	`${numbered(copyButtonPath, copyButtonSource.slice(0, 12), 1)}\n\n[14 more lines in file. Use ${copyButtonPath}:13 to continue]`,
+	`${numbered(copyButtonPath, copyButtonSource.slice(0, 12), 1)}\n\n[14 more lines in file. Use ${copyButtonPath}:13- to continue]`,
 );
 const retrySource = [
 	'import { sleep } from "./sleep";',
@@ -1385,7 +1385,7 @@ export const readExcerptTool: ToolItem = tool(
 	"read",
 	"done",
 	{ path: "lib/retry.ts", offset: 1, limit: 13 },
-	`${numbered("lib/retry.ts", retrySource, 1)}\n\n[9 more lines in file. Use lib/retry.ts:14 to continue]`,
+	`${numbered("lib/retry.ts", retrySource, 1)}\n\n[9 more lines in file. Use lib/retry.ts:14- to continue]`,
 );
 /** ReadToolCard: read still in flight, so no body yet. */
 export const readRunningTool: ToolItem = tool(
@@ -1450,7 +1450,7 @@ export const readPlainTool: ToolItem = tool(
 		'  grep: { category: "search", icon: "search" },',
 		"};",
 		"",
-		"[8 more lines in file. Use apps/web/chat/tool-kinds.ts:13 to continue]",
+		"[8 more lines in file. Use apps/web/chat/tool-kinds.ts:13- to continue]",
 	),
 );
 /** ReadToolCard: missing file. */

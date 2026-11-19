@@ -1,4 +1,4 @@
-import { getOAuthProviders, loginRiskWarning } from "@oh-my-pi/pi-ai/oauth";
+import { getOAuthProviders } from "@oh-my-pi/pi-ai/oauth";
 import type { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import type { SessionEntry } from "./session-entry";
 import { broadcastAnswer, notifyEvent, pendingCodeInputs, streams } from "./client-delivery";
@@ -16,9 +16,6 @@ export async function loginWithCallbacks(
 	const provider = getOAuthProviders().find((candidate) => candidate.id === providerId);
 	if (!provider) throw new Error(`Unknown OAuth provider: ${providerId}`);
 	let authEmitted = false;
-	// A provider with an account-risk `login-warning` asks the user to accept it before its
-	// login starts, so that one prompt arrives ahead of onAuth and must reach the browser.
-	let riskPromptPending = loginRiskWarning(provider.id) !== undefined;
 	const promptStreams = new Set(streams);
 	try {
 		const identity = await authStorage.oauth.login(provider.id, {
@@ -33,9 +30,10 @@ export async function loginWithCallbacks(
 			},
 			onProgress: (message) => notifyEvent(entry, message),
 			onPrompt: (prompt) => {
-				const riskPrompt = riskPromptPending && !authEmitted && !prompt.secret;
-				if (!authEmitted) riskPromptPending = false;
-				if (!riskPrompt && (!authEmitted || prompt.secret)) {
+				// Before onAuth only a provider's `login-warning` acceptance (`riskAcknowledgement`, a
+				// plain yes/no the SDK asks ahead of the sign-in URL) can reach the browser; after it,
+				// the pasted code or redirect URL. Masked input has no web control.
+				if (prompt.secret || (!authEmitted && !prompt.riskAcknowledgement)) {
 					return Promise.reject(
 						new Error(
 							`Provider '${providerId}' requires interactive prompts ` +

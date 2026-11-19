@@ -213,3 +213,23 @@ describe("prediction accepted", () => {
 		view.dispose();
 	});
 });
+
+describe("prediction request", () => {
+	test("is skipped while Composer Predictions is off", async () => {
+		settings["composer.predictions"] = false;
+		const view = mount();
+		await endTurn(THREE);
+		expect(callsTo("predictNextMessage")).toEqual([]);
+		expect(view.ghost.text()).toBe("");
+		view.dispose();
+	});
+
+	test("follows the SDK default (on) before the attach has read the row", async () => {
+		delete settings["composer.predictions"];
+		const view = mount();
+		await endTurn(THREE);
+		expect(callsTo("predictNextMessage")).toEqual([[]]);
+		expect(view.ghost.text()).toBe("Run the tests");
+		view.dispose();
+	});
+});

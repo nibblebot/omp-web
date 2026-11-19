@@ -424,17 +424,20 @@ describe("switchModel with a thinking level", () => {
 	};
 	const plain = { provider: "openai", id: "gpt", name: "gpt", contextWindow: 1, reasoning: false };
 
-	function switchEntry(settings = Settings.isolated(), roleLevel?: string) {
+	/** `current` is the session's level before the switch; a named level replaces it, none keeps it. */
+	function switchEntry(current?: string) {
 		const calls: Array<{ model: unknown; level: unknown }> = [];
+		let configured = current;
 		const entry = {
 			session: {
-				settings,
+				settings: Settings.isolated(),
 				scopedModels: [],
-				setModelTemporary: async (model: unknown, level: unknown) => {
+				setModelTemporary: async (model: unknown, level: string | undefined) => {
 					calls.push({ model, level });
+					if (level !== undefined) configured = level;
 					return true;
 				},
-				resolveTemporaryModelThinkingLevel: () => roleLevel,
+				configuredThinkingLevel: () => configured,
 				modelRegistry: {
 					awaitBackgroundRefresh: async () => {},
 					getAll: () => [reasoning, plain],
@@ -474,22 +477,22 @@ describe("switchModel with a thinking level", () => {
 		expect(calls).toEqual([]);
 	});
 
-	test("without a level resolves the role level as the SDK picker does", async () => {
-		const { entry, calls } = switchEntry(Settings.isolated(), "high");
+	test("without a level passes none, so the session keeps its own, and reports it", async () => {
+		const { entry, calls } = switchEntry("high");
 		const result = await methodsTable().switchModel!(entry, ["anthropic/opus"]);
-		expect(calls[0]!.level).toBe("high");
-		expect(result).toMatchObject({ thinkingLevel: "high" });
+		expect(calls).toEqual([{ model: reasoning, level: undefined }]);
+		expect(result).toEqual({ provider: "anthropic", id: "opus", thinkingLevel: "high" });
 	});
 
-	test("a selector suffix still beats the role level", async () => {
-		const { entry, calls } = switchEntry(Settings.isolated(), "high");
+	test("a selector suffix names the level when the picker does not", async () => {
+		const { entry, calls } = switchEntry("high");
 		await methodsTable().switchModel!(entry, ["anthropic/opus:low"]);
 		expect(calls[0]!.level).toBe("low");
 	});
 });
 
 describe("getModelBrowser switch defaults", () => {
-	test("carries the model default effort and the role level a bare switch applies", async () => {
+	test("carries the model default effort and effort map, and no role level", async () => {
 		const reasoning = {
 			provider: "anthropic",
 			id: "opus",
@@ -529,12 +532,12 @@ describe("getModelBrowser switch defaults", () => {
 		>;
 		expect(rows[0]).toMatchObject({
 			thinkingDefault: "medium",
-			roleThinking: "high",
 			thinkingEffortMap: { xhigh: "high" },
 		});
+		// A bare switch keeps the session's level: the role's level is not offered as a default.
+		expect(rows[0]).not.toHaveProperty("roleThinking");
 		expect(rows[1]).not.toHaveProperty("thinkingEffortMap");
 		expect(rows[1]).not.toHaveProperty("thinkingDefault");
-		expect(rows[1]).not.toHaveProperty("roleThinking");
 	});
 });
 
@@ -703,7 +706,8 @@ describe("session graph rows", () => {
 
 describe("transcript-rewriting rows", () => {
 	// One table set for both rows: the rewrite classification and the compaction gate.
-	// The broker records the session's compacting flag at each state broadcast.
+	// The broker records the compacting flag each state broadcast publishes (daemon-broker:
+	// a blocking or a background compaction).
 	const broadcasts: boolean[] = [];
 	const tables = createWebMethods({
 		settings: {} as never,
@@ -711,7 +715,9 @@ describe("transcript-rewriting rows", () => {
 		collab: {} as never,
 		broker: {
 			broadcastState: async (entry: SessionEntry) => {
-				broadcasts.push(entry.session.isCompacting);
+				broadcasts.push(
+					entry.session.isCompacting || entry.session.isBackgroundCompacting === true,
+				);
 			},
 		} as never,
 		materializeSession: async () => ({ alreadyPresent: true as const }),
@@ -792,7 +798,7 @@ describe("transcript-rewriting rows", () => {
 		expect(unknown).toMatchObject({ ok: false, failureKind: "invalid_request" });
 	});
 
-	test("compactEx and handoff publish the compacting state while the run is still in flight", async () => {
+	test("compactEx publishes the compacting state while the run is still in flight", async () => {
 		// The post-call state broadcast only lands after the run settles, so
 		// without a start broadcast browsers never saw compaction in progress.
 		const settle = Promise.withResolvers<void>();
@@ -802,17 +808,12 @@ describe("transcript-rewriting rows", () => {
 			isStreaming: false,
 			hasPostPromptWork: false,
 			isCompacting: false,
+			isBackgroundCompacting: false,
 			compact: async () => {
 				session.isCompacting = true;
 				await settle.promise;
 				session.isCompacting = false;
 				return { summary: "s", firstKeptEntryId: "e1" };
-			},
-			handoff: async () => {
-				session.isCompacting = true;
-				await settle.promise;
-				session.isCompacting = false;
-				return { document: "d" };
 			},
 			getContextUsage: () => undefined,
 			getContextBreakdown: () => undefined,
@@ -825,10 +826,32 @@ describe("transcript-rewriting rows", () => {
 		expect(broadcasts).toEqual([true]);
 		settle.resolve();
 		await compacting;
+	});
+
+	test("handoff runs the SDK's background `/compact handoff` and publishes it while in flight", async () => {
+		// SDK 19 replaced session.handoff(focus) with compact(focus, { mode: "handoff" }), which
+		// raises isBackgroundCompacting (not isCompacting) before its first await.
+		const settle = Promise.withResolvers<void>();
+		const calls: unknown[][] = [];
+		const session = {
+			isCompacting: false,
+			isBackgroundCompacting: false,
+			compact: async (...args: unknown[]) => {
+				calls.push(args);
+				session.isBackgroundCompacting = true;
+				await settle.promise;
+				session.isBackgroundCompacting = false;
+				return { summary: "## Goal\nship it", firstKeptEntryId: "e1", tokensBefore: 10 };
+			},
+		};
+		const entry = { session } as unknown as SessionEntry;
 		broadcasts.length = 0;
-		const handingOff = tables.methods.handoff!(entry, [undefined]);
+		const handingOff = tables.methods.handoff!(entry, ["focus on the api"]);
+		expect(calls).toEqual([["focus on the api", { mode: "handoff" }]]);
 		expect(broadcasts).toEqual([true]);
-		await handingOff;
+		settle.resolve();
+		// The answer keeps the `{ document }` shape browsers read for the success notice.
+		expect(await handingOff).toEqual({ document: "## Goal\nship it" });
 	});
 
 	test("a failed handoff republishes the cleared compacting state", async () => {
@@ -836,17 +859,18 @@ describe("transcript-rewriting rows", () => {
 		// kept "Compaction in progress…" up after the failure.
 		const session = {
 			isCompacting: false,
-			handoff: async () => {
-				session.isCompacting = true;
+			isBackgroundCompacting: false,
+			compact: async () => {
+				session.isBackgroundCompacting = true;
 				await Promise.resolve();
-				session.isCompacting = false;
-				throw new Error("Nothing to hand off (no messages yet)");
+				session.isBackgroundCompacting = false;
+				throw new Error("Handoff generation produced no content");
 			},
 		};
 		const entry = { session } as unknown as SessionEntry;
 		broadcasts.length = 0;
 		await expect(tables.methods.handoff!(entry, [undefined])).rejects.toThrow(
-			"Nothing to hand off",
+			"Handoff generation produced no content",
 		);
 		expect(broadcasts).toEqual([true, false]);
 	});

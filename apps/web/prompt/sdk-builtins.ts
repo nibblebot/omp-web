@@ -383,8 +383,8 @@ export const SDK_BUILTINS: readonly SdkBuiltin[] = [
 	{
 		name: "compact",
 		description: "Compact the conversation",
-		hint: "[soft|remote|snapcompact] [focus]",
-		subcommands: ["soft", "remote", "snapcompact"],
+		hint: "[soft|remote|snapcompact|handoff] [focus]",
+		subcommands: ["soft", "remote", "snapcompact", "handoff"],
 		sdkHandled: true,
 	},
 	{
@@ -396,7 +396,7 @@ export const SDK_BUILTINS: readonly SdkBuiltin[] = [
 	},
 	{
 		name: "handoff",
-		description: "Summarize the session into a handoff document and compact in place",
+		description: "Compact in the background with a handoff summary (alias for /compact handoff)",
 		hint: "[focus instructions]",
 		sdkHandled: true,
 	},

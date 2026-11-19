@@ -235,10 +235,10 @@ function modelPresetRoute(args: string): void {
 }
 
 /**
- * `/compact [soft|remote|snapcompact] [focus]`: mirrors the SDK's own
- * parseCompactArgs verdicts (compact-modes.ts) client-side — empty means the
+ * `/compact [soft|remote|snapcompact|handoff] [focus]`: mirrors the SDK's own
+ * parseCompactArgs verdicts (compact-modes.ts) client-side: empty means the
  * configured order, an unknown first token is focus text, snapcompact plus
- * focus is a usage error — so invalid input reports precisely instead of
+ * focus is a usage error, so invalid input reports precisely instead of
  * firing a compaction that means something else.
  */
 export function compactDispatch(
@@ -249,13 +249,18 @@ export function compactDispatch(
 	const spaceIndex = trimmed.search(/\s/);
 	const first = (spaceIndex === -1 ? trimmed : trimmed.slice(0, spaceIndex)).toLowerCase();
 	const rest = (spaceIndex === -1 ? "" : trimmed.slice(spaceIndex + 1)).trim();
-	const modes: Record<string, true> = { soft: true, remote: true, snapcompact: true };
+	const modes: Record<string, true> = {
+		soft: true,
+		remote: true,
+		snapcompact: true,
+		handoff: true,
+	};
 	if (!modes[first]) return { kind: "run", instructions: trimmed };
 	if (first === "snapcompact" && rest) {
 		return {
 			kind: "usage",
 			message:
-				"Usage: /compact [soft|remote|snapcompact] [focus] — /compact snapcompact takes no focus instructions (it archives history without an LLM summary).",
+				"Usage: /compact [soft|remote|snapcompact|handoff] [focus]. /compact snapcompact takes no focus instructions (it archives history without an LLM summary).",
 		};
 	}
 	return { kind: "run", mode: first, instructions: rest || undefined };
@@ -278,7 +283,10 @@ function compactRoute(args: string, delivery: "now" | "at-yield" = "now"): void 
 	}
 	const input = { mode: d.mode, instructions: d.instructions };
 	// The marker comes with the transcript resync that compaction triggers (HISTORY_RELOAD).
-	void (delivery === "at-yield" ? queueManualCompact(input) : runManualCompact(input));
+	// Handoff runs in the background without holding the turn, so it never waits for the yield (as in the terminal UI).
+	void (delivery === "at-yield" && d.mode !== "handoff"
+		? queueManualCompact(input)
+		: runManualCompact(input));
 }
 
 /** `/export [--themes] [path]`: `--themes` carries the web theme; a path is parsed so exportRoute can refuse it. */
@@ -455,12 +463,14 @@ export const LOCAL_COMMANDS: Record<string, (args: string) => void> = {
 		}
 		freshSession();
 	},
-	// Handoff compacts IN PLACE (session-maintenance.ts handoff commits a
+	// Handoff compacts IN PLACE (the SDK's `/compact handoff` commits a
 	// compaction entry; no new session file, same identity). The prose below
-	// reports the in-place outcome, not a new session. The call settles only after
-	// a oneshot LLM request over the whole context writes the document, so it gets
-	// the compaction modal's 5 minute deadline, not call()'s 30 second default
-	// (which reported "did not answer in time" while the handoff still committed).
+	// reports the in-place outcome, not a new session. It runs in the background:
+	// the live turn keeps going, and the call settles only after a oneshot LLM
+	// request over the whole context writes the document and the turn reaches its
+	// next boundary, so it gets the compaction modal's 5 minute deadline, not
+	// call()'s 30 second default (which reported "did not answer in time" while
+	// the handoff still committed).
 	handoff: (args) =>
 		void call("handoff", handoffArgs(args), MAINTENANCE_CALL_TIMEOUT_MS)
 			.then((result) => {

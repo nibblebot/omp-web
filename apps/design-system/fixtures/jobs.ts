@@ -278,7 +278,7 @@ export const jobDetails: Readonly<Record<string, JobDetailDto>> = {
 		exitCode: 0,
 		output: "412 pass\n0 fail\nRan 412 tests across 58 files. [73.00s]\n",
 		outputTruncated: true,
-		artifactId: "art_9f21",
+		artifactId: "12",
 	},
 	[JOB_IDS.tail]: {
 		command: "tail -f /var/log/app.log",

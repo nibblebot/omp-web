@@ -210,7 +210,8 @@ export function useGhostText(
 			(streaming, wasStreaming) => {
 				retire();
 				if (streaming || wasStreaming !== true) return;
-				if (settingValue<boolean>("composer.predictions") !== true || message() !== "") return;
+				// Unknown until the attach reads it: the SDK default (on); the session gates the call too.
+				if (!(settingValue<boolean>("composer.predictions") ?? true) || message() !== "") return;
 				const seq = predictSeq;
 				void call("predictNextMessage", [], NEXT_TIMEOUT_MS)
 					.then((reply) => {

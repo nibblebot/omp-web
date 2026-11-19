@@ -17,7 +17,7 @@ import {
  *
  * Pure domain helpers + thin SDK execution wrappers. No wire imports: this
  * module never touches lib/wire, apps/session/methods.ts, or client delivery.
- * It reuses the installed SDK 18.22.0 behavior (compact-modes grammar,
+ * It reuses the installed SDK 19.0.0 behavior (compact-modes grammar,
  * CompactOptions, shake types, wire-vision gate) instead of reimplementing it.
  */
 
@@ -46,7 +46,10 @@ export interface CompactionEligibilityContext {
 	 * images, so a text-only route cannot use it.
 	 */
 	visionCapable?: boolean;
-	/** Manual/automatic maintenance already owns the context. */
+	/**
+	 * Manual/automatic maintenance already owns the context, foreground or
+	 * background (a running `/compact handoff`): the SDK starts no second pass.
+	 */
 	compacting?: boolean;
 }
 
@@ -56,7 +59,8 @@ export interface CompactionEligibility {
 	/**
 	 * True when the run would interrupt a live turn. The SDK permits manual
 	 * compact during a turn (it aborts the turn itself), so this stays
-	 * eligible — the caller confirms before proceeding.
+	 * eligible; the caller confirms before proceeding. A background mode
+	 * (handoff) never interrupts: it applies at the turn's next boundary.
 	 */
 	interruptsTurn?: boolean;
 }
@@ -105,12 +109,12 @@ export function eligibilityFor(
 	if (!def) {
 		return {
 			eligible: false,
-			reason: `unsupported compaction mode "${mode}" (expected soft, remote, or snapcompact)`,
+			reason: `unsupported compaction mode "${mode}" (expected soft, remote, snapcompact, or handoff)`,
 		};
 	}
 	const refusal = sharedRefusal(ctx);
 	if (refusal) return refusal;
-	const interruptsTurn = ctx.streaming;
+	const interruptsTurn = ctx.streaming && def.background !== true;
 	if (def.name === "remote") {
 		if (ctx.providerSupportsRemote === true) return { eligible: true, interruptsTurn };
 		if (ctx.providerSupportsRemote === false) {
@@ -277,7 +281,8 @@ export async function executeCompaction(
 	const ctx = sessionEligibilityContext(session);
 	const gate = def ? eligibilityFor(def.name, ctx) : configuredOrderEligibility(ctx);
 	if (!gate.eligible) return { ok: false, error: gate.reason, failureKind: "unavailable" };
-	const interruptedTurn = session.isStreaming;
+	// A background mode (handoff) leaves the live turn running and applies at its next boundary.
+	const interruptedTurn = session.isStreaming && def?.background !== true;
 	try {
 		const options: CompactOptions = def ? { mode: def.name } : {};
 		const pending = session.compact(instructions, options);
@@ -422,7 +427,7 @@ export interface HandoffPreview {
 	leafId: string | null;
 	/** Recent-history size for anchor reconciliation. */
 	historyMessages: number | null;
-	/** True while a handoff document is being generated. */
+	/** True while a background `/compact handoff` (the SDK's only background mode) runs. */
 	handoffActive: boolean;
 	activeTurnPolicy: "snapshot-without-aborting-turn";
 	eligible: boolean;
@@ -435,29 +440,28 @@ export interface HandoffPreview {
 /**
  * Read-only handoff anchor: identity + recent-history count for the caller to
  * reconcile against its cursor/revision. Never mutates: it does not call
- * handoff() (which commits a compaction entry) and never starts a turn.
+ * compact(…, { mode: "handoff" }) (which commits a compaction entry) and never
+ * starts a turn. `gate` is the handoff mode's `eligibilityFor` verdict.
  */
-export function handoffPreview(session: AgentSession, focus?: string): HandoffPreview {
+export function handoffPreview(
+	session: AgentSession,
+	gate: CompactionEligibility,
+	focus?: string,
+): HandoffPreview {
 	let leafId: string | null = null;
 	try {
 		leafId = session.sessionManager.getLeafId() ?? null;
 	} catch {
 		leafId = null;
 	}
-	const historyMessages = session.messages.length;
-	const handoffActive = session.isGeneratingHandoff;
 	return {
 		sessionId: session.sessionId,
 		leafId,
-		historyMessages,
-		handoffActive,
+		historyMessages: session.messages.length,
+		handoffActive: session.isBackgroundCompacting,
 		activeTurnPolicy: "snapshot-without-aborting-turn",
-		eligible: !!session.model && !session.isCompacting && !session.hasPostPromptWork,
-		...(!session.model
-			? { reason: "No model selected for handoff." }
-			: session.isCompacting || session.hasPostPromptWork
-				? { reason: "Wait for context maintenance and post-prompt work to finish." }
-				: {}),
+		eligible: gate.eligible,
+		...(gate.reason !== undefined ? { reason: gate.reason } : {}),
 		keepRecentTokens: cfgCompaction.get(session.settings).keepRecentTokens,
 		...(focus !== undefined ? { focus } : {}),
 	};
@@ -471,7 +475,7 @@ export function sessionEligibilityContext(session: AgentSession): CompactionElig
 		modelApi: session.model?.api,
 		streaming: session.isStreaming,
 		hasPostPromptWork: session.hasPostPromptWork,
-		compacting: session.isCompacting,
+		compacting: session.isCompacting || session.isBackgroundCompacting,
 		providerSupportsRemote: canUseRemoteCompaction(
 			session.model,
 			resolveMethodSettings(settings, "remote"),
@@ -495,18 +499,20 @@ export interface CompactionSnapshot {
 export function compactionSnapshot(session: AgentSession): CompactionSnapshot {
 	const ctx = sessionEligibilityContext(session);
 	const breakdown = session.getContextBreakdown();
+	const eligibility: Record<CompactMode, CompactionEligibility> = {
+		soft: eligibilityFor("soft", ctx),
+		remote: eligibilityFor("remote", ctx),
+		snapcompact: eligibilityFor("snapcompact", ctx),
+		handoff: eligibilityFor("handoff", ctx),
+	};
 	return {
-		eligibility: {
-			soft: eligibilityFor("soft", ctx),
-			remote: eligibilityFor("remote", ctx),
-			snapcompact: eligibilityFor("snapcompact", ctx),
-		},
+		eligibility,
 		context: breakdown
 			? { usedTokens: breakdown.usedTokens, contextWindow: breakdown.contextWindow }
 			: null,
 		autoCompactionEnabled: session.autoCompactionEnabled,
-		active: session.isCompacting,
-		handoff: handoffPreview(session),
+		active: ctx.compacting === true,
+		handoff: handoffPreview(session, eligibility.handoff),
 		remotePolicy: "remote-then-soft",
 	};
 }

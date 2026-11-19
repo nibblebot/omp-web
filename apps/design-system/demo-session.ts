@@ -10,6 +10,8 @@ import type { ResumeCandidate } from "../web/store/resume";
 import type { GraphNode, GraphPage } from "../web/store/graph";
 import { type ChatItem, setState, state } from "../web/state";
 import { settleFiles, settleSessions, settleWorkspaceSessions } from "../web/store/roster";
+import { currentThinkingSelector } from "../web/usage/model-search";
+import { switchThinking } from "../web/usage/model-switch";
 import { addCalls, answerCommands, type CallHandlers } from "./session";
 import { upsertRosterEntry } from "./fixtures/command-bus";
 import { appSessions, appWorkspaceSessions } from "./fixtures/app-sessions";
@@ -125,12 +127,20 @@ function modelCalls(): CallHandlers {
 	// The picker's level (second argument) lands with the model, as the real call does.
 	const switchTo = (selector: string, picked?: string) => {
 		const { model, level: suffix } = modelFor(selector);
-		// The real server's order: the picker's level, a `:level` suffix, then the model's role level.
+		// The real server's order: the picker's level, a `:level` suffix, else the session keeps its
+		// own level fitted to the model, which is what the untouched slider shows.
+		const row = demoBrowserEntries.find(
+			(entry) => entry.provider === model.provider && entry.id === model.id,
+		);
+		const kept =
+			row &&
+			switchThinking(
+				row,
+				undefined,
+				currentThinkingSelector(state.autoThinking, state.thinkingLevel),
+			);
 		const level =
-			picked ??
-			suffix ??
-			demoBrowserEntries.find((row) => row.provider === model.provider && row.id === model.id)
-				?.roleThinking;
+			picked ?? suffix ?? (kept && kept.disabled === undefined ? kept.value : undefined);
 		setState({
 			model,
 			...(level ? { autoThinking: level === "auto" } : {}),

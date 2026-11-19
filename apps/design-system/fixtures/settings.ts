@@ -399,7 +399,7 @@ const sessionSettingsTabs: SettingsTab[] = [
 						label: "Composer Predictions",
 						description:
 							"After a completed turn, ask the active model to predict your next message and show it as ghost text in the empty composer; Tab or Right inserts it without sending. Extra usage: every completed turn sends one more billed request over the whole conversation (counted in /stats)",
-						value: false,
+						value: true,
 						type: "boolean",
 					}),
 					live({
@@ -858,7 +858,7 @@ const sessionSettingsTabs: SettingsTab[] = [
 						path: "tools.intentTracing",
 						label: "Intent Tracing",
 						description:
-							"Ask the agent to describe the intent of each tool call before executing it",
+							"Ask the agent to describe the intent of each tool call before executing it. Unset: on in the interactive TUI, off in print, RPC, ACP, and SDK sessions",
 						value: true,
 						type: "boolean",
 					}),

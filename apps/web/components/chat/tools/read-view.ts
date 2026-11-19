@@ -38,7 +38,7 @@ export function isMarkitDocument(path: string): boolean {
 
 /** Hashline file header the SDK prepends to numbered reads: `[path#TAG]`. */
 const HASHLINE_HEADER = /^\[.+#[0-9a-z]+\]$/i;
-/** Trailing read notices: `[N more lines in file. Use :M to continue]`, `[Showing line N (partial, ...)]`. */
+/** Trailing read notices: `[N more lines in file. Use :M- to continue]`, `[Showing line N (partial, ...)]`. */
 const READ_NOTICE = /^\[(?:\d+ more lines in (?:file|listing)\b|Showing line \d+ \(partial)/;
 
 /** One displayed row of a read result. */

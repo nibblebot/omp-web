@@ -9,10 +9,20 @@ import { getModelPresetNames } from "@oh-my-pi/pi-coding-agent/config/model-pres
 import { resolveModelRoleValue } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
 import { cfgModelRoleStorage } from "@oh-my-pi/pi-coding-agent/config/model-settings";
 import {
-	daemonClientForProject,
-	type DaemonBrokerClient,
-} from "@oh-my-pi/pi-coding-agent/launch/client";
-import type { DaemonSnapshot } from "@oh-my-pi/pi-tui/tools/daemon";
+	canonicalProjectDir,
+	daemonClient,
+	probeDaemon,
+} from "@oh-my-pi/pi-coding-agent/daemon/client";
+import {
+	type DaemonClient,
+	projectScope,
+	type UnitScope,
+	type UnitSnapshot,
+} from "@oh-my-pi/pi-coding-agent/daemon/protocol";
+import {
+	isSharedBrowserUnit,
+	restartSharedBrowser,
+} from "@oh-my-pi/pi-coding-agent/tools/browser/shared-daemon";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import type { SessionStats } from "@oh-my-pi/pi-coding-agent/session/agent-session-types";
 import { buildAvailableSlashCommands } from "@oh-my-pi/pi-coding-agent/slash-commands/available-commands";
@@ -33,12 +43,13 @@ import { broadcast, broadcastTo } from "./client-delivery";
 import { openDialogIds } from "./ui-context";
 
 // ---------------------------------------------------------------------------
-// Session state snapshots + the omp hub daemon-broker polling/control client:
-// `state` frames (prime + post-mutation) are built from live session getters;
-// the daemons roster is polled from the bound project's broker every
-// DAEMON_POLL_MS and broadcast only when its serialized form changes, or on a
-// DAEMON_HEARTBEAT_MS heartbeat, so late joiners and dropped frames converge.
-// The poll runs only while at least one stream is live.
+// Session state snapshots + the daemons roster polling/control client over the
+// SDK's per-user omp daemon: `state` frames (prime + post-mutation) are built
+// from live session getters; the daemons roster (the named services in the
+// bound project's scope) is polled every DAEMON_POLL_MS and broadcast only when
+// its serialized form changes, or on a DAEMON_HEARTBEAT_MS heartbeat, so late
+// joiners and dropped frames converge. The poll runs only while at least one
+// stream is live.
 // ---------------------------------------------------------------------------
 
 /**
@@ -55,6 +66,54 @@ export function createDaemonRosterGate(
 		if (last && last.serialized === serialized && now - last.sentAt < heartbeatMs) return false;
 		last = { serialized, sentAt: now };
 		return true;
+	};
+}
+
+/**
+ * Unit kind of a named service: what the SDK's launch/services.ts starts (bash
+ * services) and the project-shared browser runs as. The roster lists only these:
+ * the daemon's module units (`lsp`, `blob`, ...) restart only by being opened
+ * again and keep no output log, and the session-scoped units are `external`
+ * registrations of this process's own PTYs and eval kernels, which the daemon
+ * can neither stop nor restart.
+ */
+const SERVICE_KIND = "proc";
+
+/**
+ * The daemon unit a roster entry (`projectDir`, `name`) addresses: the named
+ * service in the project scope of `projectDir`, the identity launch/services.ts
+ * gives it.
+ */
+export async function serviceUnitRef(
+	projectDir: string,
+	name: string,
+): Promise<{ kind: string; scope: UnitScope; key: string }> {
+	return {
+		kind: SERVICE_KIND,
+		scope: projectScope(await canonicalProjectDir(projectDir)),
+		key: name,
+	};
+}
+
+/** A service unit as a roster entry; `projectDir` is the directory the entry is addressed by. */
+export function daemonInfoFromUnit(projectDir: string, unit: UnitSnapshot): DaemonInfo {
+	const hold = unit.policy.hold;
+	return {
+		name: unit.key,
+		id: unit.id,
+		projectDir,
+		state: unit.state,
+		pid: unit.pids[0],
+		createdAt: unit.createdAt,
+		startedAt: unit.startedAt,
+		readyAt: unit.readyAt,
+		exitedAt: unit.exitedAt,
+		exitCode: unit.exitCode,
+		restartCount: unit.restartCount,
+		owner: unit.owner,
+		// A detached service is persistent too, as the launch broker before the daemon reported it.
+		persist: hold === "persist" || hold === "detached",
+		detached: hold === "detached",
 	};
 }
 
@@ -75,11 +134,16 @@ export interface DaemonBroker {
 	buildStateSnapshot(entry: SessionEntry, stats?: SessionStats): WebSessionState;
 	broadcastState(entry: SessionEntry, withStats?: boolean): Promise<void>;
 	broadcastAvailableCommands(entry: SessionEntry): Promise<void>;
-	daemonInfoWithEndpoint(
-		client: DaemonBrokerClient,
-		dir: string,
-		snap: DaemonSnapshot,
-	): Promise<DaemonInfo>;
+	/** Log tail (or head) of one roster entry's service. */
+	daemonLogs(
+		projectDir: string,
+		name: string,
+		options: { lines: number; head: boolean; grep?: string },
+	): Promise<{ text: string; cursor: number; state: string }>;
+	/** Stop one roster entry's service; answers its entry after the stop. */
+	stopDaemon(projectDir: string, name: string, timeoutMs: number): Promise<DaemonInfo>;
+	/** Restart one roster entry's service; answers its entry after the restart. */
+	restartDaemon(projectDir: string, name: string): Promise<DaemonInfo>;
 	startDaemonPoll(): void;
 	stopDaemonPoll(): void;
 }
@@ -207,7 +271,8 @@ export function createDaemonBroker(deps: DaemonBrokerDeps): DaemonBroker {
 			runActive: session.isRunActive,
 			// Dialogs only: an extension's status or widget never makes the session look blocked.
 			pendingUiRequestIds: openDialogIds(entry),
-			isCompacting: session.isCompacting,
+			// A background `/compact handoff` (SDK 19.0.0) leaves isCompacting false; browsers still show it as compacting.
+			isCompacting: session.isCompacting || session.isBackgroundCompacting,
 			sessionFile: session.sessionFile,
 			...(session.sessionManager.isSessionOnDisk() ? { sessionPersisted: true as const } : {}),
 			sessionId: session.sessionId,
@@ -250,67 +315,59 @@ export function createDaemonBroker(deps: DaemonBrokerDeps): DaemonBroker {
 	const DAEMON_HEARTBEAT_MS = 30_000;
 	const rosterGate = createDaemonRosterGate(DAEMON_HEARTBEAT_MS);
 	let daemonPoll: ReturnType<typeof setInterval> | undefined;
+	/**
+	 * The non-spawning daemon connection the poll lists over, kept across ticks
+	 * and dropped on a failure or when the poll stops. Like `omp ps`, listing
+	 * never starts the daemon; the controls go through the SDK's shared client,
+	 * which does, so it re-adopts detached services before acting on them.
+	 */
+	let rosterClient: Promise<DaemonClient | undefined> | undefined;
 
-	function daemonInfo(projectDir: string, snap: DaemonSnapshot): DaemonInfo {
-		return {
-			name: snap.name,
-			id: snap.id,
-			projectDir,
-			state: snap.state,
-			pid: snap.pid,
-			createdAt: snap.createdAt,
-			startedAt: snap.startedAt,
-			readyAt: snap.readyAt,
-			exitedAt: snap.exitedAt,
-			exitCode: snap.exitCode,
-			restartCount: snap.restartCount,
-			owner: snap.owner,
-			persist: snap.persist,
-			detached: snap.detached,
-		};
+	function dropRosterClient(): void {
+		const pending = rosterClient;
+		rosterClient = undefined;
+		void pending?.then((client) => client?.close());
 	}
 
 	/**
-	 * Per-daemon ready endpoint cache keyed by projectDir+name. Daemon ids are
-	 * stable across restarts and change only when a NEW daemon record is started
-	 * (new spec), so id equality invalidates stale specs.
+	 * Per-daemon ready endpoint cache keyed by projectDir+name. Unit ids are
+	 * stable across restarts of a service and change only when a new unit
+	 * replaces it (new spec), so id equality invalidates stale specs.
 	 */
 	const readyEndpointCache = new Map<string, { id: string; port?: number; host?: string }>();
 
 	/**
-	 * Resolve a daemon's ready host/port from its launch spec via the broker
-	 * describe op, cached by daemon id. Any failure (daemon died between list and
-	 * describe, broker hiccup) resolves undefined without propagating; the next
+	 * Resolve a service's ready host/port from its launch spec via the daemon's
+	 * describe op, cached by unit id. Any failure (service gone between list and
+	 * describe, daemon hiccup) resolves undefined without propagating; the next
 	 * poll tick retries.
 	 */
 	async function readyEndpointFor(
-		client: DaemonBrokerClient,
+		client: DaemonClient,
 		dir: string,
-		snap: DaemonSnapshot,
+		unit: UnitSnapshot,
 	): Promise<{ port?: number; host?: string } | undefined> {
-		const key = daemonsKey({ projectDir: dir, name: snap.name });
+		const key = daemonsKey({ projectDir: dir, name: unit.key });
 		const cached = readyEndpointCache.get(key);
-		if (cached?.id === snap.id) return cached;
+		if (cached?.id === unit.id) return cached;
 		try {
-			const result = await client.request({ op: "describe", name: snap.name });
-			if (result.op !== "describe") return undefined;
-			const ready = result.spec.ready;
-			const endpoint = { id: snap.id, port: ready?.port, host: ready?.host };
+			const ready = (await client.request({ op: "describe", unit: unit.id })).proc?.ready;
+			const endpoint = { id: unit.id, port: ready?.port, host: ready?.host };
 			readyEndpointCache.set(key, endpoint);
 			return endpoint;
 		} catch {
-			// Daemon died between list and describe, or broker hiccup: retry next tick.
+			// Service gone between list and describe, or daemon hiccup: retry next tick.
 			return undefined;
 		}
 	}
 
 	async function daemonInfoWithEndpoint(
-		client: DaemonBrokerClient,
+		client: DaemonClient,
 		dir: string,
-		snap: DaemonSnapshot,
+		unit: UnitSnapshot,
 	): Promise<DaemonInfo> {
-		const info = daemonInfo(dir, snap);
-		const endpoint = await readyEndpointFor(client, dir, snap);
+		const info = daemonInfoFromUnit(dir, unit);
+		const endpoint = await readyEndpointFor(client, dir, unit);
 		if (endpoint?.port !== undefined) {
 			info.readyPort = endpoint.port;
 			info.readyHost = endpoint.host ?? "127.0.0.1";
@@ -319,29 +376,33 @@ export function createDaemonBroker(deps: DaemonBrokerDeps): DaemonBroker {
 	}
 
 	/**
-	 * Poll the daemon broker for the bound cwd and broadcast the roster when it
-	 * changes, or on the heartbeat (see createDaemonRosterGate). A broker failure
-	 * yields an empty roster, which is broadcast once on transition, not every tick.
+	 * List the named services of the bound cwd's project scope (the `list`
+	 * launch/services.ts runs for the session's own services) and broadcast the
+	 * roster when it changes, or on the heartbeat (see createDaemonRosterGate).
+	 * No running daemon, or a daemon failure, yields an empty roster, which is
+	 * broadcast once on transition, not every tick.
 	 */
 	async function refreshDaemons(): Promise<void> {
 		const dir = deps.config.cwd;
-		const merged = new Map<string, DaemonInfo>();
+		let roster: DaemonInfo[] = [];
+		const pending = (rosterClient ??= probeDaemon());
 		try {
-			const client = await daemonClientForProject(dir);
-			const result = await client.request({ op: "list" });
-			// Daemon names are unique per project dir only; key by
-			// projectDir+name so same-named daemons in different projects both
-			// reach the roster (the web client uses the same identity).
-			if (result.op === "list") {
-				// Describe calls run concurrently; insertion keeps the broker's order.
-				const infos = await Promise.all(
-					result.daemons.map((snap) => daemonInfoWithEndpoint(client, dir, snap)),
-				);
-				for (const info of infos)
-					merged.set(daemonsKey({ projectDir: dir, name: info.name }), info);
+			const client = await pending;
+			if (client) {
+				const { units } = await client.request({
+					op: "list",
+					scope: projectScope(await canonicalProjectDir(dir)),
+					kind: SERVICE_KIND,
+				});
+				// Describe calls run concurrently; the daemon's order (live units first) is kept.
+				roster = await Promise.all(units.map((unit) => daemonInfoWithEndpoint(client, dir, unit)));
+			} else if (rosterClient === pending) {
+				// No daemon runs: probe again next tick.
+				rosterClient = undefined;
 			}
 		} catch {
-			// Broker unreachable (not started / shut down): empty roster.
+			// The daemon went away mid-request: empty roster, a fresh probe next tick.
+			if (rosterClient === pending) dropRosterClient();
 		}
 		// Drop cached endpoints for project dirs that left the roster scope. The
 		// \u0000 separator cannot appear in paths, so a plain prefix check is
@@ -350,8 +411,53 @@ export function createDaemonBroker(deps: DaemonBrokerDeps): DaemonBroker {
 		for (const key of [...readyEndpointCache.keys()]) {
 			if (!dirPrefixes.some((prefix) => key.startsWith(prefix))) readyEndpointCache.delete(key);
 		}
-		const roster = [...merged.values()];
 		if (rosterGate(roster, Date.now())) broadcast({ type: "daemons", daemons: roster });
+	}
+
+	async function daemonLogs(
+		projectDir: string,
+		name: string,
+		options: { lines: number; head: boolean; grep?: string },
+	): Promise<{ text: string; cursor: number; state: string }> {
+		const client = await daemonClient();
+		const result = await client.request({
+			op: "logs",
+			unit: await serviceUnitRef(projectDir, name),
+			lines: options.lines,
+			head: options.head,
+			grep: options.grep,
+			follow: false,
+			timeoutMs: 30_000,
+		});
+		return { text: result.text, cursor: result.cursor, state: result.unit.state };
+	}
+
+	async function stopDaemon(
+		projectDir: string,
+		name: string,
+		timeoutMs: number,
+	): Promise<DaemonInfo> {
+		const client = await daemonClient();
+		const { unit } = await client.request({
+			op: "stop",
+			unit: await serviceUnitRef(projectDir, name),
+			timeoutMs,
+		});
+		return daemonInfoWithEndpoint(client, projectDir, unit);
+	}
+
+	async function restartDaemon(projectDir: string, name: string): Promise<DaemonInfo> {
+		const client = await daemonClient();
+		const { unit } = await client.request({
+			op: "describe",
+			unit: await serviceUnitRef(projectDir, name),
+		});
+		// As `omp ps` restarts it: the project-shared browser goes through its
+		// profile claim, so Chromium does not reopen the previous process's pages.
+		const restarted = isSharedBrowserUnit(unit)
+			? await restartSharedBrowser(unit)
+			: (await client.request({ op: "restart", unit: unit.id })).unit;
+		return daemonInfoWithEndpoint(client, projectDir, restarted);
 	}
 
 	function startDaemonPoll(): void {
@@ -363,13 +469,16 @@ export function createDaemonBroker(deps: DaemonBrokerDeps): DaemonBroker {
 		if (!daemonPoll) return;
 		clearInterval(daemonPoll);
 		daemonPoll = undefined;
+		dropRosterClient();
 	}
 
 	return {
 		buildStateSnapshot,
 		broadcastState,
 		broadcastAvailableCommands,
-		daemonInfoWithEndpoint,
+		daemonLogs,
+		stopDaemon,
+		restartDaemon,
 		startDaemonPoll,
 		stopDaemonPoll,
 	};

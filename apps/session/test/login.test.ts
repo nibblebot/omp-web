@@ -243,6 +243,41 @@ describe("namespaced OAuth login through production browser-socket dialogs", () 
 		},
 	);
 
+	test("only the SDK's riskAcknowledgement prompt reaches the browser before the sign-in URL", async () => {
+		let accepted = "";
+		provider(async (callbacks) => {
+			accepted = await callbacks.onPrompt({
+				message: "Accept the risk",
+				placeholder: "yes",
+				riskAcknowledgement: true,
+			});
+			// An unmarked prompt ahead of onAuth (Kiro's login-method menu) has no web control.
+			await callbacks.onPrompt({ message: "Select login method", placeholder: "1" });
+			return {
+				access: "must-not-be-stored",
+				refresh: "must-not-be-stored",
+				expires: Date.now() + 60_000,
+			};
+		});
+		const result = loginWithCallbacks(entry, PROVIDER, auth, async () => {
+			throw new Error("must not refresh");
+		});
+		const rejected = result.catch((error: unknown) => error);
+		const request = received[0];
+		if (request?.type !== "login_code_request") throw new Error("missing risk prompt");
+		expect(request).toMatchObject({ title: "Accept the risk", placeholder: "yes" });
+		const pending = pendingCodeInputs.get(request.requestId)!;
+		pendingCodeInputs.delete(request.requestId);
+		pending.resolve("yes");
+		expect(await rejected).toMatchObject({
+			message: expect.stringContaining("not supported in the web UI"),
+		});
+		expect(accepted).toBe("yes");
+		expect(received.map((frame) => frame.type)).toEqual(["login_code_request"]);
+		expect(pendingCodeInputs.size).toBe(0);
+		expect(auth.credentials.has(CREDENTIAL_PROVIDER)).toBe(false);
+	});
+
 	test("empty login result is not fake success and cannot refresh discovery", async () => {
 		provider(async () => "");
 		await expect(

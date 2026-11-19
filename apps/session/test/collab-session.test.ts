@@ -49,7 +49,9 @@ function stubBroker() {
 				calls.push({ withStats });
 			},
 			broadcastAvailableCommands: async () => {},
-			daemonInfoWithEndpoint: async () => ({}) as never,
+			daemonLogs: async () => ({}) as never,
+			stopDaemon: async () => ({}) as never,
+			restartDaemon: async () => ({}) as never,
 			startDaemonPoll: () => {},
 			stopDaemonPoll: () => {},
 		},

@@ -338,11 +338,12 @@ describe("buildSettingsModel", () => {
 			buildSettingsModel(fakeSession, ["dark", "light"])
 				.tabs.find((tab) => tab.id === "interaction")
 				?.groups.find((group) => group.name === "Input");
-		lookup("composer.predictions")!.unset(Settings.instance);
+		lookup("composer.predictions")!.set(Settings.instance, false);
 		expect(inputGroup()?.items.map((item) => item.path)).not.toContain(
 			"composer.predictionAlternatives",
 		);
-		lookup("composer.predictions")!.set(Settings.instance, true);
+		// Composer Predictions is on by default (SDK 19.0.0).
+		lookup("composer.predictions")!.unset(Settings.instance);
 		const row = inputGroup()?.items.find((item) => item.path === "composer.predictionAlternatives");
 		expect(row).toMatchObject({
 			label: "Prediction Alternatives",
@@ -350,7 +351,6 @@ describe("buildSettingsModel", () => {
 			value: false,
 			view: { effect: "live" },
 		});
-		lookup("composer.predictions")!.unset(Settings.instance);
 	});
 
 	test("the SDK risk note reaches the row as warning", () => {

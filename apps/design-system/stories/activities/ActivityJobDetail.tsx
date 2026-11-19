@@ -37,7 +37,7 @@ export default defineStory({
 		{
 			name: "Detail mode, settled job",
 			description:
-				"A finished command: exit code, the result text, a note that the output was cut, and the artifact holding the full output. No Cancel.",
+				"A finished command: exit code, the result text, a note that the output was cut, and the local:// file holding the full output. No Cancel.",
 			seed: () => {
 				seedActivities("detail");
 				seedJobs();

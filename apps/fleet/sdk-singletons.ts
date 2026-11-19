@@ -50,7 +50,9 @@ export function ensureSettings(): Promise<Settings> {
 /**
  * The process-global auth storage and ModelRegistry over discoverAuthStorage
  * (the agent dir's auth DB). Created once and shared by concurrent callers. A
- * failed creation is not cached, so the next caller retries.
+ * failed creation is not cached, so the next caller retries. A browser request
+ * waits on it, so an unreachable auth broker fails at once rather than hold the
+ * request for the SDK's 30 s startup retry (its default for non-interactive hosts).
  */
 export function ensureModelRegistry(): Promise<SdkModelRegistry> {
 	if (modelRegistryInit === null) {
@@ -59,7 +61,9 @@ export function ensureModelRegistry(): Promise<SdkModelRegistry> {
 			const [{ discoverAuthStorage, ModelRegistry }, { getAgentDir }, settings] = await Promise.all(
 				[import("@oh-my-pi/pi-coding-agent"), import("@oh-my-pi/pi-utils"), ensureSettings()],
 			);
-			const authStorage = await discoverAuthStorage(getAgentDir());
+			const authStorage = await discoverAuthStorage(getAgentDir(), {
+				retryUnreachableBroker: false,
+			});
 			return { authStorage, registry: new ModelRegistry(authStorage, undefined, { settings }) };
 		})();
 		modelRegistryInit = init;

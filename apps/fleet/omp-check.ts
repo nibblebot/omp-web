@@ -43,7 +43,9 @@ export async function checkOmpSetup(agentDir?: string): Promise<OmpSetupStatus> 
 				import("@oh-my-pi/pi-coding-agent/config/model-settings"),
 			]);
 		const dir = agentDir ?? getAgentDir();
-		const authStorage = await discoverAuthStorage(dir);
+		// A user waits on this probe (TTY offer, web first-run panel): an unreachable auth broker
+		// fails at once, not after the SDK's 30 s startup retry for non-interactive hosts.
+		const authStorage = await discoverAuthStorage(dir, { retryUnreachableBroker: false });
 		const settings = await Settings.loadReadOnly({ agentDir: dir });
 		const registry = new ModelRegistry(authStorage, undefined, { settings });
 		await registry.awaitBackgroundRefresh();

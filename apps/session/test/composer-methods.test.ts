@@ -48,10 +48,23 @@ describe("composer ghost-text RPC gating", () => {
 		);
 	});
 
-	test("predictNextMessage answers null while composer.predictions is off (default)", async () => {
+	test("predictNextMessage answers null while composer.predictions is off, even with a model", async () => {
 		const settings = Settings.isolated();
+		// On by default since SDK 19.0.0; the user turned it off.
+		expect(cfgComposerPredictions.get(settings)).toBe(true);
+		cfgComposerPredictions.set(settings, false);
 		const methods = createComposerMethods();
-		expect(await methods.predictNextMessage!(entryWith(settings), [])).toEqual({ text: null });
+		const entry = {
+			session: {
+				settings,
+				model: { provider: "test", id: "model" },
+				isStreaming: false,
+				isCompacting: false,
+			},
+		};
+		expect(await methods.predictNextMessage!(entry as unknown as SessionEntry, [])).toEqual({
+			text: null,
+		});
 	});
 
 	test("predictNextMessage answers null without a model even when enabled", async () => {
