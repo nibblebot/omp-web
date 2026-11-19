@@ -34,6 +34,8 @@ export interface SessionEntry {
 			/** The dialog as sent, so a client that attaches later is primed with it. */
 			method?: string;
 			params?: unknown;
+			/** Waits for a browser: kept with none attached and when the last one detaches (the ask form). */
+			awaitsBrowser?: true;
 			resolve: (value: unknown) => void;
 			reject: (err: Error) => void;
 		}

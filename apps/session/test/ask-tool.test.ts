@@ -13,9 +13,11 @@
  * `browserStreamCount`, wired into ui-context by index.ts), which the session's
  * local `/ws` consumer set never sees, so presence and delivery are covered
  * over a local stream, over the callback pair alone, and with nothing attached
- * (a reject, never a hang). This file runs the real pinned AskTool against the
- * session's browser UI context with a frame tap playing the browser: it answers
- * the `formDialog` ui_request exactly like index.ts's ui_response dispatch.
+ * (the form waits: a browser that attaches later is primed with it and answers
+ * it, and the last tab closing does not end it). This file runs the real pinned
+ * AskTool against the session's browser UI context with a frame tap playing the
+ * browser: it answers the `formDialog` ui_request exactly like index.ts's
+ * ui_response dispatch.
  *
  * The same tool call then covers the form dialog's contract: the structured form on the
  * wire, the SDK's answer text and details, notes on chosen options, cancel, the timeout
@@ -37,7 +39,9 @@ import { initSdkTuiGlobals } from "../sdk-tui-globals";
 import {
 	buildUiContext,
 	cancelEntryUiRequests,
+	hasBrowserUiClient,
 	pendingUiRequestFrames,
+	rejectStreamUiRequests,
 	setCallbackBrowserStreamCount,
 } from "../ui-context";
 import { setOnFrameTap, streams, type ClientConsumer } from "../client-delivery";
@@ -129,7 +133,8 @@ let respond: Responder = () => SUBMIT_REDIS;
  * ui_response dispatch does (drop the pending entry, resolve its promise with
  * the raw answer the web form would submit; `undefined` is a cancel). broadcastTo
  * taps every frame whether or not local streams are attached, the same seam
- * index.ts uses to mirror frames to the callback pair's browsers.
+ * index.ts uses to mirror frames to the callback pair's browsers (and the fleet's
+ * control stream), so the form is only answered while a browser is present.
  */
 const answerFormAsBrowser: NonNullable<Parameters<typeof setOnFrameTap>[0]> = (frame) => {
 	if (frame.type !== "ui_request") return;
@@ -138,7 +143,7 @@ const answerFormAsBrowser: NonNullable<Parameters<typeof setOnFrameTap>[0]> = (f
 	capturedForm = frame.params as UiFormParams;
 	presented.resolve();
 	const answer = respond(capturedForm);
-	if (answer === HOLD) return;
+	if (answer === HOLD || !hasBrowserUiClient(entry)) return;
 	const pending = entry.pendingUiRequests.get(frame.id);
 	if (!pending) return;
 	entry.pendingUiRequests.delete(frame.id);
@@ -295,9 +300,79 @@ describe("ask tool over the session's browser UI context", () => {
 		});
 	});
 
-	test("no attached browser rejects instead of hanging", async () => {
+	/**
+	 * A browser that attaches now: index.ts primes it with the open dialogs, and it answers the
+	 * form the way the ui_response dispatch does. Returns the id it was primed with.
+	 */
+	function attachLateBrowserAndAnswer(answer: unknown): string {
+		const frames = pendingUiRequestFrames(entry);
+		expect(frames).toEqual([
+			{ type: "ui_request", id: expect.any(String), method: "formDialog", params: capturedForm },
+		]);
+		const frame = frames[0];
+		if (frame?.type !== "ui_request") throw new Error("no open form to prime");
+		const id = frame.id;
+		const pending = entry.pendingUiRequests.get(id)!;
+		entry.pendingUiRequests.delete(id);
+		pending.resolve(answer);
+		return id;
+	}
+
+	test("with no browser attached the form waits, and a browser that attaches later answers it", async () => {
 		await withBrowserPresence({ localStream: false, callbackBrowsers: 0 }, async () => {
-			await expect(runAskTool()).rejects.toThrow("No connected client to answer the UI request");
+			respond = () => HOLD;
+			const run = runAskTool();
+			// The form opened with nobody watching: it rode the control mirror (the fleet's blocked
+			// signal) and stays pending instead of failing the tool call.
+			await presented.promise;
+			expect(entry.pendingUiRequests.size).toBe(1);
+
+			attachLateBrowserAndAnswer(SUBMIT_REDIS);
+			const { texts } = await run;
+			expect(texts).toEqual([`User answers:\n${JSON.stringify(REDIS_DATA, null, 2)}`]);
+			expect(entry.pendingUiRequests.size).toBe(0);
+		});
+	});
+
+	test("closing the last tab mid-ask keeps the form, and a reattach is primed with it", async () => {
+		await withBrowserPresence({ localStream: true, callbackBrowsers: 0 }, async () => {
+			respond = () => HOLD;
+			const ended: string[] = [];
+			setOnFrameTap((frame) => {
+				if (frame.type === "ui_request_end") ended.push(frame.id);
+				answerFormAsBrowser(frame);
+			});
+			const run = runAskTool();
+			await presented.promise;
+
+			// The only tab closes: client-delivery's detach hook runs with nothing left attached.
+			streams.delete(consumer);
+			rejectStreamUiRequests(entry, consumer, "client closed");
+			expect(entry.pendingUiRequests.size).toBe(1);
+			expect(ended).toEqual([]);
+
+			const id = attachLateBrowserAndAnswer(SUBMIT_REDIS);
+			const { texts } = await run;
+			expect(texts).toEqual([`User answers:\n${JSON.stringify(REDIS_DATA, null, 2)}`]);
+			expect(ended).not.toContain(id);
+		});
+	});
+
+	test("Stop with no browser attached cancels the waiting form", async () => {
+		await withBrowserPresence({ localStream: false, callbackBrowsers: 0 }, async () => {
+			respond = () => HOLD;
+			const ended: string[] = [];
+			const opened: string[] = [];
+			setOnFrameTap((frame) => {
+				if (frame.type === "ui_request") opened.push(frame.id);
+				if (frame.type === "ui_request_end") ended.push(frame.id);
+				answerFormAsBrowser(frame);
+			});
+			const run = runAskTool();
+			await presented.promise;
+			cancelEntryUiRequests(entry);
+			await expect(run).rejects.toThrow(/cancel/i);
+			expect(ended).toEqual(opened);
 			expect(entry.pendingUiRequests.size).toBe(0);
 		});
 	});
@@ -517,7 +592,8 @@ describe("a collab guest answering the form", () => {
 
 			const { texts } = await runAskTool();
 
-			// The walk never reached the web: no formDialog frame was needed for the guest.
+			// No browser was there to answer the waiting web form; the guest's walk did, and ended it.
+			expect(entry.pendingUiRequests.size).toBe(0);
 			expect(drafts).toEqual([
 				{
 					kind: "select",

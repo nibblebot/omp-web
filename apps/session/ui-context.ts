@@ -48,7 +48,10 @@ import { wrapTerminalHooks } from "./browser-ui";
 // session's attached streams (production browsers ride the callback pair, so
 // the target set may be empty), and are rejected when every targeted stream
 // has closed with no callback-pair browser attached, and on session close /
-// server shutdown.
+// server shutdown. The ask tool's form is the exception: it registers with no
+// browser attached and outlives its last tab, waiting for the next client
+// that attaches (priming sends it the open form) until it is answered,
+// stopped or timed out.
 // ---------------------------------------------------------------------------
 
 let nextUiRequestId = 1;
@@ -125,11 +128,21 @@ interface DialogOutcome {
 	peer?: number;
 }
 
+/** How a dialog treats an absent browser. */
+interface WebDialogOptions {
+	/**
+	 * Register and wait even with no browser attached, and survive the last one closing: the
+	 * next client that attaches is primed with it. Without it the web side fails at once.
+	 */
+	awaitBrowser?: boolean;
+}
+
 function runDialog(
 	entry: SessionEntry,
 	method: string,
 	params: unknown,
 	signal: AbortSignal,
+	options: WebDialogOptions = {},
 ): Promise<unknown> {
 	const { promise, resolve, reject } = Promise.withResolvers<unknown>();
 	if (signal.aborted) {
@@ -165,9 +178,15 @@ function runDialog(
 	const startWeb = (): void => {
 		if (settled) return;
 		webActive = true;
-		webUiRequest(entry, method, params, (id) => {
-			webId = id;
-		}).then(
+		webUiRequest(
+			entry,
+			method,
+			params,
+			(id) => {
+				webId = id;
+			},
+			options,
+		).then(
 			(value) => {
 				webActive = false;
 				settle({ value, by: adapter?.hostName });
@@ -201,7 +220,7 @@ function runDialog(
 	};
 
 	if (adapter) {
-		if (hasBrowserUiClient(entry)) startWeb();
+		if (options.awaitBrowser || hasBrowserUiClient(entry)) startWeb();
 		startGuests(adapter);
 	} else {
 		startWeb();
@@ -238,6 +257,7 @@ export function webUiRequest(
 	method: string,
 	params: unknown,
 	onRegistered?: (id: string) => void,
+	options: WebDialogOptions = {},
 ): Promise<unknown> {
 	const targets = new Set<ClientConsumer>();
 	for (const stream of streams) {
@@ -245,11 +265,18 @@ export function webUiRequest(
 	}
 	// A callback-only request registers with an empty target set on purpose:
 	// the frame still rides the broadcast mirror to the pair's browsers.
-	if (!hasBrowserUiClient(entry))
+	if (!options.awaitBrowser && !hasBrowserUiClient(entry))
 		return Promise.reject(new WebClientGoneError("No connected client to answer the UI request"));
 	const id = `ui${nextUiRequestId++}`;
 	const { promise, resolve, reject } = Promise.withResolvers<unknown>();
-	entry.pendingUiRequests.set(id, { streams: targets, method, params, resolve, reject });
+	entry.pendingUiRequests.set(id, {
+		streams: targets,
+		method,
+		params,
+		...(options.awaitBrowser ? { awaitsBrowser: true as const } : {}),
+		resolve,
+		reject,
+	});
 	onRegistered?.(id);
 	broadcastTo(entry.handle, { type: "ui_request", id, method, params });
 	return promise;
@@ -717,12 +744,12 @@ export function rejectStreamUiRequests(
 ): void {
 	for (const [id, p] of entry.pendingUiRequests) {
 		p.streams.delete(stream);
-		// A pending request survives while a callback-pair browser is attached.
-		if (p.streams.size === 0 && !hasBrowserUiClient(entry)) {
-			p.reject(new WebClientGoneError(reason));
-			entry.pendingUiRequests.delete(id);
-			broadcastTo(entry.handle, { type: "ui_request_end", id });
-		}
+		// A request that awaits a browser outlives its last tab; any other survives
+		// while a callback-pair browser is attached.
+		if (p.awaitsBrowser || p.streams.size > 0 || hasBrowserUiClient(entry)) continue;
+		p.reject(new WebClientGoneError(reason));
+		entry.pendingUiRequests.delete(id);
+		broadcastTo(entry.handle, { type: "ui_request_end", id });
 	}
 }
 
@@ -739,6 +766,12 @@ export function rejectStreamUiRequests(
  * fires and the web dialog ends (typing does not postpone it, unlike the TUI's inactivity
  * reset). That submission has no notes: the TUI's timeout sends its working values and
  * notes, but the browser's never reach the session before Submit.
+ *
+ * With no browser attached (a session started headlessly through the control plane) the
+ * form waits for one: it stays pending, keeps the session up and marks it blocked on the
+ * user, and the next client that attaches is primed with it; closing the last tab does not
+ * end it either. Stop and the timeout still do. Other dialogs fail at once instead, so a
+ * boot-time extension confirm never hangs the session start.
  */
 function formDialog(
 	entry: SessionEntry,
@@ -770,6 +803,7 @@ function formDialog(
 				"formDialog",
 				params,
 				AbortSignal.any([signal, timer.signal]),
+				{ awaitBrowser: true },
 			);
 			if (answer !== undefined) return formResultFromSubmit(form, answer, { acceptImages });
 			return timedOut ? { data: defaultFormData(form), timedOut: true } : undefined;
