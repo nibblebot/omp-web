@@ -37,7 +37,7 @@ export default defineStory({
 				setState({
 					streaming: true,
 					workingIntent: "Waiting for your answers",
-					uiRequest: askFormRequest("form_65", { ...askFormParams, reportGiven: true }),
+					uiRequest: askFormRequest("form_65", { ...askFormParams, reportGiven: "story-form-65" }),
 				});
 				setPromptInsert({ text: "Use Redis, and skip the migration for now", replace: true });
 			},

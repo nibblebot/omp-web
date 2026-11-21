@@ -1139,7 +1139,11 @@ export type ClientCommand =
 	// its answer (see UiFormGiven); additive. Sent only for a form whose params set `reportGiven`,
 	// so a session that predates it never gets one. `id` is the command's own, unlike
 	// ui_response's, so a report never takes the answer's dedup slot. Answered by no frame; a
-	// report for a request that is gone or does not take reports is dropped.
+	// report for a request that is gone, does not take reports, or carries another form's token
+	// is dropped. The token (minted per form) is also why the edge does not refuse a replay across
+	// a respawn like an answered forward: a replayed report reaching a new process names no form
+	// that process opened, so it changes nothing there, and an edge refusal would only surface as
+	// an error frame for a background report.
 	| { type: "ui_given"; id: string; requestId: string; given: UiFormGiven }
 	| { type: "list_sessions"; id: string }
 	| { type: "list_files"; id: string; query: string; limit?: number }

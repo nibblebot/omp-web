@@ -795,13 +795,15 @@ export function rejectStreamUiRequests(
  * end it either. Stop and the timeout still do. Other dialogs fail at once instead, so a
  * boot-time extension confirm never hangs the session start.
  *
- * With `dialogOptions.onAbandon` (the ask tool passes it) the request sets `reportGiven` and
- * the browsers report what the user has answered so far (`ui_given`, see {@link receiveUiGiven});
- * the latest valid report stands. When the SDK's signal closes the form before any answer (a
- * message the user sent instead), `onAbandon` gets that report's answers that differ from the
- * form's defaults and its option notes (see {@link formGivenFromReport}), synchronously in the
- * abort, as the TUI's form does; with no report, or none that differs, it is not called. A
- * submitted, cancelled, stopped or timed-out form never calls it.
+ * With `dialogOptions.onAbandon` (the ask tool passes it) the request carries a fresh
+ * `reportGiven` token and the browsers report what the user has answered so far (`ui_given`,
+ * see {@link receiveUiGiven}); the latest valid report naming that token stands, so a report for
+ * another form that took the same request id (another session process, a replay after a
+ * restart) never counts. When the SDK's signal closes the form before any answer (a message the
+ * user sent instead), `onAbandon` gets that report's answers that differ from the form's
+ * defaults and its option notes (see {@link formGivenFromReport}), synchronously in the abort,
+ * as the TUI's form does; with no report, or none that differs, it is not called. A submitted,
+ * cancelled, stopped or timed-out form never calls it.
  */
 function formDialog(
 	entry: SessionEntry,
@@ -815,7 +817,8 @@ function formDialog(
 		const acceptImages = dialogOptions?.acceptImages === true;
 		if (acceptImages) params.acceptImages = true;
 		const onAbandon = dialogOptions?.onAbandon;
-		if (onAbandon) params.reportGiven = true;
+		const token = onAbandon ? crypto.randomUUID() : undefined;
+		if (token) params.reportGiven = token;
 		let given: ExtensionFormDialogResult | undefined;
 		const timeout = dialogOptions?.timeout;
 		const timer = new AbortController();
@@ -840,6 +843,7 @@ function formDialog(
 					awaitBrowser: true,
 					...(onAbandon && {
 						onGiven: (report: unknown) => {
+							if ((report as { form?: unknown } | null)?.form !== token) return;
 							try {
 								given = formGivenFromReport(form, report);
 							} catch (error) {

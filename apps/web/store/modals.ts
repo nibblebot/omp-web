@@ -1,4 +1,4 @@
-import type { UiFormGiven } from "#lib/wire/ask-form";
+import type { UiFormGiven, UiFormParams } from "#lib/wire/ask-form";
 import type { ClientCommand, ImageArg } from "#lib/wire/protocol";
 import { setState, state } from "../state";
 import { createDebouncer } from "./search-debounce";
@@ -49,10 +49,11 @@ const givenPause = createDebouncer(UI_GIVEN_PAUSE_MS);
 let givenWaiting: { requestId: string; given: UiFormGiven } | null = null;
 
 /**
- * Report what the user has answered so far in the shown ask form (a form whose params set
- * `reportGiven`): sent once the changes pause, or at once by {@link flushUiGiven}. The session
- * keeps the latest report from any tab and gives it to the ask tool should a message the user
- * sends close the form before its submit. Never an answer: Submit still sends the whole form.
+ * Report what the user has answered so far in the shown ask form (a form whose params set a
+ * `reportGiven` token, which `given.form` names): sent once the changes pause, or at once by
+ * {@link flushUiGiven}. The session keeps the latest report from any tab and gives it to the ask
+ * tool should a message the user sends close the form before its submit. Never an answer:
+ * Submit still sends the whole form.
  */
 export function reportUiGiven(requestId: string, given: UiFormGiven): void {
 	givenWaiting = { requestId, given };
@@ -60,17 +61,35 @@ export function reportUiGiven(requestId: string, given: UiFormGiven): void {
 }
 
 /**
+ * Forget the waiting report of the form whose token is `form` (any waiting report without one):
+ * the form went away (answered, cancelled, ended, remounted after a reconnect) or the session
+ * view was reset, so nothing it held may reach a later form.
+ */
+export function dropUiGiven(form?: string): void {
+	if (givenWaiting === null || (form !== undefined && givenWaiting.given.form !== form)) return;
+	givenPause.cancel();
+	givenWaiting = null;
+}
+
+/**
  * Send the waiting report now, if there is one. The composer calls it before every send, so
- * the session holds the form's latest answers when the message closes it. A report for a form
- * no longer shown (answered, cancelled, ended elsewhere) is dropped; while the connection is
- * down it waits for the next flush.
+ * the session holds the form's latest answers when the message closes it. The report goes only
+ * to the very form it was made in, still shown: request ids count per session process, so
+ * another session, or a restarted process, can show a different form under the same id, which
+ * the form's token tells apart. Any other report is dropped; while the connection is down it
+ * waits for the next flush.
  */
 export function flushUiGiven(): void {
 	givenPause.cancel();
 	const report = givenWaiting;
 	if (report === null || !isConnected()) return;
 	givenWaiting = null;
-	if (state.uiRequest?.id !== report.requestId) return;
+	const shown = state.uiRequest;
+	if (
+		shown?.id !== report.requestId ||
+		(shown.params as UiFormParams | null)?.reportGiven !== report.given.form
+	)
+		return;
 	void sendCommand({
 		type: "ui_given",
 		id: crypto.randomUUID(),

@@ -211,7 +211,7 @@ export default defineStory({
 			seed: () =>
 				setState({
 					streaming: true,
-					uiRequest: askFormRequest("form_64", { ...askFormParams, reportGiven: true }),
+					uiRequest: askFormRequest("form_64", { ...askFormParams, reportGiven: "story-form-64" }),
 				}),
 			render: () => <ComposerHarness initialText="Use Redis, and skip the migration for now" />,
 		},

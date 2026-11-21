@@ -67,7 +67,7 @@ import {
 	scheduleFlush,
 	pushNotice,
 } from "./store/chat";
-import { cancelUiRequest } from "./store/modals";
+import { cancelUiRequest, dropUiGiven } from "./store/modals";
 import {
 	resetPendingProjects,
 	deletePendingIds,
@@ -1361,6 +1361,8 @@ export function applyRosterFrame(
 function resetSessionView(): void {
 	setState("review", resetReviewState(state.review));
 	resetBrowserUiRequests();
+	// An ask form's report still waiting belongs to the session being left.
+	dropUiGiven();
 	setState({
 		// Unknown until the new session's state frame lands; deep-link URL sync relies on it.
 		sessionId: "",

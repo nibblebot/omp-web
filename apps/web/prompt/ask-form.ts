@@ -358,13 +358,14 @@ export function buildSubmit(fields: UiFormField[], state: FormState): UiFormSubm
 }
 
 /**
- * The `ui_given` report of what the form holds now: the same answers as {@link buildSubmit}
- * but never a submit, and with notes as text only (the ask tool drops a note's images from an
- * interruption, so a report never resends them). The session works out what differs from the
- * form's defaults; the form's rules do not apply to partial answers.
+ * The `ui_given` report of what the form holds now, for the form whose `reportGiven` token is
+ * `form`: the same answers as {@link buildSubmit} but never a submit, and with notes as text
+ * only (the ask tool drops a note's images from an interruption, so a report never resends
+ * them). The session works out what differs from the form's defaults; the form's rules do not
+ * apply to partial answers.
  */
-export function buildGiven(fields: UiFormField[], state: FormState): UiFormGiven {
-	return { kind: "given", answers: fieldAnswers(fields, state, false) };
+export function buildGiven(fields: UiFormField[], state: FormState, form: string): UiFormGiven {
+	return { kind: "given", form, answers: fieldAnswers(fields, state, false) };
 }
 
 /** The `<input type>` a text field draws; the model's free-form type falls back to text. */

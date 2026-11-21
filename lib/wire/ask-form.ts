@@ -105,12 +105,15 @@ export interface UiFormParams {
 	 */
 	acceptImages?: boolean;
 	/**
-	 * The session takes reports of what the user has answered so far (the `ui_given` command,
-	 * {@link UiFormGiven}): set when the dialog's caller wants the answers given before a message
-	 * closes the form (the SDK's `onAbandon`, which the ask tool passes). Additive: a session that
-	 * predates it never sets it, so a browser never sends it a command it does not know.
+	 * Present when the session takes reports of what the user has answered so far (the
+	 * `ui_given` command, {@link UiFormGiven}): a token the session mints for this one form,
+	 * which every report names. Set when the dialog's caller wants the answers given before a
+	 * message closes the form (the SDK's `onAbandon`, which the ask tool passes). Request ids
+	 * count per session process, so another session or a restarted process can show a form
+	 * under the same id; the token is what ties a report to its form on both sides. Additive: a
+	 * session that predates it never sets it, so a browser never sends it a command it does not know.
 	 */
-	reportGiven?: boolean;
+	reportGiven?: string;
 }
 
 /** Longest option note (UTF-16 code units, as a textarea's `maxlength` counts them). */
@@ -207,6 +210,8 @@ export interface UiFormSubmit {
  */
 export interface UiFormGiven {
 	kind: "given";
+	/** The form's `reportGiven` token: a report naming any other is not this form's and is dropped. */
+	form: string;
 	answers: UiFormFieldAnswer[];
 }
 

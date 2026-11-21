@@ -564,21 +564,23 @@ describe("a message sent instead of answering the form", () => {
 		return frame.id;
 	}
 
-	/**
-	 * A browser's report of the form so far: Redis picked with a note on it, the notes text
-	 * shortened, checks and days left at their defaults (field indices: store 0, checks 1, days 2, notes 3).
-	 */
-	const GIVEN_REDIS = {
-		kind: "given",
-		answers: [
-			{ kind: "choice", index: 0, checked: [1], notes: [{ option: 1, text: "needs a\nservice" }] },
-			{ kind: "choice", index: 1, checked: [0] },
-			{ kind: "text", index: 2, text: "30" },
-			{ kind: "text", index: 3, text: "hel" },
-		],
-	};
+	/** A browser's report of the open form: these answers under its `reportGiven` token. */
+	function report(answers: unknown[], form = capturedForm!.reportGiven): unknown {
+		return { kind: "given", form, answers };
+	}
 
-	/** What onAbandon gets for GIVEN_REDIS: only what differs from the defaults, and the note. */
+	/**
+	 * The form so far: Redis picked with a note on it, the notes text shortened, checks and days
+	 * left at their defaults (field indices: store 0, checks 1, days 2, notes 3).
+	 */
+	const REDIS_SO_FAR = [
+		{ kind: "choice", index: 0, checked: [1], notes: [{ option: 1, text: "needs a\nservice" }] },
+		{ kind: "choice", index: 1, checked: [0] },
+		{ kind: "text", index: 2, text: "30" },
+		{ kind: "text", index: 3, text: "hel" },
+	];
+
+	/** What onAbandon gets for REDIS_SO_FAR: only what differs from the defaults, and the note. */
 	const GIVEN_REDIS_RESULT = {
 		data: { store: "redis", notes: "hel" },
 		notes: [
@@ -619,9 +621,9 @@ describe("a message sent instead of answering the form", () => {
 			const run = runAskTool(settings, ASK_FORM_HTML, steering.signal);
 			await presented.promise;
 			// The ask tool takes the answers given before a message, so the browser is asked to report them.
-			expect(capturedForm!.reportGiven).toBe(true);
+			expect(capturedForm!.reportGiven).toEqual(expect.any(String));
 			const id = openFormId();
-			receiveUiGiven(entry, id, GIVEN_REDIS);
+			receiveUiGiven(entry, id, report(REDIS_SO_FAR));
 
 			// The user sends a message: the agent loop raises the tool's steering signal.
 			steering.abort("user");
@@ -659,15 +661,16 @@ describe("a message sent instead of answering the form", () => {
 			const { open, sdkSignal, abandoned } = openForm();
 			await presented.promise;
 			const id = openFormId();
-			receiveUiGiven(entry, id, GIVEN_REDIS);
+			receiveUiGiven(entry, id, report(REDIS_SO_FAR));
 			// Another tab, or the same one undoing its edits: SQLite again and the original text.
-			receiveUiGiven(entry, id, {
-				kind: "given",
-				answers: [
+			receiveUiGiven(
+				entry,
+				id,
+				report([
 					{ kind: "choice", index: 0, checked: [0] },
 					{ kind: "text", index: 3, text: "hello" },
-				],
-			});
+				]),
+			);
 			sdkSignal.abort();
 			expect(await open).toBeUndefined();
 			expect(abandoned).toEqual([]);
@@ -683,12 +686,9 @@ describe("a message sent instead of answering the form", () => {
 				await presented.promise;
 				const id = openFormId();
 				// 500 is over the field's max: still what the user typed so far.
-				receiveUiGiven(entry, id, {
-					kind: "given",
-					answers: [{ kind: "text", index: 2, text: "500" }],
-				});
-				// A submit is no report: dropped, the last good report stands.
-				receiveUiGiven(entry, id, SUBMIT_REDIS);
+				receiveUiGiven(entry, id, report([{ kind: "text", index: 2, text: "500" }]));
+				// A submit is no report, even under the form's token: dropped, the last good report stands.
+				receiveUiGiven(entry, id, { ...SUBMIT_REDIS, form: capturedForm!.reportGiven });
 				expect(warn).toHaveBeenCalledTimes(1);
 				sdkSignal.abort();
 				expect(await open).toBeUndefined();
@@ -705,13 +705,13 @@ describe("a message sent instead of answering the form", () => {
 			const { open, sdkSignal, abandoned } = openForm();
 			await presented.promise;
 			const id = openFormId();
-			receiveUiGiven(entry, id, GIVEN_REDIS);
+			receiveUiGiven(entry, id, report(REDIS_SO_FAR));
 			// The browser submits, as index.ts's ui_response dispatch delivers it.
 			const pending = entry.pendingUiRequests.get(id)!;
 			entry.pendingUiRequests.delete(id);
 			pending.resolve(SUBMIT_REDIS);
 			expect(await open).toEqual({ data: REDIS_DATA });
-			receiveUiGiven(entry, id, GIVEN_REDIS);
+			receiveUiGiven(entry, id, report(REDIS_SO_FAR));
 			// The turn moves on: its signal aborting later changes nothing.
 			sdkSignal.abort();
 			expect(abandoned).toEqual([]);
@@ -723,9 +723,26 @@ describe("a message sent instead of answering the form", () => {
 			respond = () => HOLD;
 			const { open, sdkSignal, abandoned } = openForm();
 			await presented.promise;
-			receiveUiGiven(entry, openFormId(), GIVEN_REDIS);
+			receiveUiGiven(entry, openFormId(), report(REDIS_SO_FAR));
 			// Stop cancels the dialogs before it aborts the turn.
 			cancelEntryUiRequests(entry);
+			sdkSignal.abort();
+			expect(await open).toBeUndefined();
+			expect(abandoned).toEqual([]);
+		});
+	});
+
+	test("a report for another form under the same request id never counts", async () => {
+		await withBrowserPresence({ localStream: true, callbackBrowsers: 0 }, async () => {
+			respond = () => HOLD;
+			const { open, sdkSignal, abandoned } = openForm();
+			await presented.promise;
+			const id = openFormId();
+			// Request ids count per session process: a report made in an earlier form that had this
+			// id (another session process, or this one before a restart, replayed after a reconnect)
+			// names that form's token, and a report without one names none.
+			receiveUiGiven(entry, id, report(REDIS_SO_FAR, crypto.randomUUID()));
+			receiveUiGiven(entry, id, { kind: "given", answers: REDIS_SO_FAR });
 			sdkSignal.abort();
 			expect(await open).toBeUndefined();
 			expect(abandoned).toEqual([]);

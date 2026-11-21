@@ -1,6 +1,6 @@
 import { createSignal, For, onCleanup, onMount, Show, type Component, type JSX } from "solid-js";
 import { cancelUiRequest, sendUiResponse } from "../../state";
-import { reportUiGiven } from "../../store/modals";
+import { dropUiGiven, reportUiGiven } from "../../store/modals";
 import {
 	buildGiven,
 	buildSubmit,
@@ -526,6 +526,11 @@ export const AskForm: Component<{ id: string; params: UiFormParams }> = (props) 
 	const fields = formFields(props.params);
 	const [state, setState] = createSignal<FormState>(initialFormState(fields));
 	const [errors, setErrors] = createSignal<Record<number, string>>({});
+	// This form's report token: set when the session takes the answers given so far.
+	const reportGiven = props.params.reportGiven;
+	// A report still waiting when the form goes (answered, cancelled, ended, a switch or a
+	// reconnect's remount) belongs to this form alone: it never reaches the next one.
+	if (reportGiven) onCleanup(() => dropUiGiven(reportGiven));
 	const ctx: FormContext = {
 		id: props.id,
 		acceptImages: props.params.acceptImages === true,
@@ -539,7 +544,7 @@ export const AskForm: Component<{ id: string; params: UiFormParams }> = (props) 
 				return rest;
 			});
 			// The session keeps what was answered so far, for a message that closes the form unsubmitted.
-			if (props.params.reportGiven) reportUiGiven(props.id, buildGiven(fields, state()));
+			if (reportGiven) reportUiGiven(props.id, buildGiven(fields, state(), reportGiven));
 		},
 	};
 

@@ -361,7 +361,7 @@ describe("the answers given so far", () => {
 		// The required checks are unticked and days is out of range: the form cannot submit yet.
 		expect(Object.keys(validateForm(fields, state))).toEqual([String(CHECKS), String(DAYS)]);
 
-		expect(formGivenFromReport(form, buildGiven(fields, state))).toEqual({
+		expect(formGivenFromReport(form, buildGiven(fields, state, "form-1"))).toEqual({
 			data: { store: "redis", days: 500 },
 			notes: [
 				{
@@ -387,8 +387,8 @@ describe("the answers given so far", () => {
 			end: 4,
 		}).state;
 
-		const report = buildGiven(fields, state);
-		expect(report.kind).toBe("given");
+		const report = buildGiven(fields, state, "form-1");
+		expect(report).toMatchObject({ kind: "given", form: "form-1" });
 		expect(report.answers[STORE]).toEqual({
 			kind: "choice",
 			index: STORE,
