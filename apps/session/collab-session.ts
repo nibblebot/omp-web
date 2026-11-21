@@ -18,7 +18,6 @@ import {
 import { getSessionSlashCommands } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/get-commands-handler";
 import { parseSkillInvocation } from "@oh-my-pi/pi-coding-agent/extensibility/skills";
 import { copyForReplication } from "@oh-my-pi/pi-coding-agent/collab/replication-shrink";
-import { bindAgentMesh } from "@oh-my-pi/pi-coding-agent/irc/mesh";
 import { reconnectMcpManagerServer } from "@oh-my-pi/pi-coding-agent/mcp/oauth-reauth";
 import { AgentRegistry, MAIN_AGENT_ID } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
 import { AgentLifecycleManager } from "@oh-my-pi/pi-coding-agent/registry/agent-lifecycle";
@@ -43,6 +42,7 @@ import {
 import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
 import type { CollabWireStatus, ServerFrame } from "#lib/wire/protocol";
 import { oversizedImageNotice } from "#lib/wire/image-limits";
+import { bindSessionMesh } from "./agent-mesh";
 import { withEmbedGuidance } from "./embed-guidance";
 import type { CollabAgentRef, CollabHostStatus, CollabSessionPort } from "./collab-host";
 import { type QueuedCommand, drainQueuedCommands } from "./command-queue";
@@ -393,10 +393,6 @@ export function createCollabSession(deps: CollabSessionDeps): CollabSession {
 			// The web never sets tuiTranscript, so the SDK would never tell the model it may reply with <img>/<iframe> embeds (embed-guidance.ts).
 			systemPrompt: (blocks) => withEmbedGuidance(blocks, deps.settings),
 		});
-		// With task.crossInstance on, omp instances bound to this directory find and message each
-		// other through agent://peers, as the CLI binds it for its interactive session (main.ts). The
-		// SDK keeps one mesh per process and follows the setting live; disposing the session leaves it.
-		result.session.addDisposer(bindAgentMesh(sessionCwd, result.session.settings));
 		const entry: SessionEntry = {
 			handle: BOOT_HANDLE,
 			cwd: sessionCwd,
@@ -417,6 +413,9 @@ export function createCollabSession(deps: CollabSessionDeps): CollabSession {
 			onSubagentsChange: null,
 		};
 		entry.slashRuntime = buildSlashRuntime(entry);
+		// With task.crossInstance on, omp instances bound to this directory find and message each
+		// other through agent://peers, as the CLI's interactive session does (agent-mesh.ts).
+		bindSessionMesh(entry);
 		// One browser UI context for the tools and the extension runner.
 		const uiContext = buildUiContext(entry);
 		// Feeds the tool UI context; without hasUI the ask tool never registers.

@@ -73,6 +73,7 @@ import {
 	sessionTreeExists,
 } from "./session-materialize";
 import { getAutonomyAdapter } from "./autonomy-adapter";
+import { followMainTranscript } from "./agent-mesh";
 import { CollabHostAdapter, type CollabAccess } from "./collab-host";
 import { chooseRelayUrl, decideAutoStart } from "./collab-policy";
 import { createCollabSession } from "./collab-session";
@@ -699,8 +700,10 @@ async function handleCommand(cmd: ClientCommand): Promise<void> {
 				const method = Object.hasOwn(METHODS, cmd.method) ? METHODS[cmd.method] : undefined;
 				if (!method) throw new Error(`Unknown method: ${cmd.method}`);
 				// A replaced session ends the composer prediction made for the old one, as in the TUI.
-				if (SESSION_REPLACING_METHODS.some((replacing) => replacing === cmd.method))
-					retireComposerPrediction(entry);
+				const replacesSession = SESSION_REPLACING_METHODS.some(
+					(replacing) => replacing === cmd.method,
+				);
+				if (replacesSession) retireComposerPrediction(entry);
 				await sessionChangeGate.track(cmd.method, async () => {
 					const result =
 						cmd.method === "login"
@@ -716,6 +719,8 @@ async function handleCommand(cmd: ClientCommand): Promise<void> {
 									},
 								)
 							: await method(entry, cmd.args ?? [], cmd.streamId);
+					// Agent mesh peers read this session's agents from the transcript Main names.
+					if (replacesSession) followMainTranscript(entry);
 					// A settings write that changes the transcript (display.collapseCompacted) resyncs
 					// history like a HISTORY_RELOAD method, so attached transcripts follow the setting.
 					const reloadsHistory =
@@ -1322,6 +1327,7 @@ acquireSessionLock(bootSession.session.sessionFile);
 // agent turn. Keep host locks and fleet's mirrored sessionFile in step with it.
 bootSession.session.sessionManager.onPersistenceNotice((notice) => {
 	acquireSessionLock(notice.to);
+	followMainTranscript(bootSession);
 	notifyEvent(bootSession, `Session moved to ${notice.to} (${notice.reason})`, "warning");
 	void daemonBroker.broadcastState(bootSession).catch((error) => {
 		console.error("Failed to broadcast session persistence relocation:", error);
@@ -1345,6 +1351,7 @@ if (config.resume) {
 		);
 		await shutdown(OMP_SESSION_EXIT_RESUME_FAILED);
 	}
+	followMainTranscript(bootEntry);
 	clearSubagents(bootEntry);
 	await daemonBroker.broadcastAvailableCommands(bootEntry);
 }
