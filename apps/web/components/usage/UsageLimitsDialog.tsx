@@ -1,6 +1,6 @@
 import { For, onMount, Show, type Component } from "solid-js";
 import type { UsageLimit } from "@oh-my-pi/pi-ai";
-import { formatUnitAmount, resolveUsedPercent } from "../../usage/usage";
+import { formatUnitAmount, resolveUsedPercent, usageAccountTitle } from "../../usage/usage";
 import { refreshUsageReports, state } from "../../state";
 import { Modal } from "../ui/Modal";
 
@@ -44,9 +44,11 @@ const LimitRow: Component<{ limit: UsageLimit }> = (props) => {
 const USAGE_FRESH_MS = 60_000;
 
 /**
- * Phase 9: /usage parity, per-provider limits with 5h/7d windows, utilization
- * bars, status and notes. Data comes from the fleet GET /ctl/usage (via the
- * usage store slice); providers without reporting resolve to the empty state.
+ * Phase 9: /usage parity, one section per provider account headed by its
+ * provider, account and subscription plan (`usageAccountTitle`), with 5h/7d
+ * windows, utilization bars, status and notes. Data comes from the fleet GET
+ * /ctl/usage (via the usage store slice); providers without reporting resolve
+ * to the empty state.
  */
 export const UsageLimitsDialog: Component<{ onClose: () => void }> = (props) => {
 	// The sidebar widget keeps the mirror fresh: reports fetched moments ago are shown as they are.
@@ -83,7 +85,7 @@ export const UsageLimitsDialog: Component<{ onClose: () => void }> = (props) => 
 						{(report) => (
 							<section class="usage-provider">
 								<h3 class="stats-subhead">
-									{report.provider}
+									{usageAccountTitle(report)}
 									<span class="picker-detail">
 										{" "}
 										fetched {new Date(report.fetchedAt).toLocaleString()}

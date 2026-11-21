@@ -216,13 +216,34 @@ export function formatTimeRemaining(resetsAt: number, nowMs: number): string {
 	return `${m}m`;
 }
 
-/** Hover text for one account: provider id plus the account email or id when reported. */
+/**
+ * Subscription plan a usage report names in `metadata.subscriptionPlan` ("Max 20x", "Pro"), or
+ * undefined. A copy of pi-ai's `usageSubscriptionPlan`: its module builds the SDK's usage schemas on
+ * load, which the page has no use for.
+ */
+export function usageSubscriptionPlan(report: Pick<UsageReport, "metadata">): string | undefined {
+	const plan = report.metadata?.subscriptionPlan;
+	return typeof plan === "string" && plan.trim() ? plan.trim() : undefined;
+}
+
+/**
+ * One account's name, the sidebar's hover text and the usage dialog's section heading: the provider
+ * id, then the account and its subscription plan in parentheses, as the TUI's /usage labels it
+ * ("anthropic · joshua@example.com (Max 20x)"). The account is its email, else its account id, else
+ * the stored credential the report was fetched with ("credential #3"), which is all an API-key
+ * account reports and what tells two keys of one provider apart.
+ */
 export function usageAccountTitle(report: UsageReport): string {
 	const meta = report.metadata ?? {};
-	const who = [meta.email, meta.accountId].find(
-		(v): v is string => typeof v === "string" && v !== "",
-	);
-	return who ? `${report.provider} · ${who}` : report.provider;
+	const credentialId = meta.credentialId;
+	const who =
+		[meta.email, meta.accountId].find((v): v is string => typeof v === "string" && v !== "") ??
+		(typeof credentialId === "number" && Number.isInteger(credentialId)
+			? `credential #${credentialId}`
+			: undefined);
+	const plan = usageSubscriptionPlan(report);
+	const account = who && plan ? `${who} (${plan})` : (who ?? plan);
+	return account ? `${report.provider} · ${account}` : report.provider;
 }
 
 /** Hover text for one limit bar: its label, percent used, and local reset time. */

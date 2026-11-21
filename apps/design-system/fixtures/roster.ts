@@ -584,10 +584,10 @@ export const rosterProviderProfiles: PublicProviderProfile[] = [
 const USAGE_NOW = Date.now();
 
 /**
- * UsageReport list: one Anthropic, OpenAI Codex, and OpenCode Go account each, with a warning and an exhausted
- * window, plus a LiteLLM gateway's USD budgets as its usage adapter reports them: a capped key budget with a
- * `budget_duration` window (no `durationMs`, so no elapsed tick) and an uncapped user budget (spend only, no
- * window, status unknown).
+ * UsageReport list: one Anthropic (a Max 20x subscription), OpenAI Codex, and OpenCode Go account each, with a
+ * warning and an exhausted window, plus a LiteLLM gateway's USD budgets as its usage adapter reports them: a
+ * capped key budget with a `budget_duration` window (no `durationMs`, so no elapsed tick) and an uncapped user
+ * budget (spend only, no window, status unknown).
  */
 export const rosterUsageReports: UsageReport[] = [
 	{
@@ -634,7 +634,7 @@ export const rosterUsageReports: UsageReport[] = [
 				status: "ok",
 			},
 		],
-		metadata: { email: "joshua@example.com" },
+		metadata: { email: "joshua@example.com", subscriptionPlan: "Max 20x" },
 	},
 	{
 		provider: "openai-codex",
@@ -750,6 +750,33 @@ export const appUsageReports: UsageReport[] = rosterUsageReports.map((report) =>
 			: limit;
 	}),
 }));
+
+/**
+ * Accounts told apart by their headings: two Claude subscriptions (Max 20x and Pro, the plan from
+ * `metadata.subscriptionPlan`) and two OpenCode Go API keys that report no email or account id, only the
+ * stored credential they were fetched with (`metadata.credentialId`).
+ */
+export const accountUsageReports: UsageReport[] = [
+	rosterUsageReports[0]!,
+	{
+		...rosterUsageReports[0]!,
+		limits: rosterUsageReports[0]!.limits.slice(0, 2).map((limit) => ({
+			...limit,
+			amount: { unit: "percent", usedFraction: 0.18 },
+			status: "ok",
+		})),
+		metadata: { email: "sam@example.com", subscriptionPlan: "Pro" },
+	},
+	{ ...rosterUsageReports[2]!, metadata: { credentialId: 3 } },
+	{
+		...rosterUsageReports[2]!,
+		limits: rosterUsageReports[2]!.limits.map((limit) => ({
+			...limit,
+			amount: { unit: "percent", usedFraction: 0.71 },
+		})),
+		metadata: { credentialId: 7 },
+	},
+];
 
 /** WorktreeDeleteInfo: clean, merged, linked worktree; the dialog offers branch deletion. */
 export const worktreeInfoClean: WorktreeDeleteInfo = {

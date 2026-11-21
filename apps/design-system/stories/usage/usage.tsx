@@ -2,7 +2,7 @@ import { SessionStatsDialog } from "../../../web/components/usage/SessionStatsDi
 import { UsageLimitsDialog } from "../../../web/components/usage/UsageLimitsDialog";
 import { setState } from "../../../web/state";
 import { contextBreakdown, sessionStatsSummary } from "../../fixtures/overlays";
-import { rosterUsageReports } from "../../fixtures/roster";
+import { accountUsageReports, rosterUsageReports } from "../../fixtures/roster";
 import { answerCalls, answerRoutes } from "../../session";
 import { defineStory } from "../../registry";
 
@@ -84,6 +84,13 @@ export default [
 				description:
 					"Rate-limit windows per provider with reset times, and a LiteLLM gateway's USD key and user budgets (the user budget has no cap, so no bar).",
 				seed: () => answerRoutes({ "GET /ctl/usage": () => rosterUsageReports }),
+				render: (ctx) => <UsageLimitsDialog onClose={ctx.close} />,
+			},
+			{
+				name: "Plans and API keys",
+				description:
+					"Each account headed by its subscription plan as the TUI's /usage labels it (Max 20x, Pro), and two API-key accounts with no email or account id, told apart by the stored credential they were fetched with.",
+				seed: () => answerRoutes({ "GET /ctl/usage": () => accountUsageReports }),
 				render: (ctx) => <UsageLimitsDialog onClose={ctx.close} />,
 			},
 			{

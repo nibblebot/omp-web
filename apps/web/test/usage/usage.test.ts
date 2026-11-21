@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import type { UsageLimit, UsageWindow } from "@oh-my-pi/pi-ai";
+import type { UsageLimit, UsageReport, UsageWindow } from "@oh-my-pi/pi-ai";
+import { usageSubscriptionPlan as sdkUsageSubscriptionPlan } from "@oh-my-pi/pi-ai/usage";
+import { claudeProfilePlan } from "@oh-my-pi/pi-ai/usage/claude";
 import {
 	buildUsageRow,
 	formatAmount,
@@ -11,7 +13,9 @@ import {
 	formatTimeRemaining,
 	resolveElapsedFraction,
 	resolveUsedPercent,
+	usageAccountTitle,
 	usageBrand,
+	usageSubscriptionPlan,
 	type UsageLike,
 } from "../../usage/usage";
 
@@ -176,6 +180,85 @@ describe("usageBrand", () => {
 		expect(usageBrand("opencode-go")).toBe("opencode");
 		expect(usageBrand("openrouter")).toBeUndefined();
 		expect(usageBrand("github-copilot")).toBeUndefined();
+	});
+});
+
+describe("usageSubscriptionPlan", () => {
+	test("reads the plan exactly as the SDK helper does", () => {
+		const metadatas: Array<Record<string, unknown> | undefined> = [
+			{ subscriptionPlan: "Max 20x" },
+			{ subscriptionPlan: "  Pro \n" },
+			{ subscriptionPlan: "" },
+			{ subscriptionPlan: "   " },
+			{ subscriptionPlan: 20 },
+			{ subscriptionPlan: null },
+			{ planType: "plus" },
+			{},
+			undefined,
+		];
+		for (const metadata of metadatas) {
+			expect(usageSubscriptionPlan({ metadata })).toBe(sdkUsageSubscriptionPlan({ metadata }));
+		}
+	});
+});
+
+describe("usageAccountTitle", () => {
+	const report = (provider: string, metadata?: Record<string, unknown>): UsageReport => ({
+		provider,
+		fetchedAt: 0,
+		limits: [],
+		metadata,
+	});
+
+	test("a Claude plan follows the account in parentheses, as the TUI's /usage labels it", () => {
+		const plan = claudeProfilePlan({
+			organization: { rate_limit_tier: "default_claude_max_20x", organization_type: "claude_max" },
+		});
+		expect(
+			usageAccountTitle(
+				report("anthropic", {
+					email: "joshua@example.com",
+					accountId: "acc-1",
+					subscriptionPlan: plan,
+				}),
+			),
+		).toBe("anthropic · joshua@example.com (Max 20x)");
+		expect(
+			usageAccountTitle(report("anthropic", { accountId: "acc-1", subscriptionPlan: "Pro" })),
+		).toBe("anthropic · acc-1 (Pro)");
+		expect(usageAccountTitle(report("anthropic", { subscriptionPlan: "Team" }))).toBe(
+			"anthropic · Team",
+		);
+	});
+
+	test("no plan, or a blank one, leaves the account bare", () => {
+		expect(usageAccountTitle(report("anthropic", { email: "joshua@example.com" }))).toBe(
+			"anthropic · joshua@example.com",
+		);
+		expect(
+			usageAccountTitle(
+				report("anthropic", { email: "joshua@example.com", subscriptionPlan: " " }),
+			),
+		).toBe("anthropic · joshua@example.com");
+		expect(usageAccountTitle(report("anthropic", { email: "", accountId: "acc-1" }))).toBe(
+			"anthropic · acc-1",
+		);
+	});
+
+	test("API-key accounts without an email or account id are told apart by their credential", () => {
+		const first = usageAccountTitle(report("opencode-go", { credentialId: 3 }));
+		const second = usageAccountTitle(report("opencode-go", { credentialId: 7 }));
+		expect(first).toBe("opencode-go · credential #3");
+		expect(second).toBe("opencode-go · credential #7");
+		// An OAuth account that also carries its credential row keeps its identity.
+		expect(
+			usageAccountTitle(report("anthropic", { email: "joshua@example.com", credentialId: 3 })),
+		).toBe("anthropic · joshua@example.com");
+	});
+
+	test("a report naming no account (an environment key) shows the provider alone", () => {
+		expect(usageAccountTitle(report("opencode-go"))).toBe("opencode-go");
+		expect(usageAccountTitle(report("opencode-go", { credentialId: "3" }))).toBe("opencode-go");
 	});
 });
 
