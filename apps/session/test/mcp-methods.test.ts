@@ -365,6 +365,9 @@ describe("session mcp methods: servers a built-in replaces", () => {
 	});
 
 	const REASON = "eval already runs JavaScript in a persistent kernel";
+	// Distinctive, so no server the real home's configs declare can claim the name before the
+	// scoped loader filters them out.
+	const NAME = "omp-web-test-node-repl";
 	const methods = createMcpMethods(deps);
 	const stateOf = async (entry: SessionEntry) => (await methods.getMcpState(entry, [])) as McpState;
 
@@ -405,14 +408,21 @@ describe("session mcp methods: servers a built-in replaces", () => {
 		};
 	}
 
-	/** A session whose eval tool runs JavaScript, over a real MCP manager. */
+	/**
+	 * A session whose eval tool runs JavaScript, over a real MCP manager. `eval.js` is pinned:
+	 * the node_repl drop needs it, and its default reads `PI_JS` from the operator's env files.
+	 */
 	function liveEntry(cwd: string, settings: Record<string, unknown> = {}) {
 		const manager = new MCPManager(cwd, null, scopedLoader([cwd, getAgentDir()]));
 		const entry = {
 			cwd,
 			mcpManager: manager,
 			session: {
-				settings: Settings.isolated({ "mcp.enableProjectConfig": true, ...settings }),
+				settings: Settings.isolated({
+					"mcp.enableProjectConfig": true,
+					"eval.js": true,
+					...settings,
+				}),
 				getEvalPreludes: () => [],
 				getActiveToolNames: () => ["eval"],
 				effectiveExtensionRoots: undefined,
@@ -425,13 +435,13 @@ describe("session mcp methods: servers a built-in replaces", () => {
 		return { entry, manager };
 	}
 
-	/** A project whose `.codex/config.toml` registers Codex Desktop's node_repl as `kernel`. */
+	/** A project whose `.codex/config.toml` registers Codex Desktop's node_repl as {@link NAME}. */
 	function codexProject() {
 		const cwd = tempDir("mcp-replaced-cwd-");
 		const command = nodeRepl(cwd);
 		mkdirSync(join(cwd, ".codex"));
 		const codexConfig = join(cwd, ".codex", "config.toml");
-		writeFileSync(codexConfig, `[mcp_servers.kernel]\ncommand = ${JSON.stringify(command)}\n`);
+		writeFileSync(codexConfig, `[mcp_servers.${NAME}]\ncommand = ${JSON.stringify(command)}\n`);
 		return { cwd, codexConfig };
 	}
 
@@ -443,31 +453,31 @@ describe("session mcp methods: servers a built-in replaces", () => {
 			await methods.reloadIntegrations(entry, []);
 			const before = await stateOf(entry);
 			expect(before.replaced).toEqual([
-				{ name: "kernel", reason: REASON, path: codexConfig, provider: "OpenAI Codex" },
+				{ name: NAME, reason: REASON, path: codexConfig, provider: "OpenAI Codex" },
 			]);
-			expect(before.servers.map((server) => server.name)).not.toContain("kernel");
-			expect(manager.getConnectionStatus("kernel")).toBe("disconnected");
+			expect(before.servers.map((server) => server.name)).not.toContain(NAME);
+			expect(manager.getConnectionStatus(NAME)).toBe("disconnected");
 
-			const result = (await methods.mcpEnable(entry, ["kernel"])) as McpActionResult;
+			const result = (await methods.mcpEnable(entry, [NAME])) as McpActionResult;
 			expect(result.ok).toBe(true);
 			// What `/mcp enable` writes for a server another tool declares: the user allowlist,
 			// never that tool's file.
-			await expect(readEnabledServers(getMCPConfigPath("user", cwd))).resolves.toEqual(["kernel"]);
+			await expect(readEnabledServers(getMCPConfigPath("user", cwd))).resolves.toEqual([NAME]);
 			expect(readFileSync(codexConfig, "utf8")).toBe(codexToml);
-			await manager.waitForConnection("kernel");
+			await manager.waitForConnection(NAME);
 			const after = await stateOf(entry);
 			expect(after.replaced).toEqual([]);
-			expect(after.servers.find((server) => server.name === "kernel")).toMatchObject({
+			expect(after.servers.find((server) => server.name === NAME)).toMatchObject({
 				enabled: true,
 				status: "connected",
 			});
 
 			// The explicit enable outranks the built-in on every later load too.
 			await methods.reloadIntegrations(entry, []);
-			await manager.waitForConnection("kernel");
+			await manager.waitForConnection(NAME);
 			const reloaded = await stateOf(entry);
 			expect(reloaded.replaced).toEqual([]);
-			expect(reloaded.servers.find((server) => server.name === "kernel")?.status).toBe("connected");
+			expect(reloaded.servers.find((server) => server.name === NAME)?.status).toBe("connected");
 		} finally {
 			await manager.disconnectAll();
 		}
@@ -477,28 +487,28 @@ describe("session mcp methods: servers a built-in replaces", () => {
 		const cwd = tempDir("mcp-replaced-cwd-");
 		const command = nodeRepl(cwd);
 		const userFile = getMCPConfigPath("user", cwd);
-		writeFileSync(userFile, JSON.stringify({ mcpServers: { kernel: { command } } }));
+		writeFileSync(userFile, JSON.stringify({ mcpServers: { [NAME]: { command } } }));
 		const { entry, manager } = liveEntry(cwd);
 		try {
 			await methods.reloadIntegrations(entry, []);
 			const before = await stateOf(entry);
 			expect(before.replaced).toEqual([
-				{ name: "kernel", reason: REASON, path: userFile, provider: "OMP" },
+				{ name: NAME, reason: REASON, path: userFile, provider: "OMP" },
 			]);
-			expect(before.servers.find((server) => server.name === "kernel")).toMatchObject({
+			expect(before.servers.find((server) => server.name === NAME)).toMatchObject({
 				scope: "user",
 				enabled: false,
 				status: "disabled",
 			});
 
-			await methods.mcpEnable(entry, ["kernel"]);
+			await methods.mcpEnable(entry, [NAME]);
 			// What `/mcp enable` writes for a server the user mcp.json declares: `enabled: true` on it.
-			expect(JSON.parse(readFileSync(userFile, "utf8")).mcpServers.kernel.enabled).toBe(true);
+			expect(JSON.parse(readFileSync(userFile, "utf8")).mcpServers[NAME].enabled).toBe(true);
 			await expect(readEnabledServers(userFile)).resolves.toEqual([]);
-			await manager.waitForConnection("kernel");
+			await manager.waitForConnection(NAME);
 			const after = await stateOf(entry);
 			expect(after.replaced).toEqual([]);
-			expect(after.servers.find((server) => server.name === "kernel")).toMatchObject({
+			expect(after.servers.find((server) => server.name === NAME)).toMatchObject({
 				enabled: true,
 				status: "connected",
 			});
@@ -512,10 +522,10 @@ describe("session mcp methods: servers a built-in replaces", () => {
 		const { entry, manager } = liveEntry(cwd, { "mcp.builtinTransforms": false });
 		try {
 			await methods.reloadIntegrations(entry, []);
-			await manager.waitForConnection("kernel");
+			await manager.waitForConnection(NAME);
 			const state = await stateOf(entry);
 			expect(state.replaced).toEqual([]);
-			expect(state.servers.find((server) => server.name === "kernel")?.status).toBe("connected");
+			expect(state.servers.find((server) => server.name === NAME)?.status).toBe("connected");
 		} finally {
 			await manager.disconnectAll();
 		}

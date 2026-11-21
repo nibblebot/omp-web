@@ -125,11 +125,17 @@ describe("servers a built-in replaces", () => {
 		path: "/home/u/.codex/config.toml",
 		provider: "OpenAI Codex",
 	};
-	// A successful action toasts, and toasts dismiss through window.setTimeout.
-	beforeEach(() =>
-		setBrowserGlobal("window", { setTimeout: () => 0 } as unknown as Window & typeof globalThis),
-	);
-	afterEach(restoreBrowserGlobals);
+	// A successful action toasts, and toasts dismiss through window.setTimeout. The toast lands in
+	// the shared store, so each test hands back the toasts it found.
+	let savedToasts: typeof state.toasts = [];
+	beforeEach(() => {
+		savedToasts = [...state.toasts];
+		setBrowserGlobal("window", { setTimeout: () => 0 } as unknown as Window & typeof globalThis);
+	});
+	afterEach(() => {
+		setState("toasts", savedToasts);
+		restoreBrowserGlobals();
+	});
 
 	test("Connect anyway enables a server only the replaced list holds, then lists it connected", async () => {
 		const calls: Array<[string, unknown]> = [];
