@@ -57,6 +57,7 @@ import type { PromptAutocomplete } from "./usePromptAutocomplete";
 import { PromptMirror } from "./PromptMirror";
 import type { GhostText } from "./useGhostText";
 import { magicKeywordSegments } from "../../../prompt/magic-keywords";
+import { parseInput } from "../../../prompt/commands";
 import { createPresence } from "../../../motion/presence";
 
 /** Rows of the predictions list: the SDK offers at most four alternatives. */
@@ -106,6 +107,7 @@ export const PromptComposer: Component<PromptComposerProps> = (props) => {
 	// Stable id for the combobox/listbox wiring (aria-controls/activedescendant).
 	const listId = `prompt-ac-${Math.random().toString(36).slice(2, 8)}`;
 	const predictionsListId = `${listId}-predictions`;
+	const sideQuestionLabelId = `${listId}-side-question`;
 	const historyPresence = createPresence(() => props.historyOpen?.() ?? false);
 	const [folded, setFolded] = createSignal(true);
 	const [pasteNote, setPasteNote] = createSignal<string | null>(null);
@@ -136,6 +138,11 @@ export const PromptComposer: Component<PromptComposerProps> = (props) => {
 	const syncMirror = () => {
 		if (mirrorEl) mirrorEl.scrollTop = textarea.scrollTop;
 	};
+	// A `?` draft sends as a /btw side question (parseInput): the field shows it, as the terminal
+	// recolours its editor, so the draft is never mistaken for a message to the agent.
+	const sideQuestion = createMemo(
+		() => !props.textOnly && parseInput(props.message().trimStart()).kind === "btw",
+	);
 	const onCaretMove = () => {
 		props.ac?.refreshToken();
 		props.ghost?.refreshCaret();
@@ -537,7 +544,18 @@ export const PromptComposer: Component<PromptComposerProps> = (props) => {
 					</div>
 				</Show>
 				<div class="prompt-editor-row">
-					<div class="prompt-field" classList={{ "prompt-field--mirrored": mirrored() }}>
+					<div
+						class="prompt-field"
+						classList={{
+							"prompt-field--mirrored": mirrored(),
+							"prompt-field--side-question": sideQuestion(),
+						}}
+					>
+						<Show when={sideQuestion()}>
+							<span class="prompt-mode-label" id={sideQuestionLabelId}>
+								Side question
+							</span>
+						</Show>
 						<Show when={mirrored()}>
 							<PromptMirror
 								segments={segments()}
@@ -574,6 +592,7 @@ export const PromptComposer: Component<PromptComposerProps> = (props) => {
 										: undefined
 							}
 							aria-autocomplete={props.textOnly ? undefined : "list"}
+							aria-describedby={sideQuestion() ? sideQuestionLabelId : undefined}
 							value={props.message()}
 							enterkeyhint={enterKeyHint(enterSends())}
 							autocapitalize="sentences"

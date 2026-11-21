@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { ClientCommand } from "#lib/wire/protocol";
-import { LOCAL_COMMANDS, parseInput } from "../../prompt/commands";
+import { dispatchInput, LOCAL_COMMANDS, parseInput } from "../../prompt/commands";
 import { connect, setState, state } from "../../state";
 import { btwDispatch } from "../../store/btw";
 import { clearBtwNotes } from "../../store/btw-notes";
@@ -129,5 +129,84 @@ describe("btw command", () => {
 				"Side question failed: A /btw action is in progress. Please wait.",
 			]);
 		});
+	});
+});
+
+describe("the ? shortcut for /btw", () => {
+	function boot(): void {
+		installTransportStubs();
+		connect();
+		FakeWebSocket.instances.at(-1)?.onopen?.();
+		dispatchAttached();
+		setState({ modal: null, toasts: [], btw: null });
+	}
+
+	/** Method and args of each call a dispatch posted after `from`. */
+	function callsSince(from: number): Array<[string, unknown[] | undefined]> {
+		return posted
+			.slice(from)
+			.filter((cmd): cmd is Extract<ClientCommand, { type: "call" }> => cmd.type === "call")
+			.map((cmd) => [cmd.method, cmd.args]);
+	}
+
+	afterEach(() => setState({ streaming: false, btw: null, modal: null }));
+
+	test("parseInput reads a leading ? as a side question, the rest trimmed", () => {
+		expect(parseInput("?what does this do")).toEqual({
+			kind: "btw",
+			question: "what does this do",
+		});
+		expect(parseInput("?  why  is it slow? ")).toEqual({
+			kind: "btw",
+			question: "why  is it slow?",
+		});
+		// Only the first ? is the sigil, as in the terminal.
+		expect(parseInput("??really")).toEqual({ kind: "btw", question: "?really" });
+		expect(parseInput("?")).toEqual({ kind: "btw", question: "" });
+	});
+
+	test("a ? past the start, and drafts led by another sigil, keep their meaning", () => {
+		expect(parseInput("why is this slow?")).toEqual({ kind: "text" });
+		expect(parseInput("what? no")).toEqual({ kind: "text" });
+		expect(parseInput("!?ls")).toEqual({ kind: "bash", command: "?ls", dimmed: false });
+		expect(parseInput("$?x")).toEqual({ kind: "python", code: "?x", dimmed: false });
+		expect(parseInput("/btw ?q")).toEqual({ kind: "slash", name: "btw", args: "?q" });
+		expect(parseInput("-> ?q")).toEqual({ kind: "queue", steering: true, text: "?q" });
+	});
+
+	test("?question asks the side question and never prompts the agent; a trailing ? still prompts", () => {
+		boot();
+		let from = posted.length;
+		dispatchInput("  ?what does this do  ", undefined, "enter");
+		expect(callsSince(from)).toEqual([["btwStart", ["what does this do"]]]);
+		// Answered in a transcript note, as `/btw what does this do` is: the sheet stays shut.
+		expect(state.modal).toBeNull();
+
+		from = posted.length;
+		dispatchInput("does this still prompt?", undefined, "enter");
+		expect(callsSince(from)).toEqual([["prompt", ["does this still prompt?", null]]]);
+	});
+
+	test("during a turn, Enter and the follow-up key ask the side question instead of steering or queueing", () => {
+		boot();
+		setState("streaming", true);
+		const from = posted.length;
+		dispatchInput("?is the cache warm", undefined, "enter");
+		dispatchInput("?and the index", undefined, "followup");
+		expect(callsSince(from)).toEqual([
+			["btwStart", ["is the cache warm"]],
+			["btwStart", ["and the index"]],
+		]);
+	});
+
+	test("a bare ? opens the side-question sheet, as bare /btw does", () => {
+		boot();
+		const from = posted.length;
+		dispatchInput("?", undefined, "enter");
+		expect(state.modal).toBe("btw");
+		setState("modal", null);
+		dispatchInput(" ?  ", undefined, "enter");
+		expect(state.modal).toBe("btw");
+		expect(callsSince(from)).toEqual([]);
 	});
 });

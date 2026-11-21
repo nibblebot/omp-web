@@ -72,9 +72,13 @@ export const PromptBox: Component = () => {
 		const imgs = images();
 		const attached = files().filter((f) => f.text !== undefined);
 		if (!text && imgs.length === 0 && attached.length === 0) return;
-		// Attached text is inlined into the message; a shell or slash command would take it as arguments.
+		// Attached text is inlined into the message; a shell or slash command or a `?` side question
+		// would take it as arguments.
 		const kind = parseInput(text).kind;
-		if (attached.length > 0 && (kind === "bash" || kind === "python" || kind === "slash")) {
+		if (
+			attached.length > 0 &&
+			(kind === "bash" || kind === "python" || kind === "slash" || kind === "btw")
+		) {
 			pushNotice(
 				"error",
 				"Remove the attached files to run this command; files only go with messages.",

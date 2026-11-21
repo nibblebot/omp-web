@@ -149,6 +149,12 @@ export default defineStory({
 			render: () => <ComposerHarness initialText="/mo" lift />,
 		},
 		{
+			name: "Side question draft",
+			description:
+				"A draft that starts with ? is the /btw shortcut: the field takes the purple side-question accent and label, and sending asks a side question, answered in a note, never a message to the agent.",
+			render: () => <ComposerHarness initialText="?why does the router return a 404 here" />,
+		},
+		{
 			name: "Model mention picker",
 			description:
 				"Typing ^ lists the session's usable chat models, ranked like the model picker; locked and non-chat models are left out. Accepting a row inserts ^provider/model.",

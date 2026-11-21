@@ -50,20 +50,23 @@ export type InputMode = "enter" | "followup";
 export type ParsedInput =
 	| { kind: "bash"; command: string; dimmed: boolean }
 	| { kind: "python"; code: string; dimmed: boolean }
+	| { kind: "btw"; question: string }
 	| { kind: "slash"; name: string; args: string }
 	| { kind: "queue"; steering: boolean; text: string }
 	| { kind: "text" };
 
 /**
  * Prefix semantics: `!!` dimmed bang-shell, `!` bang-shell, `$$` excluded
- * python, `$` python, `/name args` slash, `-> msg` steer-queue shorthand,
- * `=> msg` follow-up-queue shorthand, else plain text.
+ * python, `$` python, `?question` the `/btw` side-question shortcut (an
+ * empty question is bare `/btw`), `/name args` slash, `-> msg` steer-queue
+ * shorthand, `=> msg` follow-up-queue shorthand, else plain text.
  */
 export function parseInput(text: string): ParsedInput {
 	if (text.startsWith("!!")) return { kind: "bash", command: text.slice(2).trim(), dimmed: true };
 	if (text.startsWith("!")) return { kind: "bash", command: text.slice(1).trim(), dimmed: false };
 	if (text.startsWith("$$")) return { kind: "python", code: text.slice(2).trim(), dimmed: true };
 	if (text.startsWith("$")) return { kind: "python", code: text.slice(1).trim(), dimmed: false };
+	if (text.startsWith("?")) return { kind: "btw", question: text.slice(1).trim() };
 	if (text.startsWith("-> ")) return { kind: "queue", steering: true, text: text.slice(3) };
 	if (text.startsWith("=> ")) return { kind: "queue", steering: false, text: text.slice(3) };
 	if (text.startsWith("/")) {
@@ -399,6 +402,17 @@ function openModal(modal: ModalName): (args: string) => void {
 }
 
 /**
+ * `/btw [question]` and the `?question` draft: a question starts a saved side turn, answered
+ * in a note in the transcript where it was asked (the sheet stays shut); no question opens the
+ * sheet on its history. Neither reaches the transcript as a message.
+ */
+function btwRoute(args: string): void {
+	const d = btwDispatch(args);
+	if (d.kind === "ask") askBtw(d.question);
+	else setState("modal", "btw");
+}
+
+/**
  * Web-local slash commands: TUI-only commands that have session-method
  * equivalents (or web-native displays). Anything not in this table is sent to the agent
  * verbatim; server-side interception runs builtins/skills/extensions.
@@ -532,14 +546,7 @@ export const LOCAL_COMMANDS: Record<string, (args: string) => void> = {
 	hotkeys: () => setState("modal", "hotkeys"),
 	exit: () => pushNotice("info", "Close this browser tab; the session persists."),
 	quit: () => pushNotice("info", "Close this browser tab; the session persists."),
-	// `/btw [question]`: a question starts a saved side turn, answered in a note in the
-	// transcript where it was asked (the sheet stays shut); bare `/btw` opens the sheet on its
-	// history. Arguments never reach the transcript as a message.
-	btw: (args) => {
-		const d = btwDispatch(args);
-		if (d.kind === "ask") askBtw(d.question);
-		else setState("modal", "btw");
-	},
+	btw: btwRoute,
 	goal: goalRouteArgs,
 	// Bare `/mcp` opens the Extensions dialog on the MCP tab; arguments follow the SDK's /mcp grammar and go to the agent.
 	mcp: (args) => (args.trim() ? forwardMcp(args) : openIntegrations("mcp")),
@@ -599,6 +606,12 @@ export function dispatchInput(text: string, images: ImageArg[] | undefined, mode
 			call("python", [parsed.code, parsed.dimmed], 0, id)
 				.then((result) => resolveBashItem(id, result as BashResultLike))
 				.catch((err) => resolveBashItem(id, { error: String(err) }));
+			return;
+		}
+		case "btw": {
+			// `?question` stands for `/btw question`, as in the terminal: a side turn, never a prompt.
+			recordCommandUse("btw");
+			btwRoute(parsed.question);
 			return;
 		}
 		case "slash": {

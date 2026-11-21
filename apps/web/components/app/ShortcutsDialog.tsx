@@ -44,6 +44,7 @@ const OTHER_SHORTCUTS: Array<[string, string]> = [
 	["!! cmd", "Run shell command, output local only (dimmed)"],
 	["$ code", "Run Python, output into context"],
 	["$$ code", "Run Python, output local only (dimmed)"],
+	["? question", "Ask a side question (/btw), answered in a note"],
 ];
 
 /** Commands usable in the browser right now, in display group order. */

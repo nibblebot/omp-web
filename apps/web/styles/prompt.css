@@ -13,6 +13,7 @@
 	overflow-y: auto;
 	/* Progressive enhancement: native content sizing where supported. */
 	field-sizing: content;
+	transition: border-color var(--dur-fast) var(--ease-out);
 }
 /* A switch in flight (isSwitching): the composer waits, dimmed, and cannot be focused. */
 .prompt-box textarea:disabled {
@@ -77,6 +78,33 @@
 	background: transparent;
 	color: transparent;
 	caret-color: var(--text);
+}
+/* A `?` draft sends as a /btw side question (PromptComposer): the field's border, its focus ring
+ * and a label on its bottom edge take the purple accent, as the terminal recolours its editor in
+ * btw mode. The label sits on the bottom edge, whose overhang fits the composer's bottom padding;
+ * the top edge has attachment chips right above it. It fades in with chat.css's `fresh-in`. */
+.prompt-box .prompt-field--side-question textarea {
+	border-color: var(--purple);
+}
+.prompt-box .prompt-field--side-question textarea:focus-visible {
+	outline-color: var(--purple);
+}
+.prompt-mode-label {
+	position: absolute;
+	right: var(--space-5);
+	bottom: 0;
+	z-index: 1;
+	transform: translateY(50%);
+	padding: 0 var(--space-3);
+	border: 1px solid var(--purple);
+	border-radius: var(--r-pill);
+	background: color-mix(in srgb, var(--purple) 14%, var(--panel));
+	color: var(--purple);
+	font-size: var(--fs-micro);
+	font-weight: 600;
+	line-height: 1.2;
+	pointer-events: none;
+	animation: fresh-in var(--dur-fast) var(--ease-out);
 }
 .prompt-mirror .magic-kw {
 	color: transparent;
