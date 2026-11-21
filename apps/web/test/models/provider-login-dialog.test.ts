@@ -111,6 +111,26 @@ describe("login prompt field", () => {
 		expect(sentCodes()).toEqual([{ requestId: "lr2", code: "ksk_offline" }]);
 	});
 
+	test("a key typed into a masked prompt is not the answer of the next prompt once its login ended", () => {
+		const KEY = "ksk_typed_never_submitted";
+		render({ requestId: "lr10", title: "Paste your Kiro API key", secret: true });
+		type(KEY);
+		// The login ends before Submit (a timeout, a dropped socket) and the next one opens
+		// with a plain prompt: Kiro's method menu, answered with Enter.
+		setState("loginCodeRequest", null);
+		dispatch({ type: "login_code_request", requestId: "lr11", title: MENU, placeholder: "1" });
+		const field = inputs.at(-1)!;
+		(field.onKeyDown as (e: { key: string; isComposing: boolean; keyCode: number }) => void)({
+			key: "Enter",
+			isComposing: false,
+			keyCode: 13,
+		});
+		click("Submit");
+		// The menu's field holds nothing, so nothing is sent and the key never leaves the page.
+		expect(sentCodes()).toEqual([]);
+		expect(JSON.stringify(posted)).not.toContain(KEY);
+	});
+
 	test("a blank answer is sent only when the prompt accepts one", () => {
 		render({ requestId: "lr3", title: "Code" });
 		click("Submit");

@@ -28,7 +28,15 @@ export const ProviderLoginDialog: Component<{ onClose: () => void }> = (props) =
 	const [query, setQuery] = createSignal("");
 	const [error, setError] = createSignal<string | null>(null);
 	const [inFlight, setInFlight] = createSignal<string | null>(null);
-	const [code, setCode] = createSignal("");
+	// What the user typed, bound to the prompt it answers: a key typed into a masked prompt
+	// never shows in, or gets sent by, a later prompt (even when its login ended before Submit).
+	const [draft, setDraft] = createSignal<{ requestId: string; value: string } | null>(null);
+	const code = () => {
+		const typed = draft();
+		return typed !== null && typed.requestId === state.loginCodeRequest?.requestId
+			? typed.value
+			: "";
+	};
 	const groups = createMemo(() => groupProviders(providers(), query()));
 	const promptId = createUniqueId();
 	// Blank tab opened synchronously in the click handler; the loginUrl effect
@@ -89,6 +97,7 @@ export const ProviderLoginDialog: Component<{ onClose: () => void }> = (props) =
 				if (!state.loginUrl) loginTab?.close();
 				setState("loginUrl", null);
 				setState("loginCodeRequest", null);
+				setDraft(null);
 				setInFlight(null);
 				loginTab = null;
 			});
@@ -100,7 +109,7 @@ export const ProviderLoginDialog: Component<{ onClose: () => void }> = (props) =
 		if (!req || (value === "" && !req.allowEmpty)) return;
 		try {
 			sendLoginCode(req.requestId, value);
-			setCode("");
+			setDraft(null);
 		} catch (err) {
 			setError(String(err));
 		}
@@ -186,7 +195,9 @@ export const ProviderLoginDialog: Component<{ onClose: () => void }> = (props) =
 										spellcheck={false}
 										enterkeyhint="send"
 										value={code()}
-										onInput={(e) => setCode(e.currentTarget.value)}
+										onInput={(e) =>
+											setDraft({ requestId: req().requestId, value: e.currentTarget.value })
+										}
 										onKeyDown={(e) => {
 											if (e.key === "Enter" && !isImeKey(e)) submitCode();
 										}}
