@@ -11,7 +11,13 @@ import { setState, state } from "../../state";
 import { queueManualCompact, runManualCompact } from "../../store/compaction";
 import { compactDelivery, dispatchInput, LOCAL_COMMANDS } from "../../prompt/commands";
 
-type Call = { method: string; args: unknown[]; timeoutMs: number | undefined };
+/** `answer` is the promise the stubbed call returned to its caller. */
+type Call = {
+	method: string;
+	args: unknown[];
+	timeoutMs: number | undefined;
+	answer: Promise<unknown>;
+};
 let calls: Call[] = [];
 let outcome: unknown = { ok: true, data: {} };
 let failure: Error | undefined;
@@ -21,10 +27,10 @@ beforeEach(() => {
 	calls = [];
 	outcome = { ok: true, data: {} };
 	failure = undefined;
-	const spy = spyOn(transport, "call").mockImplementation(async (method, args = [], timeoutMs) => {
-		calls.push({ method, args, timeoutMs });
-		if (failure) throw failure;
-		return outcome;
+	const spy = spyOn(transport, "call").mockImplementation((method, args = [], timeoutMs) => {
+		const answer = failure ? Promise.reject(failure) : Promise.resolve(outcome);
+		calls.push({ method, args, timeoutMs, answer });
+		return answer;
 	});
 	restore = () => spy.mockRestore();
 	setState("error", null);
@@ -97,12 +103,22 @@ describe("/compact sent with the follow-up key while a turn streams", () => {
 		expect(calls.map((c) => c.method)).toEqual(["compactEx", "compactEx"]);
 	});
 
-	test("a handoff sent with the follow-up key runs now, as /handoff: it compacts in the background without holding the turn", () => {
+	test("a handoff sent with the follow-up key runs now, as /handoff: it compacts in the background without holding the turn", async () => {
 		setState("streaming", true);
+		// The session's `handoff` answer: the committed handoff summary.
+		outcome = { document: "# Handoff\nAPI decisions kept." };
 		dispatchInput("/compact handoff focus on api", undefined, "followup");
 		expect(calls.map((c) => c.method)).toEqual(["handoff"]);
 		expect(calls[0]!.args).toEqual(["focus on api"]);
 		expect(calls[0]!.timeoutMs ?? DEFAULT_CALL_TIMEOUT_MS).toBeGreaterThan(DEFAULT_CALL_TIMEOUT_MS);
+		// The caller awaited this answer first, so its outcome is reported once this await resumes.
+		await calls[0]!.answer;
+		expect(state.items.at(-1)).toMatchObject({
+			kind: "notice",
+			level: "info",
+			message: "Handoff complete. Context compacted in place.",
+		});
+		expect(state.error).toBeNull();
 	});
 
 	test("a usage error is reported and nothing queues", () => {
