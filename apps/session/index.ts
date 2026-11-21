@@ -113,6 +113,7 @@ import { browserUiPrimeFrames } from "./browser-ui";
 import {
 	openDialogIds,
 	pendingUiRequestFrames,
+	receiveUiGiven,
 	rejectEntryUiRequests,
 	rejectStreamUiRequests,
 	setCallbackBrowserStreamCount,
@@ -765,6 +766,12 @@ async function handleCommand(cmd: ClientCommand): Promise<void> {
 					// a stale dialog whose answer would no-op.
 					broadcastTo(entry.handle, { type: "ui_request_end", id: cmd.id });
 				}
+				break;
+			}
+			case "ui_given": {
+				// A pending form's partial answers: kept for the ask tool, never an answer.
+				const entry = attachedEntry();
+				if (entry) receiveUiGiven(entry, cmd.requestId, cmd.given);
 				break;
 			}
 			case "list_sessions": {

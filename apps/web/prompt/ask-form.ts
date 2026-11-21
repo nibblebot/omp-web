@@ -19,6 +19,8 @@ import {
 	UI_FORM_NOTES_MAX,
 	type UiFormChoiceField,
 	type UiFormField,
+	type UiFormFieldAnswer,
+	type UiFormGiven,
 	type UiFormNoteImage,
 	type UiFormOptionNote,
 	type UiFormSpan,
@@ -320,31 +322,49 @@ export function validateForm(fields: UiFormField[], state: FormState): Record<nu
 	return errors;
 }
 
+/** One answer per field as the form holds it; notes keep their images only `withImages`. */
+function fieldAnswers(
+	fields: UiFormField[],
+	state: FormState,
+	withImages: boolean,
+): UiFormFieldAnswer[] {
+	return fields.map((field) => {
+		const entry = state[field.index]!;
+		if (field.kind === "text") {
+			return { kind: "text" as const, index: field.index, text: (entry as TextState).text };
+		}
+		const choice = entry as ChoiceState;
+		const other = isOtherActive(field, choice);
+		const notes = chosenNotes(field, choice).map((note) =>
+			withImages ? note : { option: note.option, text: note.text },
+		);
+		return {
+			kind: "choice" as const,
+			index: field.index,
+			checked: other && !field.multi ? [] : choice.checked,
+			...(other ? { other: choice.other.trim() } : {}),
+			...(notes.length > 0 ? { notes } : {}),
+		};
+	});
+}
+
 /**
  * The ui_response for the form: one answer per field. A single-choice group whose Other
  * text counts sends no checked option (the text stands in for its value); Other text that
  * does not count is not sent.
  */
 export function buildSubmit(fields: UiFormField[], state: FormState): UiFormSubmit {
-	return {
-		kind: "submit",
-		answers: fields.map((field) => {
-			const entry = state[field.index]!;
-			if (field.kind === "text") {
-				return { kind: "text" as const, index: field.index, text: (entry as TextState).text };
-			}
-			const choice = entry as ChoiceState;
-			const other = isOtherActive(field, choice);
-			const notes = chosenNotes(field, choice);
-			return {
-				kind: "choice" as const,
-				index: field.index,
-				checked: other && !field.multi ? [] : choice.checked,
-				...(other ? { other: choice.other.trim() } : {}),
-				...(notes.length > 0 ? { notes } : {}),
-			};
-		}),
-	};
+	return { kind: "submit", answers: fieldAnswers(fields, state, true) };
+}
+
+/**
+ * The `ui_given` report of what the form holds now: the same answers as {@link buildSubmit}
+ * but never a submit, and with notes as text only (the ask tool drops a note's images from an
+ * interruption, so a report never resends them). The session works out what differs from the
+ * form's defaults; the form's rules do not apply to partial answers.
+ */
+export function buildGiven(fields: UiFormField[], state: FormState): UiFormGiven {
+	return { kind: "given", answers: fieldAnswers(fields, state, false) };
 }
 
 /** The `<input type>` a text field draws; the model's free-form type falls back to text. */

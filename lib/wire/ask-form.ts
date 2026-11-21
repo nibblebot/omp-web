@@ -104,6 +104,13 @@ export interface UiFormParams {
 	 * that carries images. Additive: a browser that predates it never offers the paste.
 	 */
 	acceptImages?: boolean;
+	/**
+	 * The session takes reports of what the user has answered so far (the `ui_given` command,
+	 * {@link UiFormGiven}): set when the dialog's caller wants the answers given before a message
+	 * closes the form (the SDK's `onAbandon`, which the ask tool passes). Additive: a session that
+	 * predates it never sets it, so a browser never sends it a command it does not know.
+	 */
+	reportGiven?: boolean;
 }
 
 /** Longest option note (UTF-16 code units, as a textarea's `maxlength` counts them). */
@@ -185,6 +192,21 @@ export type UiFormFieldAnswer = UiFormChoiceAnswer | UiFormTextAnswer;
  */
 export interface UiFormSubmit {
 	kind: "submit";
+	answers: UiFormFieldAnswer[];
+}
+
+/**
+ * What the user has answered so far in a pending `formDialog` form, carried by the `ui_given`
+ * command: never an answer, and never a submit. The browser reports it as the form changes and
+ * just before it sends a message; the session keeps the latest report from any browser and,
+ * when a message the user sends closes the form before its submit (SDK 19.0.0), hands the ask
+ * tool the named fields that differ from the form's defaults plus the notes on chosen options,
+ * and the model gets them with the interruption. Same field answers as {@link UiFormSubmit},
+ * except that notes carry no images: the ask tool drops them from an interruption, so reports
+ * never resend them.
+ */
+export interface UiFormGiven {
+	kind: "given";
 	answers: UiFormFieldAnswer[];
 }
 

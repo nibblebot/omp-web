@@ -22,6 +22,7 @@ import {
 import {
 	buildFormParams,
 	FORM_IMAGE_MAX_BYTES,
+	formGivenFromReport,
 	formResultFromSubmit,
 	InvalidFormAnswerError,
 } from "../ui-form";
@@ -266,6 +267,75 @@ describe("formResultFromSubmit: data", () => {
 		for (const answer of bad) {
 			expect(() => dataOf(form, answer)).toThrow(InvalidFormAnswerError);
 		}
+	});
+});
+
+describe("formGivenFromReport", () => {
+	const form = parseHtmlForm(FORM);
+	const given = (...answers: unknown[]) => ({ kind: "given", answers });
+
+	test("only the named fields that differ from the defaults, as the TUI's givenAnswers", () => {
+		expect(
+			formGivenFromReport(
+				form,
+				given(
+					{ kind: "choice", index: 0, checked: [1] },
+					{ kind: "choice", index: 1, checked: [] },
+					// Typed text that coerces to the default number is no change.
+					{ kind: "text", index: 2, text: "30" },
+					{ kind: "text", index: 3, text: "hello" },
+				),
+			),
+		).toEqual({ data: { store: "redis", checks: [] }, notes: [] });
+	});
+
+	test("a report at the defaults gives nothing; a note on a default option alone still counts", () => {
+		expect(formGivenFromReport(form, given())).toBeUndefined();
+		expect(
+			formGivenFromReport(form, given({ kind: "choice", index: 0, checked: [0] })),
+		).toBeUndefined();
+		expect(
+			formGivenFromReport(
+				form,
+				given({ kind: "choice", index: 0, checked: [0], notes: [{ option: 0, text: " fast " }] }),
+			),
+		).toEqual({
+			data: {},
+			notes: [
+				{
+					name: "store",
+					question: "Which store?",
+					option: "SQLite",
+					value: "sqlite",
+					text: "fast",
+				},
+			],
+		});
+	});
+
+	test("partial answers skip the form's rules, and a report is never taken as a submit", () => {
+		expect(formGivenFromReport(form, given({ kind: "text", index: 2, text: "500" }))).toEqual({
+			data: { days: 500 },
+			notes: [],
+		});
+		expect(() => formResultFromSubmit(form, given())).toThrow(InvalidFormAnswerError);
+		expect(() => formGivenFromReport(form, submit())).toThrow(InvalidFormAnswerError);
+	});
+
+	test("a report carries no note images", () => {
+		const withImage = given({
+			kind: "choice",
+			index: 0,
+			checked: [1],
+			notes: [
+				{
+					option: 1,
+					text: "[Image #1]",
+					images: [{ data: PNG.toBase64(), mimeType: "image/png" }],
+				},
+			],
+		});
+		expect(() => formGivenFromReport(form, withImage)).toThrow(InvalidFormAnswerError);
 	});
 });
 

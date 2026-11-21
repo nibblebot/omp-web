@@ -16,6 +16,7 @@ import {
 	stopTurn,
 } from "../../../state";
 import { cancelScheduledDraftSave, currentDraftKey, removeDraft } from "../../../store/drafts";
+import { flushUiGiven } from "../../../store/modals";
 import { reportError } from "../../../store/toasts";
 import { openDock } from "../../../store/dock";
 import { AskBar } from "../../requests/AskBar";
@@ -85,6 +86,8 @@ export const PromptBox: Component = () => {
 			);
 			return;
 		}
+		// A message can close the waiting ask form: the session gets the form's latest answers first.
+		flushUiGiven();
 		void expandChipsForSubmit(text).then((expanded) => {
 			dispatchInput(composeTextAttachments(expanded, attached), imgs, mode);
 		});

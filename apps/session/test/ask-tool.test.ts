@@ -21,14 +21,15 @@
  *
  * The same tool call then covers the form dialog's contract: the structured form on the
  * wire, the SDK's answer text and details, notes on chosen options, cancel, the timeout
- * submitting the defaults, an invalid answer, Stop, priming a late client, and a collab
- * guest walking the form.
+ * submitting the defaults, an invalid answer, Stop, priming a late client, a message sent
+ * instead of answering (the browsers' `ui_given` reports reach the model through the SDK's
+ * `onAbandon`), and a collab guest walking the form.
  *
  * initSdkTuiGlobals is idempotent and pi-tui's theme singleton has no reset, so
  * each test calls it in its own setup; only the process globals this file owns
  * (PI_NOTIFICATIONS, the frame tap, its own consumer) are restored, in afterAll.
  */
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { Settings } from "@oh-my-pi/pi-coding-agent";
 import { AskTool } from "@oh-my-pi/pi-coding-agent/tools/ask";
 import { defaultFormData, formAnswers } from "@oh-my-pi/pi-tui/html-form/data";
@@ -41,6 +42,7 @@ import {
 	cancelEntryUiRequests,
 	hasBrowserUiClient,
 	pendingUiRequestFrames,
+	receiveUiGiven,
 	rejectStreamUiRequests,
 	setCallbackBrowserStreamCount,
 } from "../ui-context";
@@ -191,11 +193,13 @@ interface AskRun {
 /**
  * Run the real pinned AskTool over the shipped browser UI context with stdout
  * captured: the tool writes OSC/BEL notification bytes there while it waits,
- * and this session reserves stdout for OMP_SESSION| contract lines.
+ * and this session reserves stdout for OMP_SESSION| contract lines. `steeringSignal`
+ * is the agent loop's: aborted with reason "user" when the user queues a message.
  */
 async function runAskTool(
 	toolSettings: Settings = settings,
 	html = ASK_FORM_HTML,
+	steeringSignal?: AbortSignal,
 ): Promise<AskRun> {
 	// The session's boot call (index.ts): theme singleton + suppressed
 	// terminal notifications. Without it the tool call below throws with
@@ -224,6 +228,7 @@ async function runAskTool(
 			hasUI: true,
 			abort: () => {},
 			ui,
+			...(steeringSignal ? { toolCall: { steeringSignal } } : {}),
 		} as unknown as Parameters<AskTool["execute"]>[4]);
 		return {
 			texts: result.content.flatMap((block) => (block.type === "text" ? [block.text] : [])),
@@ -546,6 +551,195 @@ describe("ask tool over the session's browser UI context", () => {
 				entry.pendingUiRequests.delete("ui901");
 				cancelEntryUiRequests(entry);
 			}
+			expect(await open).toBeUndefined();
+		});
+	});
+});
+
+describe("a message sent instead of answering the form", () => {
+	/** The open form's request id, as the browser was sent it. */
+	function openFormId(): string {
+		const frame = pendingUiRequestFrames(entry)[0];
+		if (frame?.type !== "ui_request") throw new Error("no open form");
+		return frame.id;
+	}
+
+	/**
+	 * A browser's report of the form so far: Redis picked with a note on it, the notes text
+	 * shortened, checks and days left at their defaults (field indices: store 0, checks 1, days 2, notes 3).
+	 */
+	const GIVEN_REDIS = {
+		kind: "given",
+		answers: [
+			{ kind: "choice", index: 0, checked: [1], notes: [{ option: 1, text: "needs a\nservice" }] },
+			{ kind: "choice", index: 1, checked: [0] },
+			{ kind: "text", index: 2, text: "30" },
+			{ kind: "text", index: 3, text: "hel" },
+		],
+	};
+
+	/** What onAbandon gets for GIVEN_REDIS: only what differs from the defaults, and the note. */
+	const GIVEN_REDIS_RESULT = {
+		data: { store: "redis", notes: "hel" },
+		notes: [
+			{
+				name: "store",
+				question: "Pick a store?",
+				option: "Redis",
+				value: "redis",
+				text: "needs a\nservice",
+			},
+		],
+	};
+
+	/** The form opened straight through formDialog, with the SDK's signal and an onAbandon that records. */
+	function openForm(): {
+		open: Promise<unknown>;
+		sdkSignal: AbortController;
+		abandoned: unknown[];
+	} {
+		const sdkSignal = new AbortController();
+		const abandoned: unknown[] = [];
+		const open = buildUiContext(entry).formDialog!(ASK_FORM_HTML, {
+			signal: sdkSignal.signal,
+			onAbandon: (given) => abandoned.push(given),
+		});
+		return { open, sdkSignal, abandoned };
+	}
+
+	test("the model gets the answers given so far with the interruption, and the form closes", async () => {
+		await withBrowserPresence({ localStream: true, callbackBrowsers: 0 }, async () => {
+			respond = () => HOLD;
+			const ended: string[] = [];
+			setOnFrameTap((frame) => {
+				if (frame.type === "ui_request_end") ended.push(frame.id);
+				answerFormAsBrowser(frame);
+			});
+			const steering = new AbortController();
+			const run = runAskTool(settings, ASK_FORM_HTML, steering.signal);
+			await presented.promise;
+			// The ask tool takes the answers given before a message, so the browser is asked to report them.
+			expect(capturedForm!.reportGiven).toBe(true);
+			const id = openFormId();
+			receiveUiGiven(entry, id, GIVEN_REDIS);
+
+			// The user sends a message: the agent loop raises the tool's steering signal.
+			steering.abort("user");
+			const error = await run.then(
+				() => undefined,
+				(e: unknown) => e,
+			);
+			expect((error as Error).message).toBe(
+				[
+					"Ask interrupted by message. Answers the user gave before it:",
+					JSON.stringify(GIVEN_REDIS_RESULT.data, null, 2),
+					"Option notes:",
+					'- Pick a store?: Redis [store="redis"] — needs a service',
+				].join("\n"),
+			);
+			expect(ended).toEqual([id]);
+			expect(entry.pendingUiRequests.size).toBe(0);
+		});
+	});
+
+	test("with nothing reported the interruption carries no answers", async () => {
+		await withBrowserPresence({ localStream: true, callbackBrowsers: 0 }, async () => {
+			respond = () => HOLD;
+			const steering = new AbortController();
+			const run = runAskTool(settings, ASK_FORM_HTML, steering.signal);
+			await presented.promise;
+			steering.abort("user");
+			await expect(run).rejects.toThrow(/^Ask interrupted by message$/);
+		});
+	});
+
+	test("the latest report stands: one back at the defaults calls nothing", async () => {
+		await withBrowserPresence({ localStream: true, callbackBrowsers: 0 }, async () => {
+			respond = () => HOLD;
+			const { open, sdkSignal, abandoned } = openForm();
+			await presented.promise;
+			const id = openFormId();
+			receiveUiGiven(entry, id, GIVEN_REDIS);
+			// Another tab, or the same one undoing its edits: SQLite again and the original text.
+			receiveUiGiven(entry, id, {
+				kind: "given",
+				answers: [
+					{ kind: "choice", index: 0, checked: [0] },
+					{ kind: "text", index: 3, text: "hello" },
+				],
+			});
+			sdkSignal.abort();
+			expect(await open).toBeUndefined();
+			expect(abandoned).toEqual([]);
+		});
+	});
+
+	test("partial answers skip the form's rules, and a malformed report keeps the last good one", async () => {
+		await withBrowserPresence({ localStream: true, callbackBrowsers: 0 }, async () => {
+			respond = () => HOLD;
+			const warn = spyOn(console, "warn").mockImplementation(() => {});
+			try {
+				const { open, sdkSignal, abandoned } = openForm();
+				await presented.promise;
+				const id = openFormId();
+				// 500 is over the field's max: still what the user typed so far.
+				receiveUiGiven(entry, id, {
+					kind: "given",
+					answers: [{ kind: "text", index: 2, text: "500" }],
+				});
+				// A submit is no report: dropped, the last good report stands.
+				receiveUiGiven(entry, id, SUBMIT_REDIS);
+				expect(warn).toHaveBeenCalledTimes(1);
+				sdkSignal.abort();
+				expect(await open).toBeUndefined();
+				expect(abandoned).toEqual([{ data: { days: 500 }, notes: [] }]);
+			} finally {
+				warn.mockRestore();
+			}
+		});
+	});
+
+	test("a submitted form never calls onAbandon, and a report after the answer is dropped", async () => {
+		await withBrowserPresence({ localStream: true, callbackBrowsers: 0 }, async () => {
+			respond = () => HOLD;
+			const { open, sdkSignal, abandoned } = openForm();
+			await presented.promise;
+			const id = openFormId();
+			receiveUiGiven(entry, id, GIVEN_REDIS);
+			// The browser submits, as index.ts's ui_response dispatch delivers it.
+			const pending = entry.pendingUiRequests.get(id)!;
+			entry.pendingUiRequests.delete(id);
+			pending.resolve(SUBMIT_REDIS);
+			expect(await open).toEqual({ data: REDIS_DATA });
+			receiveUiGiven(entry, id, GIVEN_REDIS);
+			// The turn moves on: its signal aborting later changes nothing.
+			sdkSignal.abort();
+			expect(abandoned).toEqual([]);
+		});
+	});
+
+	test("Stop after a report calls nothing: only the SDK's signal abandons the form", async () => {
+		await withBrowserPresence({ localStream: true, callbackBrowsers: 0 }, async () => {
+			respond = () => HOLD;
+			const { open, sdkSignal, abandoned } = openForm();
+			await presented.promise;
+			receiveUiGiven(entry, openFormId(), GIVEN_REDIS);
+			// Stop cancels the dialogs before it aborts the turn.
+			cancelEntryUiRequests(entry);
+			sdkSignal.abort();
+			expect(await open).toBeUndefined();
+			expect(abandoned).toEqual([]);
+		});
+	});
+
+	test("a form opened without onAbandon asks for no reports", async () => {
+		await withBrowserPresence({ localStream: true, callbackBrowsers: 0 }, async () => {
+			respond = () => HOLD;
+			const sdkSignal = new AbortController();
+			const open = buildUiContext(entry).formDialog!(ASK_FORM_HTML, { signal: sdkSignal.signal });
+			await presented.promise;
+			expect(capturedForm!.reportGiven).toBeUndefined();
+			sdkSignal.abort();
 			expect(await open).toBeUndefined();
 		});
 	});

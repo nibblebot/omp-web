@@ -18,7 +18,9 @@ import {
 	promptInsert,
 	setPromptFocusRequest,
 	setPromptInsert,
+	state,
 } from "../../../state";
+import { ASK_SKIP_NOTICE, draftSkipsAsk } from "../../../prompt/ask-skip";
 import { mayAutoFocusComposer } from "../../../store/chat";
 import {
 	cancelScheduledDraftSave,
@@ -430,6 +432,20 @@ export const PromptComposer: Component<PromptComposerProps> = (props) => {
 			<Show when={!props.textOnly && fileDragDepth() > 0}>
 				<div class="file-drop-overlay" aria-hidden="true">
 					<span class="file-drop-label">Drop files to attach</span>
+				</div>
+			</Show>
+			{/* The ask form waits above and Enter would send this draft as a message, which skips it. */}
+			<Show
+				when={
+					!props.textOnly &&
+					draftSkipsAsk(state.uiRequest, {
+						text: props.message(),
+						attachments: images().length > 0 || files().some((f) => f.text !== undefined),
+					})
+				}
+			>
+				<div class="prompt-ask-skip" role="status">
+					{ASK_SKIP_NOTICE}
 				</div>
 			</Show>
 			{images().length > 0 && (

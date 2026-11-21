@@ -1,6 +1,8 @@
 import { createSignal, For, onCleanup, onMount, Show, type Component, type JSX } from "solid-js";
 import { cancelUiRequest, sendUiResponse } from "../../state";
+import { reportUiGiven } from "../../store/modals";
 import {
+	buildGiven,
 	buildSubmit,
 	clearOther,
 	initialFormState,
@@ -515,7 +517,9 @@ function renderBlock(block: UiFormBlock, ctx: FormContext): JSX.Element {
  * Enter in a field (Ctrl+Enter in a textarea) or Submit validates with the SDK's field
  * rules and sends one answer per field with its notes; Esc or Cancel resolves undefined.
  * A deadline from the session counts down in the header; the session submits the form's
- * defaults, without notes, when it passes.
+ * defaults, without notes, when it passes. When the request sets `reportGiven`, each change
+ * is reported (`ui_given`, after a pause): a message sent instead of answering closes the
+ * form, and the model gets the answers given so far (see reportUiGiven).
  */
 export const AskForm: Component<{ id: string; params: UiFormParams }> = (props) => {
 	let root!: HTMLDivElement;
@@ -534,6 +538,8 @@ export const AskForm: Component<{ id: string; params: UiFormParams }> = (props) 
 				const { [field.index]: _cleared, ...rest } = all;
 				return rest;
 			});
+			// The session keeps what was answered so far, for a message that closes the form unsubmitted.
+			if (props.params.reportGiven) reportUiGiven(props.id, buildGiven(fields, state()));
 		},
 	};
 

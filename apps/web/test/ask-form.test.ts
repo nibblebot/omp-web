@@ -26,9 +26,10 @@ import {
 	type UiFormField,
 	type UiFormParams,
 } from "#lib/wire/ask-form";
-import { buildFormParams, formResultFromSubmit } from "../../session/ui-form";
+import { buildFormParams, formGivenFromReport, formResultFromSubmit } from "../../session/ui-form";
 import { AskForm } from "../components/requests/AskForm";
 import {
+	buildGiven,
 	buildSubmit,
 	chosenNotes,
 	compactNoteImages,
@@ -345,6 +346,58 @@ describe("the submitted answer", () => {
 </form>`);
 		expect(formResultFromSubmit(form, buildSubmit(fields, initialFormState(fields)))).toEqual({
 			data: { h: "v", a: "1", t: "prefilled" },
+		});
+	});
+});
+
+describe("the answers given so far", () => {
+	test("an unfinished form's report reaches the session as what differs from the defaults", async () => {
+		const form = parseHtmlForm(STORE_FORM);
+		const { fields } = await load(STORE_FORM);
+		const store = fields[STORE] as UiFormChoiceField;
+		const state = initialFormState(fields);
+		state[STORE] = setNote(toggleOption(store, choice(state, STORE), 1), 1, " needs ops ");
+		state[DAYS] = { text: "500" };
+		// The required checks are unticked and days is out of range: the form cannot submit yet.
+		expect(Object.keys(validateForm(fields, state))).toEqual([String(CHECKS), String(DAYS)]);
+
+		expect(formGivenFromReport(form, buildGiven(fields, state))).toEqual({
+			data: { store: "redis", days: 500 },
+			notes: [
+				{
+					name: "store",
+					question: "Which store?",
+					option: "Redis",
+					value: "redis",
+					text: "needs ops",
+				},
+			],
+		});
+	});
+
+	test("a report is never a submit, and its notes leave their images behind", async () => {
+		const { fields } = await load(STORE_FORM);
+		const state = initialFormState(fields);
+		const image: UiFormNoteImage = {
+			data: new Uint8Array([1, 2, 3, 4]).toBase64(),
+			mimeType: "image/png",
+		};
+		state[STORE] = addNoteImage(setNote(choice(state, STORE), 0, "see "), 0, image, undefined, {
+			start: 4,
+			end: 4,
+		}).state;
+
+		const report = buildGiven(fields, state);
+		expect(report.kind).toBe("given");
+		expect(report.answers[STORE]).toEqual({
+			kind: "choice",
+			index: STORE,
+			checked: [0],
+			notes: [{ option: 0, text: "see [Image #1]" }],
+		});
+		// The submit still carries the image.
+		expect(buildSubmit(fields, state).answers[STORE]).toMatchObject({
+			notes: [{ option: 0, images: [image] }],
 		});
 	});
 });

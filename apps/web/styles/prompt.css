@@ -362,6 +362,15 @@
 	flex: 1 1 auto;
 	min-width: 0;
 }
+/* PromptComposer: the ask form waits above, and sending this draft skips its questions. */
+.prompt-ask-skip {
+	padding: var(--space-2) var(--space-3);
+	border: 1px solid var(--warning-border);
+	border-radius: var(--r-md);
+	background: var(--warning-bg);
+	color: var(--warning);
+	font-size: var(--fs-sm);
+}
 .file-drop-overlay {
 	position: fixed;
 	inset: 0;

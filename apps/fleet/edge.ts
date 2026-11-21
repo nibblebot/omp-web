@@ -33,7 +33,7 @@
  *     session's own cache) survives the disconnect. Fleet-level commands
  *     (add_project / sync_projects / spawn / spawn_resume / stop / remove /
  *     attach) are handled here; attached-session commands (call / login_code
- *     / ui_response / collab_* / daemon_* / list_*) ride the session's
+ *     / ui_response / ui_given / collab_* / daemon_* / list_*) ride the session's
  *     callback pair. Anything outside the browser-command allowlist is
  *     rejected with an error frame. The upgrade is origin-checked whenever
  *     browser auth is enabled (see server.ts), which replaces `requireCsrf`
@@ -327,6 +327,7 @@ const BROWSER_COMMAND_LIST = [
 	"call",
 	"login_code",
 	"ui_response",
+	"ui_given",
 	"list_sessions",
 	"list_files",
 	"collab_start",
@@ -391,8 +392,8 @@ const EDGE_REPRIME_FRAMES: Record<string, true> = {
 
 /**
  * Forwarded commands whose answer is id-keyed (ANSWER_FRAME_TYPES) and so
- * routable back to the browser that asked. `login_code`/`ui_response` carry
- * an id too but are answered by no frame, and the `sessions`/`files` frames that
+ * routable back to the browser that asked. `login_code`/`ui_response`/`ui_given`
+ * carry an id too but are answered by no frame, and the `sessions`/`files` frames that
  * answer `list_sessions`/`list_files` are not routed by id here, so neither is routable.
  */
 const ANSWERED_FORWARD_TYPES: Record<string, true> = {

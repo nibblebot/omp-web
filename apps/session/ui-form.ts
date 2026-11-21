@@ -1,5 +1,6 @@
 import {
 	choiceValue,
+	defaultFormData,
 	fieldError,
 	fieldQuestions,
 	type HtmlFormData,
@@ -241,16 +242,17 @@ function checkNotes(
 	}
 }
 
-/** The raw answers by field index; a malformed entry is invalid. */
+/** The raw answers of a `kind` report (a submit or a given report) by field index; a malformed entry is invalid. */
 function answersByIndex(
 	form: HtmlForm,
 	raw: unknown,
+	kind: "submit" | "given",
 	acceptImages: boolean,
 ): Map<number, UiFormFieldAnswer> {
 	if (typeof raw !== "object" || raw === null)
 		throw new InvalidFormAnswerError("not a form answer");
-	const { kind, answers } = raw as { kind?: unknown; answers?: unknown };
-	if (kind !== "submit" || !Array.isArray(answers))
+	const { kind: rawKind, answers } = raw as { kind?: unknown; answers?: unknown };
+	if (rawKind !== kind || !Array.isArray(answers))
 		throw new InvalidFormAnswerError("not a form answer");
 	const byIndex = new Map<number, UiFormFieldAnswer>();
 	let notes = 0;
@@ -360,23 +362,16 @@ function chosenNotes(
 }
 
 /**
- * The SDK's form dialog result for a submitted answer. `data`: hidden pairs, then each
- * named field's value from `choiceValue`/`textValue`; a field the answer leaves out keeps
- * its default. `notes`: the notes on chosen options (see {@link chosenNotes}), present
- * only when there is one, so an answer without notes gives exactly `{ data }`. Every named
- * or answered field must pass the SDK's `fieldError` (required, min/max, length, pattern,
- * email/url): the browser checks the same rules before it submits, so a rejection here
- * comes from a stale or foreign client. Note images are accepted only with `acceptImages`
- * (the request's flag) and are bounded in type, size and count (see {@link checkNoteImages}).
- *
- * @throws {InvalidFormAnswerError} the answer or its notes are malformed, or a field fails its rules.
+ * The form's data and notes under `answers`: hidden pairs, then each named field's value from
+ * `choiceValue`/`textValue` (a field the answers leave out keeps its default), and the notes on
+ * chosen options (see {@link chosenNotes}). With `validate`, every named or answered field must
+ * pass the SDK's `fieldError`.
  */
-export function formResultFromSubmit(
+function answeredForm(
 	form: HtmlForm,
-	raw: unknown,
-	options: { acceptImages?: boolean } = {},
-): { data: HtmlFormData; notes?: OptionNote[] } {
-	const answers = answersByIndex(form, raw, options.acceptImages === true);
+	answers: Map<number, UiFormFieldAnswer>,
+	validate: boolean,
+): { data: HtmlFormData; notes: OptionNote[] } {
 	const questions = fieldQuestions(form);
 	const data: HtmlFormData = {};
 	const notes: OptionNote[] = [];
@@ -399,9 +394,56 @@ export function formResultFromSubmit(
 			value = choiceValue(field, new Set(checked), given?.other);
 			if (given) notes.push(...chosenNotes(field, given, checked, question));
 		}
-		const error = fieldError(field, value);
+		const error = validate ? fieldError(field, value) : undefined;
 		if (error) throw new InvalidFormAnswerError(`"${question}": ${error}`);
 		if (field.name && value !== undefined) data[field.name] = value;
 	});
+	return { data, notes };
+}
+
+/**
+ * The SDK's form dialog result for a submitted answer. `data`: hidden pairs, then each
+ * named field's value from `choiceValue`/`textValue`; a field the answer leaves out keeps
+ * its default. `notes`: the notes on chosen options (see {@link chosenNotes}), present
+ * only when there is one, so an answer without notes gives exactly `{ data }`. Every named
+ * or answered field must pass the SDK's `fieldError` (required, min/max, length, pattern,
+ * email/url): the browser checks the same rules before it submits, so a rejection here
+ * comes from a stale or foreign client. Note images are accepted only with `acceptImages`
+ * (the request's flag) and are bounded in type, size and count (see {@link checkNoteImages}).
+ *
+ * @throws {InvalidFormAnswerError} the answer or its notes are malformed, or a field fails its rules.
+ */
+export function formResultFromSubmit(
+	form: HtmlForm,
+	raw: unknown,
+	options: { acceptImages?: boolean } = {},
+): { data: HtmlFormData; notes?: OptionNote[] } {
+	const answers = answersByIndex(form, raw, "submit", options.acceptImages === true);
+	const { data, notes } = answeredForm(form, answers, true);
 	return notes.length > 0 ? { data, notes } : { data };
+}
+
+/**
+ * What a `ui_given` report says the user has answered so far, as the SDK's TUI form gives it
+ * to `onAbandon` when a message closes it before a submit (`HtmlFormDialog.givenAnswers`): the
+ * named fields whose value differs from the form's defaults, and the notes on chosen options
+ * (text only: a report carries no images). Undefined when there are neither. Partial answers
+ * are no submit, so the form's rules (required, ranges, patterns) do not apply.
+ *
+ * @throws {InvalidFormAnswerError} the report or its notes are malformed.
+ */
+export function formGivenFromReport(
+	form: HtmlForm,
+	raw: unknown,
+): { data: HtmlFormData; notes: OptionNote[] } | undefined {
+	const current = answeredForm(form, answersByIndex(form, raw, "given", false), false);
+	const defaults = defaultFormData(form);
+	const data: HtmlFormData = {};
+	let changed = false;
+	for (const [name, value] of Object.entries(current.data)) {
+		if (JSON.stringify(value) === JSON.stringify(defaults[name])) continue;
+		data[name] = value;
+		changed = true;
+	}
+	return changed || current.notes.length > 0 ? { data, notes: current.notes } : undefined;
 }

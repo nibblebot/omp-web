@@ -17,7 +17,7 @@ import type {
 	CollabUiSelectItem,
 } from "@oh-my-pi/pi-coding-agent/collab/protocol";
 import type { CollabHostAdapter } from "./collab-host";
-import { buildFormParams, formResultFromSubmit } from "./ui-form";
+import { buildFormParams, formGivenFromReport, formResultFromSubmit } from "./ui-form";
 import { formFields } from "#lib/wire/ask-form";
 import { defaultFormData, fieldError, textValue } from "@oh-my-pi/pi-tui/html-form/data";
 import { parseHtmlForm, spansText } from "@oh-my-pi/pi-tui/html-form/parse";
@@ -128,13 +128,20 @@ interface DialogOutcome {
 	peer?: number;
 }
 
-/** How a dialog treats an absent browser. */
+/** How a dialog treats an absent browser, and what a form hears besides its answer. */
 interface WebDialogOptions {
 	/**
 	 * Register and wait even with no browser attached, and survive the last one closing: the
 	 * next client that attaches is primed with it. Without it the web side fails at once.
 	 */
 	awaitBrowser?: boolean;
+	/** Takes the browsers' `ui_given` reports of the web dialog (see {@link receiveUiGiven}). */
+	onGiven?: (given: unknown) => void;
+	/**
+	 * Runs when the dialog's signal closes it before any answer, synchronously in that abort
+	 * and before the dialog settles; never once an answer (or a guest's) has won.
+	 */
+	onClosedUnanswered?: () => void;
 }
 
 function runDialog(
@@ -172,7 +179,10 @@ function runDialog(
 		if (outcome.error) reject(outcome.error);
 		else resolve(outcome.value);
 	};
-	const onAbort = (): void => settle({ value: undefined });
+	const onAbort = (): void => {
+		options.onClosedUnanswered?.();
+		settle({ value: undefined });
+	};
 	signal.addEventListener("abort", onAbort, { once: true });
 
 	const startWeb = (): void => {
@@ -274,6 +284,7 @@ export function webUiRequest(
 		method,
 		params,
 		...(options.awaitBrowser ? { awaitsBrowser: true as const } : {}),
+		...(options.onGiven ? { onGiven: options.onGiven } : {}),
 		resolve,
 		reject,
 	});
@@ -293,6 +304,16 @@ function endWebUiRequest(entry: SessionEntry, id: string, answeredBy?: string): 
 		id,
 		...(answeredBy ? { answeredBy } : {}),
 	});
+}
+
+/**
+ * A browser's `ui_given` report: what the user has answered so far in the pending form
+ * `requestId`. Only a form registered to take reports hears it; a report for a request that
+ * is gone (answered, cancelled, superseded) or that takes none is dropped. Reports never
+ * settle a dialog. Any attached browser may report; the latest report stands.
+ */
+export function receiveUiGiven(entry: SessionEntry, requestId: string, given: unknown): void {
+	entry.pendingUiRequests.get(requestId)?.onGiven?.(given);
 }
 
 /**
@@ -765,13 +786,22 @@ export function rejectStreamUiRequests(
  * moment the form is shown: at it the form's defaults submit with `timedOut`, `onTimeout`
  * fires and the web dialog ends (typing does not postpone it, unlike the TUI's inactivity
  * reset). That submission has no notes: the TUI's timeout sends its working values and
- * notes, but the browser's never reach the session before Submit.
+ * notes, but the browser shows a countdown to its defaults, and its reports of the working
+ * answers (below) serve only a form a message closes.
  *
  * With no browser attached (a session started headlessly through the control plane) the
  * form waits for one: it stays pending, keeps the session up and marks it blocked on the
  * user, and the next client that attaches is primed with it; closing the last tab does not
  * end it either. Stop and the timeout still do. Other dialogs fail at once instead, so a
  * boot-time extension confirm never hangs the session start.
+ *
+ * With `dialogOptions.onAbandon` (the ask tool passes it) the request sets `reportGiven` and
+ * the browsers report what the user has answered so far (`ui_given`, see {@link receiveUiGiven});
+ * the latest valid report stands. When the SDK's signal closes the form before any answer (a
+ * message the user sent instead), `onAbandon` gets that report's answers that differ from the
+ * form's defaults and its option notes (see {@link formGivenFromReport}), synchronously in the
+ * abort, as the TUI's form does; with no report, or none that differs, it is not called. A
+ * submitted, cancelled, stopped or timed-out form never calls it.
  */
 function formDialog(
 	entry: SessionEntry,
@@ -784,6 +814,9 @@ function formDialog(
 		if (signal.aborted) return undefined;
 		const acceptImages = dialogOptions?.acceptImages === true;
 		if (acceptImages) params.acceptImages = true;
+		const onAbandon = dialogOptions?.onAbandon;
+		if (onAbandon) params.reportGiven = true;
+		let given: ExtensionFormDialogResult | undefined;
 		const timeout = dialogOptions?.timeout;
 		const timer = new AbortController();
 		let timedOut = false;
@@ -803,7 +836,23 @@ function formDialog(
 				"formDialog",
 				params,
 				AbortSignal.any([signal, timer.signal]),
-				{ awaitBrowser: true },
+				{
+					awaitBrowser: true,
+					...(onAbandon && {
+						onGiven: (report: unknown) => {
+							try {
+								given = formGivenFromReport(form, report);
+							} catch (error) {
+								// A malformed report comes from a stale or foreign client: the last good one stands.
+								console.warn(`ask form: dropped a ui_given report: ${String(error)}`);
+							}
+						},
+						// Only the SDK's own signal counts: Stop and the timeout abort the dialog's.
+						onClosedUnanswered: () => {
+							if (given && dialogOptions?.signal?.aborted) onAbandon(given);
+						},
+					}),
+				},
 			);
 			if (answer !== undefined) return formResultFromSubmit(form, answer, { acceptImages });
 			return timedOut ? { data: defaultFormData(form), timedOut: true } : undefined;

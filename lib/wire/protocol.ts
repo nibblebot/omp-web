@@ -10,6 +10,7 @@ import type { FileEntry } from "@oh-my-pi/pi-coding-agent/session/session-entrie
 import type { AvailableSlashCommandSource } from "@oh-my-pi/pi-coding-agent/slash-commands/available-commands";
 import type { TodoPhase } from "@oh-my-pi/pi-coding-agent/tools";
 import type { Capability } from "./browser-ui-contract";
+import type { UiFormGiven } from "./ask-form";
 import type { ProviderKind } from "#lib/runtime/provider-protocol";
 
 // ---------------------------------------------------------------------------
@@ -1134,6 +1135,12 @@ export type ClientCommand =
 	| { type: "login_code"; id: string; requestId: string; code: string }
 	// Answer to a server "ui_request" frame (ExtensionUIContext dialogs).
 	| { type: "ui_response"; id: string; result?: unknown; error?: string }
+	// What the user has answered so far in the pending `formDialog` ui_request `requestId`, never
+	// its answer (see UiFormGiven); additive. Sent only for a form whose params set `reportGiven`,
+	// so a session that predates it never gets one. `id` is the command's own, unlike
+	// ui_response's, so a report never takes the answer's dedup slot. Answered by no frame; a
+	// report for a request that is gone or does not take reports is dropped.
+	| { type: "ui_given"; id: string; requestId: string; given: UiFormGiven }
 	| { type: "list_sessions"; id: string }
 	| { type: "list_files"; id: string; query: string; limit?: number }
 	// Fleet edge only: attach this stream to the session with this id

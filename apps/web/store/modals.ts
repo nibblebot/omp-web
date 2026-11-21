@@ -1,5 +1,7 @@
+import type { UiFormGiven } from "#lib/wire/ask-form";
 import type { ClientCommand, ImageArg } from "#lib/wire/protocol";
 import { setState, state } from "../state";
+import { createDebouncer } from "./search-debounce";
 import { isConnected, sendCommand } from "./transport";
 
 /**
@@ -37,6 +39,44 @@ export function cancelUiRequest(id: string): void {
 	if (state.uiRequest?.id === id) setState("uiRequest", null);
 	if (!isConnected()) return;
 	void sendCommand({ type: "ui_response", id } satisfies ClientCommand).catch(() => {});
+}
+
+/** Pause after the last change to an ask form before its `ui_given` report goes out. */
+export const UI_GIVEN_PAUSE_MS = 500;
+
+const givenPause = createDebouncer(UI_GIVEN_PAUSE_MS);
+/** The shown form's latest report, waiting out the pause. */
+let givenWaiting: { requestId: string; given: UiFormGiven } | null = null;
+
+/**
+ * Report what the user has answered so far in the shown ask form (a form whose params set
+ * `reportGiven`): sent once the changes pause, or at once by {@link flushUiGiven}. The session
+ * keeps the latest report from any tab and gives it to the ask tool should a message the user
+ * sends close the form before its submit. Never an answer: Submit still sends the whole form.
+ */
+export function reportUiGiven(requestId: string, given: UiFormGiven): void {
+	givenWaiting = { requestId, given };
+	givenPause.schedule(flushUiGiven);
+}
+
+/**
+ * Send the waiting report now, if there is one. The composer calls it before every send, so
+ * the session holds the form's latest answers when the message closes it. A report for a form
+ * no longer shown (answered, cancelled, ended elsewhere) is dropped; while the connection is
+ * down it waits for the next flush.
+ */
+export function flushUiGiven(): void {
+	givenPause.cancel();
+	const report = givenWaiting;
+	if (report === null || !isConnected()) return;
+	givenWaiting = null;
+	if (state.uiRequest?.id !== report.requestId) return;
+	void sendCommand({
+		type: "ui_given",
+		id: crypto.randomUUID(),
+		requestId: report.requestId,
+		given: report.given,
+	} satisfies ClientCommand).catch(() => {});
 }
 
 /** Full-size image overlay (ModalHost mounts ImageLightbox while the slot is set). */

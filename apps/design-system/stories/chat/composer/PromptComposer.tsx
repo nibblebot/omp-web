@@ -6,6 +6,7 @@ import { useGhostText } from "../../../../web/components/chat/composer/useGhostT
 import { usePromptAutocomplete } from "../../../../web/components/chat/composer/usePromptAutocomplete";
 import { setState } from "../../../../web/state";
 import { screenPredictions } from "../../../fixtures/composer";
+import { askFormParams, askFormRequest } from "../../../fixtures/dialogs";
 import { browserEntries } from "../../../fixtures/models";
 import {
 	screenDraft,
@@ -202,6 +203,17 @@ export default defineStory({
 					initialFiles={screenTextFiles}
 				/>
 			),
+		},
+		{
+			name: "Draft skips the agent's questions",
+			description:
+				"The ask tool's form waits above the composer (the PromptBox story shows both) and Enter would send this draft as a message, which skips the form: the notice says so. The model then gets the answers already given in the form. A command, a shell run or a follow-up leaves the form waiting and shows no notice.",
+			seed: () =>
+				setState({
+					streaming: true,
+					uiRequest: askFormRequest("form_64", { ...askFormParams, reportGiven: true }),
+				}),
+			render: () => <ComposerHarness initialText="Use Redis, and skip the migration for now" />,
 		},
 		{
 			name: "Prediction ghost",

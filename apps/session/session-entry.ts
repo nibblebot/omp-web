@@ -36,6 +36,8 @@ export interface SessionEntry {
 			params?: unknown;
 			/** Waits for a browser: kept with none attached and when the last one detaches (the ask form). */
 			awaitsBrowser?: true;
+			/** Takes a browser's `ui_given` report: only on a form whose params set `reportGiven`. */
+			onGiven?: (given: unknown) => void;
 			resolve: (value: unknown) => void;
 			reject: (err: Error) => void;
 		}
