@@ -1856,8 +1856,22 @@ export type ServerFrame =
 	| { type: "files"; id?: string; files: string[] }
 	// Unicast: OAuth URL to open (during a login call).
 	| { type: "login_url"; url: string; launchUrl?: string; instructions?: string }
-	// Unicast: provider needs a pasted code to finish login.
-	| { type: "login_code_request"; requestId: string; title: string; placeholder?: string }
+	// Unicast: the provider asks the user something during a login call, before
+	// or after login_url (a method menu, a field, the pasted code). `title` is the
+	// provider's whole prompt, line breaks included. Optional flags, absent from
+	// sessions that predate them (a browser that ignores them shows a text field):
+	// `secret` asks for masked entry, `allowEmpty` accepts a blank answer, and
+	// `riskAcknowledgement` marks the yes/no acceptance of a provider's login
+	// warning, where only the answer "yes" continues and any other cancels.
+	| {
+			type: "login_code_request";
+			requestId: string;
+			title: string;
+			placeholder?: string;
+			secret?: boolean;
+			allowEmpty?: boolean;
+			riskAcknowledgement?: boolean;
+	  }
 	// Unicast: socket is now attached to this scope; history, state and
 	// available_commands follow immediately (in that order). Through the fleet
 	// edge `scope` is the attached roster workspace id; a standalone session

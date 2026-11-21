@@ -31,6 +31,8 @@ let auth: AuthStorage;
 let dbPath: string;
 let consumer: ClientConsumer;
 let received: ServerFrame[];
+/** Called after each frame the browser receives (set while a test waits for a prompt). */
+let frameListener: (() => void) | undefined;
 const entry = { handle: "s1" } as SessionEntry;
 
 beforeEach(async () => {
@@ -49,6 +51,7 @@ beforeEach(async () => {
 			send: (text: string) => {
 				const message = parseServerMessage(text);
 				if (message?.kind === "frame") received.push(message.frame);
+				frameListener?.();
 				return text.length;
 			},
 			close: () => {},
@@ -71,6 +74,40 @@ function provider(login: OAuthProviderInterface["login"]): void {
 		storeCredentialsAs: CREDENTIAL_PROVIDER,
 		login,
 	});
+}
+
+type LoginPrompt = Extract<ServerFrame, { type: "login_code_request" }>;
+
+const prompts = (): LoginPrompt[] =>
+	received.filter((frame): frame is LoginPrompt => frame.type === "login_code_request");
+
+/** The `index`-th (0-based) login prompt the browser receives; fails once the login settles first. */
+async function promptAt(index: number, login: Promise<unknown>): Promise<LoginPrompt> {
+	if (prompts().length <= index) {
+		const arrived = Promise.withResolvers<"prompt">();
+		frameListener = () => {
+			if (prompts().length > index) arrived.resolve("prompt");
+		};
+		const settled = login.then(
+			() => "settled" as const,
+			() => "failed" as const,
+		);
+		try {
+			const winner = await Promise.race([arrived.promise, settled]);
+			if (winner !== "prompt") throw new Error(`login ${winner} before prompt ${index} arrived`);
+		} finally {
+			frameListener = undefined;
+		}
+	}
+	return prompts()[index]!;
+}
+
+/** Answer `prompt` as the session's `login_code` command does. */
+function answer(prompt: LoginPrompt, code: string): void {
+	const pending = pendingCodeInputs.get(prompt.requestId);
+	if (!pending) throw new Error(`login prompt ${prompt.requestId} is not pending`);
+	pendingCodeInputs.delete(prompt.requestId);
+	pending.resolve(code);
 }
 
 describe("namespaced OAuth login through production browser-socket dialogs", () => {
@@ -193,31 +230,139 @@ describe("namespaced OAuth login through production browser-socket dialogs", () 
 		expect(auth.credentials.has(CREDENTIAL_PROVIDER)).toBe(false);
 	});
 
-	test.each([false, true])(
-		"rejects unsupported initial/secret prompts (secret=%s) without success",
-		async (secret) => {
-			provider(async (callbacks) => {
-				if (secret) callbacks.onAuth({ url: "https://example.invalid/auth" });
-				await callbacks.onPrompt({ message: "Private input", secret });
-				return {
-					access: "must-not-be-stored",
-					refresh: "must-not-be-stored",
-					expires: Date.now() + 60_000,
-				};
+	test("prompts before the sign-in URL reach the browser with their kind, and each answer drives the login", async () => {
+		const KEY = "sk-offline-4f1c9e";
+		provider(async (callbacks) => {
+			const method = await callbacks.onPrompt({
+				message: "Select login method\n1. Browser\n2. API key",
+				placeholder: "1",
 			});
-			await expect(
-				loginWithCallbacks(entry, PROVIDER, auth, async () => {
-					throw new Error("must not refresh");
-				}),
-			).rejects.toThrow("not supported in the web UI");
-			expect(pendingCodeInputs.size).toBe(0);
-			expect(auth.credentials.has(CREDENTIAL_PROVIDER)).toBe(false);
-		},
-	);
+			if (method !== "2") throw new Error(`unexpected method ${method}`);
+			const workspace = await callbacks.onPrompt({
+				message: "Workspace (blank for default)",
+				allowEmpty: true,
+			});
+			if (workspace !== "") throw new Error(`unexpected workspace ${workspace}`);
+			return callbacks.onPrompt({
+				message: "Paste your API key",
+				placeholder: "key_…",
+				secret: true,
+			});
+		});
+		const refreshed: string[] = [];
+		const result = loginWithCallbacks(entry, PROVIDER, auth, async (id) => {
+			refreshed.push(id);
+		});
+		// The menu keeps its line breaks and carries no masked or risk flag.
+		const menu = await promptAt(0, result);
+		expect(menu).toEqual({
+			type: "login_code_request",
+			requestId: expect.any(String),
+			title: "Select login method\n1. Browser\n2. API key",
+			placeholder: "1",
+		});
+		answer(menu, "2");
+		const workspace = await promptAt(1, result);
+		expect(workspace).toEqual({
+			type: "login_code_request",
+			requestId: expect.any(String),
+			title: "Workspace (blank for default)",
+			allowEmpty: true,
+		});
+		answer(workspace, "");
+		const key = await promptAt(2, result);
+		expect(key).toEqual({
+			type: "login_code_request",
+			requestId: expect.any(String),
+			title: "Paste your API key",
+			placeholder: "key_…",
+			secret: true,
+		});
+		answer(key, KEY);
+		expect(await result).toEqual({ providerId: PROVIDER });
+		expect(refreshed).toEqual([CREDENTIAL_PROVIDER]);
+		expect(auth.credentials.get(CREDENTIAL_PROVIDER)).toMatchObject({ type: "api_key", key: KEY });
+		expect(received.map((frame) => frame.type)).toEqual([
+			"login_code_request",
+			"login_code_request",
+			"login_code_request",
+		]);
+		// The masked answer reaches the SDK only: no frame to any browser repeats it.
+		expect(JSON.stringify(received)).not.toContain(KEY);
+		expect(pendingCodeInputs.size).toBe(0);
+	});
+
+	test("Kiro's login-method menu reaches the browser whole, and its Start URL field follows the answer", async () => {
+		const result = loginWithCallbacks(entry, "kiro", auth, async () => {
+			throw new Error("must not refresh");
+		});
+		const rejected = result.catch((error: unknown) => error);
+		const menu = await promptAt(0, result);
+		// One multi-line message: the heading and every option on its own line.
+		expect(menu.title.split("\n")).toEqual(
+			expect.arrayContaining(["Select Kiro login method", expect.stringMatching(/^3\. API key/)]),
+		);
+		expect(menu.placeholder).toBe("1");
+		expect(menu.secret).toBeUndefined();
+		expect(menu.riskAcknowledgement).toBeUndefined();
+		answer(menu, "1");
+		const startUrl = await promptAt(1, result);
+		expect(startUrl.title).toBe("Enter Start URL");
+		expect(startUrl.secret).toBeUndefined();
+		answer(startUrl, "http://portal.example.invalid/start");
+		expect(await rejected).toMatchObject({
+			message: expect.stringContaining("Invalid AWS access portal URL"),
+		});
+		expect(received.map((frame) => frame.type)).toEqual([
+			"login_code_request",
+			"login_code_request",
+		]);
+		expect(pendingCodeInputs.size).toBe(0);
+	});
+
+	test("Kiro's API key prompt reaches the browser masked; the key goes to the SDK and is never echoed", async () => {
+		const KEY = "not-a-kiro-key-7b2d";
+		const result = loginWithCallbacks(entry, "kiro", auth, async () => {
+			throw new Error("must not refresh");
+		});
+		const rejected = result.catch((error: unknown) => error);
+		answer(await promptAt(0, result), "3");
+		const key = await promptAt(1, result);
+		expect(key).toMatchObject({
+			title: "Paste your Kiro API key",
+			placeholder: "ksk_...",
+			secret: true,
+		});
+		answer(key, KEY);
+		// The SDK judged the answer (it is not a `ksk_` key), so the key reached it.
+		const error = await rejected;
+		expect(error).toBeInstanceOf(Error);
+		const { message } = error as Error;
+		expect(message).toContain("ksk_");
+		expect(message).not.toContain(KEY);
+		expect(JSON.stringify(received)).not.toContain(KEY);
+		expect(pendingCodeInputs.size).toBe(0);
+	});
+
+	test("with no browser attached a prompt fails the login instead of waiting for an answer", async () => {
+		streams.delete(consumer);
+		provider(async (callbacks) => {
+			await callbacks.onPrompt({ message: "Select login method", placeholder: "1" });
+			return "must-not-be-stored";
+		});
+		await expect(
+			loginWithCallbacks(entry, PROVIDER, auth, async () => {
+				throw new Error("must not refresh");
+			}),
+		).rejects.toThrow("login streams closed");
+		expect(received).toEqual([]);
+		expect(pendingCodeInputs.size).toBe(0);
+		expect(auth.credentials.has(CREDENTIAL_PROVIDER)).toBe(false);
+	});
 
 	test.each(["no", "y"])(
 		"a login-warning provider warns before any sign-in URL; answering %p cancels without credentials",
-		async (answer) => {
+		async (reply) => {
 			const RISKY = "antigravity-cli";
 			const warning = loginRiskWarning(RISKY);
 			expect(warning).toBeDefined();
@@ -225,14 +370,14 @@ describe("namespaced OAuth login through production browser-socket dialogs", () 
 				throw new Error("must not refresh");
 			});
 			const rejected = result.catch((error: unknown) => error);
+			const request = await promptAt(0, result);
 			expect(received.map((frame) => frame.type)).toEqual(["login_code_request"]);
-			const request = received[0];
-			if (request?.type !== "login_code_request") throw new Error("missing risk prompt");
 			expect(request.title).toContain(warning!);
 			expect(request.placeholder).toBe("yes");
-			const pending = pendingCodeInputs.get(request.requestId)!;
-			pendingCodeInputs.delete(request.requestId);
-			pending.resolve(answer);
+			// Flagged so the browser offers Accept / Decline; never masked.
+			expect(request.riskAcknowledgement).toBe(true);
+			expect(request.secret).toBeUndefined();
+			answer(request, reply);
 			expect(await rejected).toMatchObject({
 				name: "LoginCancelledError",
 				message: "Login cancelled",
@@ -242,41 +387,6 @@ describe("namespaced OAuth login through production browser-socket dialogs", () 
 			expect(auth.credentials.has(RISKY)).toBe(false);
 		},
 	);
-
-	test("only the SDK's riskAcknowledgement prompt reaches the browser before the sign-in URL", async () => {
-		let accepted = "";
-		provider(async (callbacks) => {
-			accepted = await callbacks.onPrompt({
-				message: "Accept the risk",
-				placeholder: "yes",
-				riskAcknowledgement: true,
-			});
-			// An unmarked prompt ahead of onAuth (Kiro's login-method menu) has no web control.
-			await callbacks.onPrompt({ message: "Select login method", placeholder: "1" });
-			return {
-				access: "must-not-be-stored",
-				refresh: "must-not-be-stored",
-				expires: Date.now() + 60_000,
-			};
-		});
-		const result = loginWithCallbacks(entry, PROVIDER, auth, async () => {
-			throw new Error("must not refresh");
-		});
-		const rejected = result.catch((error: unknown) => error);
-		const request = received[0];
-		if (request?.type !== "login_code_request") throw new Error("missing risk prompt");
-		expect(request).toMatchObject({ title: "Accept the risk", placeholder: "yes" });
-		const pending = pendingCodeInputs.get(request.requestId)!;
-		pendingCodeInputs.delete(request.requestId);
-		pending.resolve("yes");
-		expect(await rejected).toMatchObject({
-			message: expect.stringContaining("not supported in the web UI"),
-		});
-		expect(accepted).toBe("yes");
-		expect(received.map((frame) => frame.type)).toEqual(["login_code_request"]);
-		expect(pendingCodeInputs.size).toBe(0);
-		expect(auth.credentials.has(CREDENTIAL_PROVIDER)).toBe(false);
-	});
 
 	test("empty login result is not fake success and cannot refresh discovery", async () => {
 		provider(async () => "");

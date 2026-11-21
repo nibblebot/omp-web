@@ -1064,6 +1064,7 @@ export const loginProviders: LoginProviderRow[] = [
 	{ id: "openai-codex", name: "OpenAI Codex", available: true, authenticated: false },
 	{ id: "github-copilot", name: "GitHub Copilot", available: true, authenticated: false },
 	{ id: "google-gemini-cli", name: "Google Gemini CLI", available: false, authenticated: false },
+	{ id: "kiro", name: "Kiro", available: true, authenticated: false },
 ];
 
 export const loginBrowserUrl: NonNullable<AppState["loginUrl"]> = {
@@ -1078,12 +1079,29 @@ export const loginCodePrompt: NonNullable<AppState["loginCodeRequest"]> = {
 	placeholder: "XXXX-XXXX",
 };
 
+/** Kiro's login-method menu: one multi-line prompt asked before any sign-in URL. */
+export const loginMethodPrompt: NonNullable<AppState["loginCodeRequest"]> = {
+	requestId: "login_5",
+	title:
+		"Select Kiro login method\n1. Identity Center (your AWS organization)\n2. Builder ID (a personal, free account)\n3. API key (ksk_…)\n4. Google\n5. GitHub",
+	placeholder: "1",
+};
+
+/** A masked prompt: Kiro's API key, entered in a password field. */
+export const loginApiKeyPrompt: NonNullable<AppState["loginCodeRequest"]> = {
+	requestId: "login_6",
+	title: "Paste your Kiro API key",
+	placeholder: "ksk_...",
+	secret: true,
+};
+
 /** The SDK's account-risk prompt for a `login-warning` provider, asked before the sign-in URL. */
 export const loginRiskPrompt: NonNullable<AppState["loginCodeRequest"]> = {
 	requestId: "login_4",
 	title:
 		'⚠ Google Antigravity (Gemini, Claude, GPT-OSS): use at your own risk\n\nGoogle\'s Antigravity terms do not allow signing in from third-party tools like omp, and Google has suspended accounts that did. If you depend on this Google account, use GEMINI_API_KEY (AI Studio) or google-vertex instead.\n\nType "yes" to accept the risk and continue',
 	placeholder: "yes",
+	riskAcknowledgement: true,
 };
 
 // ---------------------------------------------------------------------------

@@ -1,8 +1,10 @@
 import { ProviderLoginDialog } from "../../../web/components/models/ProviderLoginDialog";
 import { setState } from "../../../web/state";
 import {
+	loginApiKeyPrompt,
 	loginBrowserUrl,
 	loginCodePrompt,
+	loginMethodPrompt,
 	loginProviders,
 	loginRiskPrompt,
 } from "../../fixtures/dialogs";
@@ -38,6 +40,22 @@ export default defineStory({
 			seed: () => {
 				answerProviders();
 				setState("loginCodeRequest", loginCodePrompt);
+			},
+			render: (ctx) => <ProviderLoginDialog onClose={ctx.close} />,
+		},
+		{
+			name: "Login-method menu",
+			seed: () => {
+				answerProviders();
+				setState("loginCodeRequest", loginMethodPrompt);
+			},
+			render: (ctx) => <ProviderLoginDialog onClose={ctx.close} />,
+		},
+		{
+			name: "Masked API key",
+			seed: () => {
+				answerProviders();
+				setState("loginCodeRequest", loginApiKeyPrompt);
 			},
 			render: (ctx) => <ProviderLoginDialog onClose={ctx.close} />,
 		},

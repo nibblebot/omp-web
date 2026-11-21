@@ -332,6 +332,9 @@ export type ModalName =
  *  delete-worktree confirm dialog (linked identity, dirty counts, branch state). */
 export type WorktreeDeleteInfo = Extract<ServerFrame, { type: "worktree_delete_info" }>;
 
+/** A provider's login prompt as the login dialog shows it (the `login_code_request` frame). */
+export type LoginPrompt = Omit<Extract<ServerFrame, { type: "login_code_request" }>, "type">;
+
 /** localStorage key for the roster sidebar visibility toggle (docked viewports only). */
 export const SIDEBAR_KEY = "omp.sidebarVisible";
 
@@ -627,7 +630,7 @@ export const [state, setState] = createStore({
 	),
 	// Phase 6: in-flight OAuth login prompts (unicast frames).
 	loginUrl: null as { url: string; launchUrl?: string; instructions?: string } | null,
-	loginCodeRequest: null as { requestId: string; title: string; placeholder?: string } | null,
+	loginCodeRequest: null as LoginPrompt | null,
 	// Phase 3: pending server-pushed ExtensionUIContext dialog (ui_request
 	// frame); answered via sendUiResponse/cancelUiRequest.
 	uiRequest: null as { id: string; method: string; params: unknown } | null,
@@ -1918,10 +1921,15 @@ export function connect(): void {
 				});
 				break;
 			case "login_code_request":
+				// Every field is written, so a prompt that replaces an unanswered one (the store
+				// merges objects) never keeps that one's masked or risk flag.
 				setState("loginCodeRequest", {
 					requestId: frame.requestId,
 					title: frame.title,
 					placeholder: frame.placeholder,
+					secret: frame.secret,
+					allowEmpty: frame.allowEmpty,
+					riskAcknowledgement: frame.riskAcknowledgement,
 				});
 				break;
 			case "ui_request":

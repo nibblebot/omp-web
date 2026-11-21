@@ -28,3 +28,12 @@ export function groupProviders(providers: readonly LoginProvider[], query: strin
 		available: matched.filter((p) => !p.authenticated).sort(byName),
 	};
 }
+
+/**
+ * An account-risk prompt without its closing typing instruction: the SDK words it
+ * for a text field (`Type "yes" to accept the risk and continue`), and the dialog
+ * answers it with Accept / Decline buttons instead.
+ */
+export function riskWarningText(title: string): string {
+	return title.replace(/\n+Type "yes"[^\n]*\s*$/, "");
+}

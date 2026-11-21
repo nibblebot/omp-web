@@ -2,6 +2,7 @@ import {
 	createEffect,
 	createMemo,
 	createSignal,
+	createUniqueId,
 	For,
 	onCleanup,
 	onMount,
@@ -11,14 +12,16 @@ import {
 import { call, sendLoginCode, setState, state } from "../../state";
 import { isImeKey } from "../../prompt/key-input";
 import { Modal } from "../ui/Modal";
-import { groupProviders, type LoginProvider } from "./provider-login";
+import { groupProviders, riskWarningText, type LoginProvider } from "./provider-login";
 
 /**
  * Login surface: lists OAuth providers, hands a synchronously opened blank
  * tab the login URL when the relay unicast it (popup-blocker safe), and
- * collects manual codes for providers that prompt for one. Signed-in
- * providers are listed first and re-run the flow as "Re-login"; the filter
- * matches name or id.
+ * answers the provider's prompts before or after it: a field for a menu
+ * choice, a value or the pasted code (masked when the provider asks for
+ * secret input, its multi-line message shown whole), and Accept / Decline for
+ * an account-risk warning. Signed-in providers are listed first and re-run
+ * the flow as "Re-login"; the filter matches name or id.
  */
 export const ProviderLoginDialog: Component<{ onClose: () => void }> = (props) => {
 	const [providers, setProviders] = createSignal<LoginProvider[]>([]);
@@ -27,9 +30,12 @@ export const ProviderLoginDialog: Component<{ onClose: () => void }> = (props) =
 	const [inFlight, setInFlight] = createSignal<string | null>(null);
 	const [code, setCode] = createSignal("");
 	const groups = createMemo(() => groupProviders(providers(), query()));
+	const promptId = createUniqueId();
 	// Blank tab opened synchronously in the click handler; the loginUrl effect
 	// below navigates it once the relay provides the URL.
 	let loginTab: Window | null = null;
+	// The user declined the account-risk warning: the login's cancellation is their answer, not an error.
+	let declined = false;
 
 	const fetchProviders = (): Promise<void> =>
 		call("getLoginProviders")
@@ -67,6 +73,7 @@ export const ProviderLoginDialog: Component<{ onClose: () => void }> = (props) =
 	const login = (p: LoginProvider) => {
 		if (inFlight() !== null) return; // one OAuth flow at a time; tab ref is shared
 		setError(null);
+		declined = false;
 		// MUST stay synchronous with the click or the popup gets blocked.
 		loginTab = window.open("", "_blank");
 		if (loginTab) loginTab.opener = null; // OAuth page must not reach back
@@ -74,12 +81,12 @@ export const ProviderLoginDialog: Component<{ onClose: () => void }> = (props) =
 		void call("login", [p.id], 0)
 			.then(() => fetchProviders())
 			.catch((err) => {
-				// A login that ends before any sign-in URL (a declined risk warning, an
-				// unknown provider) never navigated the blank tab; do not leave it open.
-				if (!state.loginUrl) loginTab?.close();
-				setError(String(err));
+				if (!declined) setError(String(err));
 			})
 			.finally(() => {
+				// A login that ends without a sign-in URL (an API key entered in the dialog, a
+				// declined risk warning, an unknown provider) never navigated the blank tab.
+				if (!state.loginUrl) loginTab?.close();
 				setState("loginUrl", null);
 				setState("loginCodeRequest", null);
 				setInFlight(null);
@@ -90,13 +97,19 @@ export const ProviderLoginDialog: Component<{ onClose: () => void }> = (props) =
 	const submitCode = () => {
 		const req = state.loginCodeRequest;
 		const value = code().trim();
-		if (!req || value === "") return;
+		if (!req || (value === "" && !req.allowEmpty)) return;
 		try {
 			sendLoginCode(req.requestId, value);
 			setCode("");
 		} catch (err) {
 			setError(String(err));
 		}
+	};
+
+	// The SDK continues only on "yes"; any other answer cancels the login.
+	const answerRisk = (requestId: string, accept: boolean) => {
+		declined = !accept;
+		sendLoginCode(requestId, accept ? "yes" : "no");
 	};
 
 	const row = (p: LoginProvider) => (
@@ -156,24 +169,44 @@ export const ProviderLoginDialog: Component<{ onClose: () => void }> = (props) =
 			<Show when={state.loginCodeRequest}>
 				{(req) => (
 					<div class="settings-row login-code-request">
-						<span class="picker-label">{req().title}</span>
-						<input
-							class="picker-filter"
-							aria-label={req().title}
-							placeholder={req().placeholder ?? ""}
-							autocomplete="off"
-							autocapitalize="off"
-							spellcheck={false}
-							enterkeyhint="send"
-							value={code()}
-							onInput={(e) => setCode(e.currentTarget.value)}
-							onKeyDown={(e) => {
-								if (e.key === "Enter" && !isImeKey(e)) submitCode();
-							}}
-						/>
-						<button disabled={code().trim() === ""} onClick={submitCode}>
-							Submit
-						</button>
+						<span class="picker-label" id={promptId}>
+							{req().riskAcknowledgement ? riskWarningText(req().title) : req().title}
+						</span>
+						<Show
+							when={req().riskAcknowledgement}
+							fallback={
+								<>
+									<input
+										class="picker-filter"
+										type={req().secret ? "password" : "text"}
+										aria-labelledby={promptId}
+										placeholder={req().placeholder ?? ""}
+										autocomplete={req().secret ? "new-password" : "off"}
+										autocapitalize="off"
+										spellcheck={false}
+										enterkeyhint="send"
+										value={code()}
+										onInput={(e) => setCode(e.currentTarget.value)}
+										onKeyDown={(e) => {
+											if (e.key === "Enter" && !isImeKey(e)) submitCode();
+										}}
+									/>
+									<button disabled={code().trim() === "" && !req().allowEmpty} onClick={submitCode}>
+										Submit
+									</button>
+								</>
+							}
+						>
+							<div class="ask-actions">
+								<button onClick={() => answerRisk(req().requestId, false)}>Decline</button>
+								<button
+									class="danger-confirm-btn"
+									onClick={() => answerRisk(req().requestId, true)}
+								>
+									Accept the risk
+								</button>
+							</div>
+						</Show>
 					</div>
 				)}
 			</Show>

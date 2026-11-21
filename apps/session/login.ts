@@ -6,7 +6,13 @@ import { hasBrowserUiClient } from "./ui-context";
 
 let nextLoginRequestId = 1;
 
-/** The dispatch-time streams own pasted-code prompts until login settles. */
+/**
+ * Run a provider login with the browser as its terminal: the sign-in URL goes out as
+ * `login_url`, and every prompt (a method menu or field before the URL, the pasted code
+ * after it, masked input, the login-warning acceptance) as `login_code_request` with the
+ * prompt's flags. The dispatch-time streams own those prompts until login settles. An
+ * answer is handed to the SDK only; it is never logged or echoed in a frame.
+ */
 export async function loginWithCallbacks(
 	entry: SessionEntry,
 	providerId: string,
@@ -15,12 +21,10 @@ export async function loginWithCallbacks(
 ): Promise<{ providerId: string }> {
 	const provider = getOAuthProviders().find((candidate) => candidate.id === providerId);
 	if (!provider) throw new Error(`Unknown OAuth provider: ${providerId}`);
-	let authEmitted = false;
 	const promptStreams = new Set(streams);
 	try {
 		const identity = await authStorage.oauth.login(provider.id, {
 			onAuth: (info) => {
-				authEmitted = true;
 				broadcastAnswer({
 					type: "login_url",
 					url: info.url,
@@ -30,17 +34,6 @@ export async function loginWithCallbacks(
 			},
 			onProgress: (message) => notifyEvent(entry, message),
 			onPrompt: (prompt) => {
-				// Before onAuth only a provider's `login-warning` acceptance (`riskAcknowledgement`, a
-				// plain yes/no the SDK asks ahead of the sign-in URL) can reach the browser; after it,
-				// the pasted code or redirect URL. Masked input has no web control.
-				if (prompt.secret || (!authEmitted && !prompt.riskAcknowledgement)) {
-					return Promise.reject(
-						new Error(
-							`Provider '${providerId}' requires interactive prompts ` +
-								"which are not supported in the web UI. Use the terminal UI to log in.",
-						),
-					);
-				}
 				// Production browsers ride the callback pair (no local /ws socket), so ask the
 				// same question dialogs ask: is a browser attached to this session?
 				if (!hasBrowserUiClient(entry)) {
@@ -59,6 +52,9 @@ export async function loginWithCallbacks(
 					requestId,
 					title: prompt.message,
 					placeholder: prompt.placeholder,
+					...(prompt.secret && { secret: true }),
+					...(prompt.allowEmpty && { allowEmpty: true }),
+					...(prompt.riskAcknowledgement && { riskAcknowledgement: true }),
 				});
 				return promise;
 			},

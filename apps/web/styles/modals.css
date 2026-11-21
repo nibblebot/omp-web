@@ -262,14 +262,19 @@ button.picker-row.kbd-active {
 	color: var(--text);
 	font-size: var(--fs-lg);
 }
-/* Login code prompt: the title spans the row above its input and keeps the line
-   breaks of multi-paragraph prompts (a provider's account-risk warning). */
+/* Login prompt: the title spans the row above its input and keeps the line
+   breaks of multi-line prompts (a login-method menu, an account-risk warning);
+   a risk warning's Accept / Decline row spans the width below it. */
 .login-code-request {
 	flex-wrap: wrap;
 }
 .login-code-request > .picker-label {
 	flex-basis: 100%;
 	white-space: pre-wrap;
+}
+.login-code-request > .ask-actions {
+	flex-basis: 100%;
+	margin-top: 0;
 }
 /* Pixel-art character for the role's assigned model (model-role wizard rows).
    The row is baseline-aligned for text, so the canvas must center itself. */
