@@ -17,8 +17,19 @@ describe("draftSkipsAsk", () => {
 		expect(draftSkipsAsk(FORM, draft("-> stop asking and pick one"))).toBe(true);
 	});
 
-	test("commands, shell and python runs, follow-ups and an empty draft leave it waiting", () => {
-		for (const text of ["", "  \n ", "/compact", "/model", "!ls", "!!ls", "$print(1)", "$$x = 1"]) {
+	test("commands, shell and python runs, side questions, follow-ups and an empty draft leave it waiting", () => {
+		for (const text of [
+			"",
+			"  \n ",
+			"/compact",
+			"/model",
+			"!ls",
+			"!!ls",
+			"$print(1)",
+			"$$x = 1",
+			"?why",
+			"?",
+		]) {
 			expect(draftSkipsAsk(FORM, draft(text))).toBe(false);
 		}
 		// A follow-up waits for the turn's end, so the form stays open for it.
