@@ -899,6 +899,7 @@ export const compactionSnapshotReady: CompactionSnapshot = {
 		soft: { eligible: true },
 		remote: { eligible: true, interruptsTurn: false },
 		snapcompact: { eligible: true, interruptsTurn: true },
+		handoff: { eligible: true, interruptsTurn: false },
 	},
 	context: { usedTokens: 142_000, contextWindow: 200_000 },
 	autoCompactionEnabled: true,
@@ -927,9 +928,28 @@ export const compactionSnapshotRemoteBlocked: CompactionSnapshot = {
 			eligible: false,
 			reason: "Snapcompact is disabled for models without image input.",
 		},
+		handoff: { eligible: true, interruptsTurn: false },
 	},
 	context: { usedTokens: 61_400, contextWindow: 200_000 },
 	autoCompactionEnabled: false,
+};
+
+/** A reply is streaming: every foreground method would stop it; handoff runs beside it. */
+export const compactionSnapshotStreaming: CompactionSnapshot = {
+	...compactionSnapshotReady,
+	eligibility: {
+		soft: { eligible: true, interruptsTurn: true },
+		remote: { eligible: true, interruptsTurn: true },
+		snapcompact: { eligible: true, interruptsTurn: true },
+		handoff: { eligible: true, interruptsTurn: false },
+	},
+};
+
+/** A handoff is writing its summary in the background while the reply streams. */
+export const compactionSnapshotHandoffRunning: CompactionSnapshot = {
+	...compactionSnapshotStreaming,
+	active: true,
+	handoff: { ...compactionSnapshotReady.handoff, handoffActive: true },
 };
 
 /** Store slice builder: the pristine compaction state with overrides applied. */

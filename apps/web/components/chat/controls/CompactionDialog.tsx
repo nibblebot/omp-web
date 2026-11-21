@@ -37,6 +37,7 @@ const MODE_TITLE: Record<CompactionModeName, string> = {
 	soft: "Summarize with the current model",
 	remote: "Provider compaction",
 	snapcompact: "Image archive",
+	handoff: "Handoff summary in the background",
 };
 
 /**
@@ -46,7 +47,8 @@ const MODE_TITLE: Record<CompactionModeName, string> = {
  * one store action; no RPC or eligibility logic lives here. ModalHost mounts
  * it for the `compaction` modal. Eligibility refreshes on session/model/
  * streaming changes (effect below). The result lands as a marker card in the
- * transcript, so this dialog only confirms it.
+ * transcript, so this dialog only confirms it. A background method (handoff)
+ * never stops a streaming reply: it applies when the reply ends.
  */
 export const CompactionDialog: Component<{ onClose: () => void }> = (props) => {
 	createEffect(
@@ -60,8 +62,9 @@ export const CompactionDialog: Component<{ onClose: () => void }> = (props) => {
 
 	const gate = () => eligibility();
 	const running = () => progress().phase === "running";
-	const focusDisabled = () =>
-		COMPACTION_MODE_META.find((m) => m.name === selectedMode())?.rejectsFocus === true;
+	const selectedMeta = () => COMPACTION_MODE_META.find((m) => m.name === selectedMode());
+	const focusDisabled = () => selectedMeta()?.rejectsFocus === true;
+	const background = () => selectedMeta()?.background === true;
 
 	return (
 		<Modal title="Compact context" onClose={props.onClose}>
@@ -105,9 +108,14 @@ export const CompactionDialog: Component<{ onClose: () => void }> = (props) => {
 						{gate().reason ?? "Not eligible."}
 					</p>
 				</Show>
-				<Show when={gate().eligible && gate().interruptsTurn}>
+				<Show when={gate().eligible && gate().interruptsTurn && !background()}>
 					<p class="msg-notice" role="status">
 						A reply is streaming. Compacting stops it, and it resumes after the summary is saved.
+					</p>
+				</Show>
+				<Show when={gate().eligible && state.streaming && background()}>
+					<p class="picker-detail" role="status">
+						A reply is streaming. It keeps going, and the handoff summary applies when it ends.
 					</p>
 				</Show>
 
@@ -136,7 +144,7 @@ export const CompactionDialog: Component<{ onClose: () => void }> = (props) => {
 					</Show>
 					<Show when={running()}>
 						<span class="picker-detail" role="status">
-							Compacting…
+							{background() ? "Writing the handoff summary…" : "Compacting…"}
 						</span>
 					</Show>
 				</div>
@@ -156,7 +164,7 @@ export const CompactionDialog: Component<{ onClose: () => void }> = (props) => {
 				<Show when={result()}>
 					{(view) => (
 						<p class="compaction-done" role="status">
-							Compacted
+							{view().mode === "handoff" ? "Handed off" : "Compacted"}
 							{view().tokensBefore !== undefined
 								? ` from ${formatTokens(view().tokensBefore!)}`
 								: ""}
@@ -183,6 +191,14 @@ export const CompactionDialog: Component<{ onClose: () => void }> = (props) => {
 									/>
 									<span class="picker-label">{MODE_TITLE[meta.name]}</span>
 									<span class="picker-detail">{meta.description}</span>
+									<Show when={meta.name === "handoff" ? anchor() : undefined}>
+										{(a) => (
+											<span class="picker-detail">
+												Keeps this session and about {formatTokens(a().keepRecentTokens)} recent
+												tokens.
+											</span>
+										)}
+									</Show>
 									<Show when={!modeEligibility(meta.name).eligible}>
 										<span class="picker-detail">{modeEligibility(meta.name).reason}</span>
 									</Show>
@@ -190,18 +206,6 @@ export const CompactionDialog: Component<{ onClose: () => void }> = (props) => {
 							)}
 						</For>
 					</fieldset>
-
-					<Show when={anchor()}>
-						{(a) => (
-							<p class="picker-detail">
-								Handoff keeps this session's identity and about {formatTokens(a().keepRecentTokens)}{" "}
-								recent tokens. It reads a live snapshot without aborting an active reply.
-								<Show when={!a().eligible}>
-									<span> {a().reason}</span>
-								</Show>
-							</p>
-						)}
-					</Show>
 
 					<label class="dialog-toggle">
 						<SettingToggle

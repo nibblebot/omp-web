@@ -2,8 +2,10 @@ import { CompactionDialog } from "../../../../web/components/chat/controls/Compa
 import { setState } from "../../../../web/state";
 import { selectCompactionMode, setCompactionFocus } from "../../../../web/store/compaction";
 import {
+	compactionSnapshotHandoffRunning,
 	compactionSnapshotReady,
 	compactionSnapshotRemoteBlocked,
+	compactionSnapshotStreaming,
 } from "../../../fixtures/dialogs";
 import { answerCalls } from "../../../session";
 import { defineStory } from "../../../registry";
@@ -47,6 +49,42 @@ export default defineStory({
 				ready();
 				selectCompactionMode("snapcompact");
 				setCompactionFocus("keep the vitest migration notes");
+			},
+			render: (ctx) => <CompactionDialog onClose={ctx.close} />,
+		},
+		{
+			name: "Handoff while a reply streams",
+			description:
+				"Handoff selected under Advanced with focus text: it runs beside the streaming reply, so the dialog says the reply keeps going instead of warning that compacting stops it.",
+			seed: () => {
+				answerCalls({ compactionSnapshot: () => compactionSnapshotStreaming });
+				setState("streaming", true);
+				selectCompactionMode("handoff");
+				setCompactionFocus("keep the release checklist and the API decisions");
+			},
+			render: (ctx) => <CompactionDialog onClose={ctx.close} />,
+		},
+		{
+			name: "Handoff writing in the background",
+			seed: () => {
+				answerCalls({ compactionSnapshot: () => compactionSnapshotHandoffRunning });
+				setState("streaming", true);
+				selectCompactionMode("handoff");
+				setState("compaction", "progress", { phase: "running", startedAt: Date.now() - 40_000 });
+			},
+			render: (ctx) => <CompactionDialog onClose={ctx.close} />,
+		},
+		{
+			name: "Handoff finished",
+			seed: () => {
+				ready();
+				selectCompactionMode("handoff");
+				setState("compaction", "progress", { phase: "done" });
+				setState("compaction", "result", {
+					mode: "handoff",
+					summary: "# Handoff\nRelease checklist: tag after the docs build passes.",
+					historyRetained: true,
+				});
 			},
 			render: (ctx) => <CompactionDialog onClose={ctx.close} />,
 		},

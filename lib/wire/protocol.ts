@@ -1100,14 +1100,15 @@ export const READ_ONLY_METHODS: Readonly<Partial<Record<WebMethodName, true>>> =
  * call's answer lands the session's identity runs ahead of the `sessionScope`
  * every client last received: a call sent in that gap carries the old scope.
  * The server answers these only after the history and state resync; clients
- * hold their own sends while one is pending.
+ * hold their own sends while one is pending. `handoff` is not one: it compacts
+ * in place under the same id, in the background while the live turn and new
+ * messages keep going (SDK 19.0.0 `/compact handoff`).
  */
 export const SESSION_REPLACING_METHODS = [
 	"newSession",
 	"switchSession",
 	"branch",
 	"fork",
-	"handoff",
 	"clearSession",
 	"deleteSession",
 ] as const satisfies readonly WebMethodName[];

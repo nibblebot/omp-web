@@ -1,6 +1,7 @@
 import type { Settings } from "@oh-my-pi/pi-coding-agent";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { ComposerPredictionController } from "@oh-my-pi/pi-coding-agent/modes/controllers/composer-prediction-controller";
+import { findCompactMode } from "@oh-my-pi/pi-coding-agent/session/compact-modes";
 import { RpcWordPredictor } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-mode";
 import {
 	cfgComposerPredictions,
@@ -187,7 +188,11 @@ export function retireComposerPrediction(entry: SessionEntry): void {
 	livePredictions.delete(entry);
 }
 
-/** Retire the prediction when a turn or a compaction starts: it no longer follows the conversation. */
+/**
+ * Retire the prediction when a turn or a compaction starts: it no longer follows the conversation.
+ * A background compaction (`/compact handoff`) leaves the conversation running and compacts it in
+ * place later, so the prediction stays, as the TUI keeps it through a manual compaction.
+ */
 function retireOnWork(entry: SessionEntry): void {
 	if (watchedSessions.has(entry)) return;
 	watchedSessions.add(entry);
@@ -195,7 +200,8 @@ function retireOnWork(entry: SessionEntry): void {
 		if (
 			event.type === "agent_start" ||
 			event.type === "auto_compaction_start" ||
-			event.type === "manual_compaction_start"
+			(event.type === "manual_compaction_start" &&
+				!(event.mode !== undefined && findCompactMode(event.mode)?.background))
 		)
 			retireComposerPrediction(entry);
 	});

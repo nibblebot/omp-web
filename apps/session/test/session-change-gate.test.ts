@@ -49,6 +49,18 @@ describe("session change gate", () => {
 		await running;
 	});
 
+	test("a prompt is accepted while a handoff runs: it compacts in place, in the background", async () => {
+		const gate = createSessionChangeGate(SEND);
+		const handoff = Promise.withResolvers<{ document: string }>();
+		const running = gate.track("handoff", () => handoff.promise);
+		// The live turn and new messages keep going; the summary applies at the turn's next boundary.
+		expect(() => gate.assertOpen("prompt")).not.toThrow();
+		expect(() => gate.assertOpen("steer")).not.toThrow();
+		expect(() => gate.assertOpen("followUp")).not.toThrow();
+		handoff.resolve({ document: "# Handoff" });
+		await running;
+	});
+
 	test("a failed change reopens the gate and rethrows", async () => {
 		const gate = createSessionChangeGate(SEND);
 		const refused = gate.track("newSession", async () => {

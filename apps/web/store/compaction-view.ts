@@ -6,14 +6,26 @@ import type { CompactionItem } from "../state";
  * `compactionSummary` history message (CMD-12).
  */
 
+/** The raw failure text, without the class prefixes ("ManualCompactionNoOpError: ", "Error: Error: "). */
+function failureText(raw: unknown): string {
+	const text = raw instanceof Error ? raw.message : String(raw ?? "");
+	return text.replace(/^(?:\w*Error:\s*)+/, "").trim();
+}
+
+const CANCELLED = /cancel|abort/i;
+
+/** True when a compaction or handoff failed because it was cancelled (the SDK's CompactionCancelledError, an abort). */
+export function isCompactionCancel(raw: unknown): boolean {
+	return CANCELLED.test(failureText(raw));
+}
+
 /**
  * Turns a raw SDK/RPC compaction or handoff failure into one plain sentence.
  * Class prefixes ("ManualCompactionNoOpError: ", "Error: Error: ") never reach
  * the user; an unrecognized message keeps its own text, capitalized.
  */
 export function humanizeCompactionError(raw: unknown): string {
-	const text = raw instanceof Error ? raw.message : String(raw ?? "");
-	const msg = text.replace(/^(?:\w*Error:\s*)+/, "").trim();
+	const msg = failureText(raw);
 	const nothing = /nothing to (compact|hand off)/i.exec(msg);
 	if (nothing) {
 		const verb = nothing[1]!.toLowerCase();
@@ -29,7 +41,7 @@ export function humanizeCompactionError(raw: unknown): string {
 	if (/no model selected/i.test(msg)) {
 		return "No model is selected. Pick a model first; compaction summarizes with the active model.";
 	}
-	if (/cancel|abort/i.test(msg)) return "Compaction was cancelled.";
+	if (CANCELLED.test(msg)) return "Compaction was cancelled.";
 	if (/timed out/i.test(msg)) return "The session did not answer in time. Try again in a moment.";
 	if (/exceeds the context budget|would not reduce|could not bring/i.test(msg)) {
 		return "Compaction could not shrink the context enough. Try another method under Advanced, or start a fresh session.";

@@ -97,11 +97,12 @@ describe("/compact sent with the follow-up key while a turn streams", () => {
 		expect(calls.map((c) => c.method)).toEqual(["compactEx", "compactEx"]);
 	});
 
-	test("a handoff sent with the follow-up key runs now: it compacts in the background without holding the turn", () => {
+	test("a handoff sent with the follow-up key runs now, as /handoff: it compacts in the background without holding the turn", () => {
 		setState("streaming", true);
 		dispatchInput("/compact handoff focus on api", undefined, "followup");
-		expect(calls.map((c) => c.method)).toEqual(["compactEx"]);
-		expect(calls[0]!.args).toEqual([{ mode: "handoff", instructions: "focus on api" }]);
+		expect(calls.map((c) => c.method)).toEqual(["handoff"]);
+		expect(calls[0]!.args).toEqual(["focus on api"]);
+		expect(calls[0]!.timeoutMs ?? DEFAULT_CALL_TIMEOUT_MS).toBeGreaterThan(DEFAULT_CALL_TIMEOUT_MS);
 	});
 
 	test("a usage error is reported and nothing queues", () => {

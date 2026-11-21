@@ -37,13 +37,11 @@ import {
 	switchSessionModel,
 	type ModelPresetAction,
 } from "../store/models";
-import { humanizeCompactionError } from "../store/compaction-view";
-import { queueManualCompact, runManualCompact } from "../store/compaction";
+import { queueManualCompact, runHandoff, runManualCompact } from "../store/compaction";
 import { openDock } from "../store/dock";
 import { openIntegrations } from "../store/integrations";
 import { askBtw, btwDispatch } from "../store/btw";
 import { downloadArchive, downloadHtml, downloadRequest, downloadText } from "../store/downloads";
-import { MAINTENANCE_CALL_TIMEOUT_MS } from "../store/transport";
 
 export type InputMode = "enter" | "followup";
 
@@ -284,12 +282,18 @@ function compactRoute(args: string, delivery: "now" | "at-yield" = "now"): void 
 		pushNotice("error", d.message);
 		return;
 	}
-	const input = { mode: d.mode, instructions: d.instructions };
 	// The marker comes with the transcript resync that compaction triggers (HISTORY_RELOAD).
 	// Handoff runs in the background without holding the turn, so it never waits for the yield (as in the terminal UI).
-	void (delivery === "at-yield" && d.mode !== "handoff"
-		? queueManualCompact(input)
-		: runManualCompact(input));
+	if (d.mode === "handoff") return handoffRoute(d.instructions);
+	const input = { mode: d.mode, instructions: d.instructions };
+	void (delivery === "at-yield" ? queueManualCompact(input) : runManualCompact(input));
+}
+
+/** `/handoff` and `/compact handoff`: `runHandoff` reports the outcome; a failure surfaces as the session error. */
+function handoffRoute(instructions: string | undefined): void {
+	void runHandoff(instructions).then((outcome) => {
+		if (outcome.kind === "failed") setState("error", outcome.error);
+	});
 }
 
 /** `/export [--themes] [path]`: `--themes` carries the web theme; a path is parsed so exportRoute can refuse it. */
@@ -478,25 +482,9 @@ export const LOCAL_COMMANDS: Record<string, (args: string) => void> = {
 		freshSession();
 	},
 	// Handoff compacts IN PLACE (the SDK's `/compact handoff` commits a
-	// compaction entry; no new session file, same identity). The prose below
-	// reports the in-place outcome, not a new session. It runs in the background:
-	// the live turn keeps going, and the call settles only after a oneshot LLM
-	// request over the whole context writes the document and the turn reaches its
-	// next boundary, so it gets the compaction modal's 5 minute deadline, not
-	// call()'s 30 second default (which reported "did not answer in time" while
-	// the handoff still committed).
-	handoff: (args) =>
-		void call("handoff", handoffArgs(args), MAINTENANCE_CALL_TIMEOUT_MS)
-			.then((result) => {
-				const r = result as { document?: string; savedPath?: string } | null | undefined;
-				if (r?.document) {
-					pushNotice("info", "Handoff complete. Context compacted in place.");
-				} else {
-					pushNotice("info", "Handoff cancelled.");
-				}
-				if (r?.savedPath) pushNotice("info", `Handoff document written to ${r.savedPath}`);
-			})
-			.catch((err) => setState("error", humanizeCompactionError(err))),
+	// compaction entry; no new session file, same identity) in the background,
+	// while the live turn keeps going (see runHandoff).
+	handoff: (args) => handoffRoute(...handoffArgs(args)),
 	delete: (args) => {
 		if (args.trim()) return pushNotice("error", "Usage: /delete takes no arguments.");
 		if (state.streaming)

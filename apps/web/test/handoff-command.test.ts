@@ -2,7 +2,9 @@
  * `/handoff` settles only after a full-context LLM request writes the handoff
  * document, so it must outlive call()'s 30 second default deadline. Before the
  * fix it rejected at 30s ("The session did not answer in time") while the
- * session still committed the handoff in place.
+ * session still committed the handoff in place. Since SDK 19.0.0 it also waits
+ * for the live turn's next boundary, so a long turn can outlast even the
+ * maintenance deadline while the session still compacts.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import type { ServerFrame } from "#lib/wire/protocol";
@@ -63,7 +65,13 @@ beforeEach(async () => {
 afterEach(() => {
 	mock.restore();
 	rejectPendingCalls(new Error("test reset"));
-	setState({ connected: false, sessionDownId: "", currentWorkspaceId: "", error: "" });
+	setState({
+		connected: false,
+		sessionDownId: "",
+		currentWorkspaceId: "",
+		error: "",
+		compacting: false,
+	});
 });
 
 afterAll(() => {
@@ -126,5 +134,25 @@ describe("/handoff call deadline", () => {
 		await flushMicrotasks();
 		expect(pendingCalls.has(id)).toBe(false);
 		expect(state.error).toBe("The session did not answer in time. Try again in a moment.");
+	});
+
+	test("a handoff the session still runs at the deadline is reported as running, not failed", async () => {
+		const since = timers.length;
+		LOCAL_COMMANDS.handoff?.("keep the API notes");
+		pendingHandoffId();
+		// The session's state frames still report it compacting: the turn has not reached its boundary.
+		setState("compacting", true);
+		timers
+			.slice(since)
+			.find((t) => t.delay === MAINTENANCE_CALL_TIMEOUT_MS)
+			?.fn();
+		await flushMicrotasks();
+		expect(state.error).toBe("");
+		expect(state.items.at(-1)).toMatchObject({
+			kind: "notice",
+			level: "info",
+			message:
+				"The handoff is still running in the background. It applies when the current turn ends.",
+		});
 	});
 });

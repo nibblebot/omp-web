@@ -1,8 +1,9 @@
 import { state, setState } from "../state";
-import { humanizeCompactionError } from "./compaction-view";
+import { pushNotice } from "./chat";
+import { humanizeCompactionError, isCompactionCancel } from "./compaction-view";
 import { call, isSessionSwitchSupersession, MAINTENANCE_CALL_TIMEOUT_MS } from "./transport";
 
-export type CompactionModeName = "soft" | "remote" | "snapcompact";
+export type CompactionModeName = "soft" | "remote" | "snapcompact" | "handoff";
 export type ShakeModeName = "elide" | "images" | "thinking";
 export type CompactionPhase = "idle" | "running" | "done" | "error" | "cancelled";
 export interface CompactionEligibility {
@@ -29,7 +30,8 @@ export interface CompactionResultView {
 	mode?: CompactionModeName;
 	appliedMethod?: string;
 	summary: string;
-	firstKeptEntryId: string;
+	/** Absent for a handoff, whose answer carries only the summary document. */
+	firstKeptEntryId?: string;
 	tokensBefore?: number;
 	tokensAfterEstimate?: number;
 	historyRetained: true;
@@ -42,7 +44,8 @@ export interface MaintenanceView {
 	error?: string;
 }
 export interface CompactionSnapshot {
-	eligibility: Record<CompactionModeName, CompactionEligibility>;
+	/** A session process older than the web UI may not list every mode (handoff arrived with SDK 19.0.0). */
+	eligibility: Partial<Record<CompactionModeName, CompactionEligibility>>;
 	context: ContextEstimate | null;
 	autoCompactionEnabled: boolean;
 	active: boolean;
@@ -66,25 +69,52 @@ export interface CompactionState {
 	snapshotPending: boolean;
 	active: boolean;
 }
+/** The dialog's methods, one per SDK compact mode (`COMPACT_MODES`, with the same `rejectsFocus` and `background`). */
 export const COMPACTION_MODE_META = [
 	{
 		name: "soft",
 		description: "Recommended. Summarizes older messages with the model you are using now.",
 		rejectsFocus: false,
+		background: false,
 	},
 	{
 		name: "remote",
 		description:
 			"Asks the provider to compact the conversation on its side. Only some providers support this; others fall back to a local summary.",
 		rejectsFocus: false,
+		background: false,
 	},
 	{
 		name: "snapcompact",
 		description:
 			"Saves older messages as images the model can read back. No summary is written, and focus text is not used.",
 		rejectsFocus: true,
+		background: false,
+	},
+	{
+		name: "handoff",
+		description:
+			"Writes a handoff summary in the background, then compacts in place. A streaming reply is not stopped.",
+		rejectsFocus: false,
+		background: true,
 	},
 ] as const;
+
+/** One eligibility per dialog method. */
+function everyMode(
+	of: (mode: CompactionModeName) => CompactionEligibility,
+): Record<CompactionModeName, CompactionEligibility> {
+	return Object.fromEntries(COMPACTION_MODE_META.map(({ name }) => [name, of(name)])) as Record<
+		CompactionModeName,
+		CompactionEligibility
+	>;
+}
+
+/** A mode the session's snapshot does not list: its process predates the mode. */
+const UNLISTED_MODE: CompactionEligibility = {
+	eligible: false,
+	reason: "This session's process predates this method. Restart the session to use it.",
+};
 export const SHAKE_MODE_META = [
 	{ name: "elide", description: "Drop old tool results and large fenced/XML blocks" },
 	{ name: "images", description: "Remove image blocks; originals retained in a session artifact" },
@@ -103,11 +133,7 @@ export function createCompactionState(): CompactionState {
 		selectedMode: "soft",
 		focusText: "",
 		eligibility: { ...unavailable },
-		modeEligibility: {
-			soft: { ...unavailable },
-			remote: { ...unavailable },
-			snapcompact: { ...unavailable },
-		},
+		modeEligibility: everyMode(() => ({ ...unavailable })),
 		progress: { phase: "idle" },
 		result: null,
 		error: null,
@@ -173,7 +199,11 @@ export async function refreshCompactionEligibility(post = false): Promise<void> 
 	try {
 		const snapshot = (await call("compactionSnapshot")) as CompactionSnapshot;
 		if (state.compaction !== owner) return;
-		setState("compaction", "modeEligibility", snapshot.eligibility);
+		setState(
+			"compaction",
+			"modeEligibility",
+			everyMode((mode) => snapshot.eligibility[mode] ?? UNLISTED_MODE),
+		);
 		setState("compaction", "active", snapshot.active);
 		setState("compaction", "anchor", snapshot.handoff);
 		setState("compaction", post ? "postEstimate" : "preEstimate", snapshot.context);
@@ -186,7 +216,7 @@ export async function refreshCompactionEligibility(post = false): Promise<void> 
 		setState("compaction", {
 			error: reason,
 			eligibility: refusal,
-			modeEligibility: { soft: refusal, remote: refusal, snapcompact: refusal },
+			modeEligibility: everyMode(() => refusal),
 		});
 	} finally {
 		if (state.compaction === owner) setState("compaction", "snapshotPending", false);
@@ -225,6 +255,10 @@ export async function startCompaction(): Promise<void> {
 		progress: { phase: "running", startedAt: Date.now() },
 	});
 	try {
+		if (mode === "handoff") {
+			settleDialogHandoff(owner, await runHandoff(instructions));
+			return;
+		}
 		const outcome = (await call(
 			"compactEx",
 			[{ mode, instructions }],
@@ -247,6 +281,79 @@ export async function startCompaction(): Promise<void> {
 		});
 	} finally {
 		if (state.compaction === owner) await refreshCompactionEligibility(true);
+	}
+}
+
+function settleDialogHandoff(owner: CompactionState, outcome: HandoffOutcome): void {
+	if (state.compaction !== owner) return;
+	switch (outcome.kind) {
+		case "done":
+			setState("compaction", {
+				result: { mode: "handoff", summary: outcome.document, historyRetained: true },
+				progress: { phase: "done" },
+			});
+			return;
+		case "cancelled":
+			setState("compaction", { progress: { phase: "cancelled" } });
+			return;
+		case "background":
+			// Still compacting: the snapshot's `active` keeps the dialog busy until it applies.
+			setState("compaction", { progress: { phase: "idle" } });
+			return;
+		case "failed":
+			setState("compaction", { error: outcome.error, progress: { phase: "error" } });
+			return;
+		case "superseded":
+			return;
+	}
+}
+
+/** What a handoff came to; `background` is a call deadline that passed while the session still compacts. */
+export type HandoffOutcome =
+	| { kind: "done"; document: string }
+	| { kind: "cancelled" }
+	| { kind: "background" }
+	| { kind: "failed"; error: string }
+	| { kind: "superseded" };
+
+const HANDOFF_TIMED_OUT = 'call "handoff" timed out';
+
+/**
+ * A handoff (`/handoff`, `/compact handoff`, the Compact dialog's handoff method) through the
+ * session's `handoff` call: the SDK's `/compact handoff`, a background compaction that leaves the
+ * live turn running and commits the summary in place at the turn's next boundary. The session
+ * reports it as compacting from the start (the activity bar's "Compacting context…") and answers
+ * only once it commits, so the call gets the maintenance deadline. Success, cancellation, and a
+ * deadline that passes while the session still compacts (a turn longer than the deadline) are
+ * reported here as notices, so every entry point reads the same; a failure is returned for the
+ * caller to show where its user is looking.
+ */
+export async function runHandoff(instructions?: string): Promise<HandoffOutcome> {
+	try {
+		const answer = (await call("handoff", [instructions], MAINTENANCE_CALL_TIMEOUT_MS)) as
+			| { document?: string }
+			| null
+			| undefined;
+		if (!answer?.document) {
+			pushNotice("info", "Handoff cancelled.");
+			return { kind: "cancelled" };
+		}
+		pushNotice("info", "Handoff complete. Context compacted in place.");
+		return { kind: "done", document: answer.document };
+	} catch (error) {
+		if (isSessionSwitchSupersession(error)) return { kind: "superseded" };
+		if (isCompactionCancel(error)) {
+			pushNotice("info", "Handoff cancelled.");
+			return { kind: "cancelled" };
+		}
+		if (error instanceof Error && error.message === HANDOFF_TIMED_OUT && state.compacting) {
+			pushNotice(
+				"info",
+				"The handoff is still running in the background. It applies when the current turn ends.",
+			);
+			return { kind: "background" };
+		}
+		return { kind: "failed", error: humanizeCompactionError(error) };
 	}
 }
 

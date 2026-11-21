@@ -139,6 +139,14 @@ describe("session change gate", () => {
 		expect(isSessionChanging()).toBe(false);
 	});
 
+	test("a handoff in flight never holds the composer: it compacts in place, in the background", async () => {
+		const started = call("handoff", ["keep the API notes"]).catch(() => {});
+		expect(isSessionChanging()).toBe(false);
+		expect(sendButton()).not.toMatch(/\bdisabled\b/);
+		dispatch(answer(lastCall("handoff").id));
+		await started;
+	});
+
 	test("a refused change releases the composer", async () => {
 		const started = call("newSession").catch((err: Error) => err.message);
 		expect(isSessionChanging()).toBe(true);

@@ -110,8 +110,8 @@ function predictingSession(settings: Settings, sideTurn: SideTurn) {
 	return {
 		entry: { session } as unknown as SessionEntry,
 		/** Deliver a session event to the subscribers, as the SDK does. */
-		emit: (type: string) => {
-			for (const listener of listeners) listener({ type });
+		emit: (type: string, fields: object = {}) => {
+			for (const listener of listeners) listener({ type, ...fields });
 		},
 	};
 }
@@ -329,6 +329,19 @@ describe("composer prediction metrics feedback", () => {
 		expect(meter.named("omp.composer.prediction.shown")).toHaveLength(1);
 		const [resolved] = meter.named("omp.composer.prediction.resolved");
 		expect(resolved?.attributes["omp.composer.prediction.result"]).toBe("ignored");
+	});
+
+	test("a background handoff keeps the prediction; a manual compaction of another mode retires it", async () => {
+		const { meter, methods, entry, emit } = await withPrediction();
+		await methods.predictionShown!(entry, []);
+		await methods.predictionAccepted!(entry, [1]);
+		// The handoff runs beside the conversation and compacts it in place later, as in the TUI.
+		emit("manual_compaction_start", { mode: "handoff" });
+		expect(meter.named("omp.composer.prediction.resolved")).toEqual([]);
+		emit("manual_compaction_start", { mode: "soft" });
+		const [resolved] = meter.named("omp.composer.prediction.resolved");
+		expect(resolved?.attributes["omp.composer.prediction.result"]).toBe("accepted");
+		expect(resolved?.attributes["omp.composer.prediction.rank"]).toBe(1);
 	});
 
 	test("a prediction nobody saw resolves to nothing", async () => {
