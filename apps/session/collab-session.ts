@@ -18,6 +18,7 @@ import {
 import { getSessionSlashCommands } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/get-commands-handler";
 import { parseSkillInvocation } from "@oh-my-pi/pi-coding-agent/extensibility/skills";
 import { copyForReplication } from "@oh-my-pi/pi-coding-agent/collab/replication-shrink";
+import { bindAgentMesh } from "@oh-my-pi/pi-coding-agent/irc/mesh";
 import { reconnectMcpManagerServer } from "@oh-my-pi/pi-coding-agent/mcp/oauth-reauth";
 import { AgentRegistry, MAIN_AGENT_ID } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
 import { AgentLifecycleManager } from "@oh-my-pi/pi-coding-agent/registry/agent-lifecycle";
@@ -205,8 +206,8 @@ export function createCollabSession(deps: CollabSessionDeps): CollabSession {
 			},
 			listAgents: () => {
 				const refs: CollabAgentRef[] = [];
-				// Main lives in the per-session registry; task subagents register in
-				// AgentRegistry.global() and are mirrored per-session as snapshots.
+				// Main from the registry; task subagents from the per-session lifecycle
+				// mirror (snapshots), enriched with their registry refs.
 				for (const ref of entry.agentRegistry.list()) {
 					if (ref.kind !== "main") continue;
 					refs.push({
@@ -370,7 +371,11 @@ export function createCollabSession(deps: CollabSessionDeps): CollabSession {
 	}
 
 	async function createSession(sessionCwd: string): Promise<SessionEntry> {
-		const agentRegistry = new AgentRegistry();
+		// Main registers in the process-global registry, as in every SDK host: IrcBus.global(), the
+		// agent mesh and the task executor resolve agents only there, so a message to Main from a
+		// subagent or another instance reaches it, and Main's own registry lists its subagents. The
+		// boot session is the process's only one and keeps its registration across new, switch and branch.
+		const agentRegistry = AgentRegistry.global();
 		const eventBus = new EventBus();
 		const result = await createAgentSession({
 			cwd: sessionCwd,
@@ -379,7 +384,6 @@ export function createCollabSession(deps: CollabSessionDeps): CollabSession {
 			modelRegistry: deps.modelRegistry,
 			settings: deps.settings,
 			sessionManager: SessionManager.create(sessionCwd),
-			agentRegistry,
 			eventBus,
 			// Nested spawns emit lifecycle/progress to this bus too; sharing the root bus keeps depth >= 2 visible to wireSession.
 			subagentEventBus: eventBus,
@@ -389,6 +393,10 @@ export function createCollabSession(deps: CollabSessionDeps): CollabSession {
 			// The web never sets tuiTranscript, so the SDK would never tell the model it may reply with <img>/<iframe> embeds (embed-guidance.ts).
 			systemPrompt: (blocks) => withEmbedGuidance(blocks, deps.settings),
 		});
+		// With task.crossInstance on, omp instances bound to this directory find and message each
+		// other through agent://peers, as the CLI binds it for its interactive session (main.ts). The
+		// SDK keeps one mesh per process and follows the setting live; disposing the session leaves it.
+		result.session.addDisposer(bindAgentMesh(sessionCwd, result.session.settings));
 		const entry: SessionEntry = {
 			handle: BOOT_HANDLE,
 			cwd: sessionCwd,
@@ -692,9 +700,9 @@ export function createCollabSession(deps: CollabSessionDeps): CollabSession {
 
 	/**
 	 * Steer target: a registered agent with a live, running session. Parked refs have session null.
-	 * Task subagents register in AgentRegistry.global() (executor.ts hardcodes it), NOT the session's
-	 * private registry, which only ever holds "Main". The per-session allowlist is the lifecycle
-	 * mirror: an id absent from subagentSnapshots belongs to another session (or no session) and is rejected.
+	 * Task subagents register in AgentRegistry.global() (executor.ts hardcodes it). The per-session
+	 * allowlist is the lifecycle mirror: an id absent from subagentSnapshots belongs to another
+	 * session (or no session) and is rejected.
 	 */
 	function liveSubagentSession(
 		entry: SessionEntry,

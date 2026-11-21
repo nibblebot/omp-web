@@ -928,6 +928,14 @@ const sessionSettingsTabs: SettingsTab[] = [
 							{ value: "64", label: "64 tasks" },
 						],
 					}),
+					live({
+						path: "task.crossInstance",
+						label: "Cross-Instance Agent Messaging",
+						description:
+							"Let other omp instances in this folder read agent outputs and send messages that can wake agents",
+						value: false,
+						type: "boolean",
+					}),
 					webRow("task.agentPrewalkAuto", {}),
 				],
 			},

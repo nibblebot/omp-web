@@ -81,6 +81,8 @@ describe("worker roster depth", () => {
 					getMountedXdevToolNames: () => [],
 					getAllToolNames: () => [],
 					setPlanProposalHandler: () => {},
+					// createSession binds the agent mesh to the session, released on dispose.
+					addDisposer: () => {},
 					sessionManager: {
 						getSessionId: () => "root-session",
 						getCwd: () => dir,

@@ -1,4 +1,4 @@
-import type { AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
+import type { AgentRegistryApi } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import type { MCPManager } from "@oh-my-pi/pi-coding-agent/mcp/manager";
 import type { SlashCommandRuntime } from "@oh-my-pi/pi-coding-agent/slash-commands/types";
@@ -13,9 +13,9 @@ import type { SubagentSnapshot } from "./subagent-mirror";
 // Session registry types: the single boot session. omp-session is de-muxed
 // (Phase 6): there is exactly one SessionEntry and every web socket is
 // attached to it from upgrade. The handle "s1" survives only as the attached
-// frame's client guard token. Per-session AgentRegistry/EventBus/SessionManager
-// (Phase 1 factory) keeps subagent rosters namespaced per session; ui_request
-// pending maps and the subagent mirror live here too.
+// frame's client guard token. The session's own EventBus/SessionManager, the
+// lifecycle mirror that scopes its subagent roster, and ui_request pending maps
+// live here.
 // ---------------------------------------------------------------------------
 
 export interface SessionEntry {
@@ -24,7 +24,8 @@ export interface SessionEntry {
 	session: AgentSession;
 	/** SDK MCP manager for this session; undefined when MCP discovery is not wired. */
 	mcpManager?: MCPManager;
-	agentRegistry: AgentRegistry;
+	/** The session's agent registry: AgentRegistry.global(), Main's and every subagent's, as in the SDK's own hosts. */
+	agentRegistry: AgentRegistryApi;
 	eventBus: EventBus;
 	slashRuntime: SlashCommandRuntime;
 	pendingUiRequests: Map<

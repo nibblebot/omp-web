@@ -947,9 +947,8 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 			})),
 		login: () => Promise.reject(new Error("login is handled per-socket")),
 		getSubagents: async (entry) => {
-			// Roster from the per-session lifecycle mirror (task subagents register in
-			// AgentRegistry.global(), not the private registry), enriched with live
-			// registry data when the global ref still exists.
+			// Roster from the per-session lifecycle mirror (the global registry holds every
+			// session's subagents), enriched with live registry data when the ref still exists.
 			return [...entry.subagentSnapshots.values()].map((snap) => {
 				const ref = AgentRegistry.global().get(snap.id);
 				return {

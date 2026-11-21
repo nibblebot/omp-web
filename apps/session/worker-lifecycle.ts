@@ -77,7 +77,7 @@ const owners = new Set<SessionEntry>();
 let installedManager: AgentLifecycleApi | undefined;
 
 /**
- * Task subagents register in AgentRegistry.global(); the session's private registry holds only Main.
+ * Task subagents register in AgentRegistry.global(), the session's registry (Main's too).
  * The snapshot is dropped on every non-started lifecycle frame, so a parked or finished worker is
  * found through the global registry too, and revival sees the ref the lifecycle manager just replaced.
  */

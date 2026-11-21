@@ -47,7 +47,7 @@ export const TAB_SECTION_ORDER: Readonly<Record<string, readonly string[]>> = {
 /** Name of the group that holds a tab's Advanced rows; always the last group of its tab. */
 export const ADVANCED_GROUP = "Advanced";
 
-/** Terminal-only rows that never appear on the web (72). */
+/** Terminal-only rows that never appear on the web (71). */
 export const HIDDEN_SETTING_PATHS: Readonly<Record<string, true>> = {
 	"theme.dark": true,
 	"theme.light": true,
@@ -121,9 +121,6 @@ export const HIDDEN_SETTING_PATHS: Readonly<Record<string, true>> = {
 	"extensionRenderers.transcriptPresenters": true,
 	// omp-session declares no worker host entry, so the SDK never moves subagents to worker threads.
 	"task.workerThreads": true,
-	// omp-session never binds the agent mesh (main.ts binds it only for interactive CLI sessions), so
-	// the row would only advertise agent://peers, which never lists another instance here.
-	"task.crossInstance": true,
 };
 
 /** Rows absent from the inventory, shown in the Advanced group of their tab (79). Gated rows keep their condition. */

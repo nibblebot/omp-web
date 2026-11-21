@@ -371,6 +371,9 @@ export const LIVE_SETTING_TRACE: Readonly<Record<string, string>> = {
 	// Since 19.0.0 it gates only the LSP writethrough of subagent edits (format and diagnostics off unless
 	// set), read per spawn; subagents always get the lsp tool (task/persisted-revive.ts:350 on revival).
 	"task.enableLsp": "task/executor.ts:1249 (per spawn, 4715)",
+	// The session joins or leaves its project's agent mesh as the row changes (bindAgentMesh's
+	// listener; omp-session binds it with the boot session), and the prompt rebuild advertises agent://peers.
+	"task.crossInstance": "irc/mesh.ts:301; sdk.ts:5665",
 	"task.maxRecursionDepth": "task/executor.ts:4726",
 	"task.maxRuntimeMs": "task/executor.ts:4727",
 	"task.completionProbe": "task/completion-probe.ts:47",

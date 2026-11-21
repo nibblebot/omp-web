@@ -88,6 +88,8 @@ describe("the session's systemPrompt option", () => {
 					getEnabledToolNames: () => [],
 					getMountedXdevToolNames: () => [],
 					setPlanProposalHandler: () => {},
+					// createSession binds the agent mesh to the session, released on dispose.
+					addDisposer: () => {},
 					getAllToolNames: () => [],
 					sessionManager: {
 						getSessionId: () => "boot-session",
