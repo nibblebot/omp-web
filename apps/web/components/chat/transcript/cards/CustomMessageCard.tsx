@@ -33,7 +33,9 @@ export const CustomMessageCard: Component<{ item: CustomMessageItem }> = (props)
 					<PackageIcon class="custom-message-icon" />
 					<span class="custom-message-type">{props.item.customType}</span>
 					<Show when={folded()}>
-						<span class="custom-message-size">{lines()} lines</span>
+						<span class="custom-message-size">
+							{lines()} {lines() === 1 ? "line" : "lines"}
+						</span>
 					</Show>
 					<Show when={props.item.excludedFromContext}>
 						<span

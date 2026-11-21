@@ -407,5 +407,32 @@ export default defineStory({
 				</div>
 			),
 		},
+		{
+			name: "Session: job notify output, Activities panel open",
+			description:
+				"The open Activities panel shows the backgrounded dev server as a section, so the transcript hides its bash card: the notify card keeps the job's command but offers no jump. Close brings the card and the arrow back.",
+			seed: () => {
+				setState({
+					...screenSessionSeed,
+					items: notifyTranscriptItems,
+					live: idleLive,
+					streaming: false,
+				});
+				openActivities();
+			},
+			render: () => (
+				<div class="ds-frame ds-frame-tall ds-frame-column">
+					<div class="review-actions">
+						<button type="button" onClick={() => openActivities()}>
+							Open Activities
+						</button>
+						<button type="button" onClick={closeDock}>
+							Close
+						</button>
+					</div>
+					<TranscriptStream items={state.items} variant="session" />
+				</div>
+			),
+		},
 	],
 });

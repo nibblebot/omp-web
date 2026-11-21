@@ -235,4 +235,10 @@ describe("CustomMessageCard", () => {
 		expect(html).not.toContain("MD[");
 		expect(render(item())).not.toContain("<details");
 	});
+
+	test("a folded single long line counts as one line", () => {
+		const html = render(item({ text: "x".repeat(2500) }));
+		expect(html).toContain("<details");
+		expect(html).toContain("1 line<");
+	});
 });

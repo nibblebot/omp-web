@@ -342,8 +342,15 @@ export const TranscriptStream: Component<{
 								<Match when={item.kind === "agentMessage" && item}>
 									{(message) => <AgentMessageCard item={message()} />}
 								</Match>
-								<Match when={item.kind === "jobNotify" && item}>
-									{(notify) => <JobNotifyCard item={notify()} originOf={index.originOf} />}
+								{/* Notify output is tool activity, as in the TUI: hidden with it. */}
+								<Match when={item.kind === "jobNotify" && !hideToolActivity() && item}>
+									{(notify) => (
+										<JobNotifyCard
+											item={notify()}
+											originOf={index.originOf}
+											drawn={(card) => !index.hidden(card.id)}
+										/>
+									)}
 								</Match>
 								<Match when={item.kind === "customMessage" && item}>
 									{(message) => <CustomMessageCard item={message()} />}

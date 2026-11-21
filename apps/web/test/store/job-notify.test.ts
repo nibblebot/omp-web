@@ -189,9 +189,17 @@ describe("JobNotifyCard", () => {
 		status: "done",
 		output: "",
 	};
-	const render = (reports: JobNotifyReport[], originOf?: (id: string) => ToolItem | undefined) =>
+	const render = (
+		reports: JobNotifyReport[],
+		originOf?: (id: string) => ToolItem | undefined,
+		drawn?: (card: ToolItem) => boolean,
+	) =>
 		renderToString(() =>
-			createComponent(JobNotifyCard, { item: { kind: "jobNotify", id: 1, reports }, originOf }),
+			createComponent(JobNotifyCard, {
+				item: { kind: "jobNotify", id: 1, reports },
+				originOf,
+				drawn,
+			}),
 		);
 
 	test("a job names its id, the pattern, its state and the command of the card that started it", () => {
@@ -205,6 +213,16 @@ describe("JobNotifyCard", () => {
 		expect(html).toContain("$ bun run dev</div>");
 		expect(html).toContain("Jump to the card that started bg_1");
 		expect(html).toContain("ERROR: socket closed\nFAIL web/test/reconnect.test.ts");
+	});
+
+	test("a starting card the transcript does not draw (Activities open) keeps the command, offers no jump", () => {
+		const html = render(
+			[report()],
+			() => origin,
+			(card) => card.id !== origin.id,
+		);
+		expect(html).toContain("$ bun run dev</div>");
+		expect(html).not.toContain("Jump to the card");
 	});
 
 	test("a job whose starting card is gone shows no command and no jump", () => {

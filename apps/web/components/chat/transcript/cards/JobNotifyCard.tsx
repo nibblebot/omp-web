@@ -11,10 +11,14 @@ import { createRowToggle, toolRowCap } from "../../tools/ToolCardShell";
 /**
  * One source of the notice: what it is (a background job or a daemon), its id,
  * how many lines matched which pattern, whether it still ran when it reported,
- * the command of the card that started a job (with a jump to that card), then
- * the lines under the tool output's row cap.
+ * the command of the card that started a job (with a jump to that card while the
+ * transcript draws it), then the lines under the tool output's row cap.
  */
-const JobNotifySource: Component<{ report: JobNotifyReport; origin?: ToolItem }> = (props) => {
+const JobNotifySource: Component<{
+	report: JobNotifyReport;
+	origin?: ToolItem;
+	canJump: boolean;
+}> = (props) => {
 	const daemon = () => props.report.type === "service";
 	const noun = () => (daemon() ? "daemon" : "background job");
 	const total = () => props.report.lines.length + props.report.omitted;
@@ -43,7 +47,7 @@ const JobNotifySource: Component<{ report: JobNotifyReport; origin?: ToolItem }>
 				<span class="job-notify-state" data-running={props.report.running ? "" : undefined}>
 					{props.report.running ? "still running" : "ended"}
 				</span>
-				<Show when={props.origin}>
+				<Show when={props.canJump && props.origin}>
 					{(origin) => (
 						<button
 							type="button"
@@ -99,20 +103,27 @@ const JobNotifySource: Component<{ report: JobNotifyReport; origin?: ToolItem }>
  * Job notify card: output lines a running background job or daemon was asked to
  * report (`notify` on `bash`, SDK 19.0.0), grouped by source like the TUI's
  * transcript block. Live as each notice arrives and after reload. `originOf`
- * finds the card that started a job, for its command and a jump to it.
+ * finds the card that started a job, for its command and a jump to it; `drawn`
+ * says whether the transcript draws that card now (the open Activities panel
+ * takes a parked call's card away), and without it the jump is offered.
  */
 export const JobNotifyCard: Component<{
 	item: JobNotifyItem;
 	originOf?: (jobId: string) => ToolItem | undefined;
+	drawn?: (card: ToolItem) => boolean;
 }> = (props) => (
 	<Card class="job-notify-card">
 		<For each={props.item.reports}>
-			{(report) => (
-				<JobNotifySource
-					report={report}
-					origin={report.type === "service" ? undefined : props.originOf?.(report.id)}
-				/>
-			)}
+			{(report) => {
+				const origin = () => (report.type === "service" ? undefined : props.originOf?.(report.id));
+				return (
+					<JobNotifySource
+						report={report}
+						origin={origin()}
+						canJump={origin() !== undefined && (props.drawn?.(origin()!) ?? true)}
+					/>
+				);
+			}}
 		</For>
 	</Card>
 );
