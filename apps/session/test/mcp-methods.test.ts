@@ -1,9 +1,17 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanupTempDirs, tempDir } from "#lib/testkit/temp-dir.testkit";
+import type { McpActionResult, McpState } from "#lib/wire/protocol";
+import type { SourceMeta } from "@oh-my-pi/pi-coding-agent/capability/types";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { readDisabledServers } from "@oh-my-pi/pi-coding-agent/mcp/config-writer";
+import { loadAllMCPConfigs } from "@oh-my-pi/pi-coding-agent/mcp/config";
+import {
+	readDisabledServers,
+	readEnabledServers,
+} from "@oh-my-pi/pi-coding-agent/mcp/config-writer";
+import { MCPManager, type MCPConfigLoader } from "@oh-my-pi/pi-coding-agent/mcp/manager";
+import type { MCPServerConfig } from "@oh-my-pi/pi-coding-agent/mcp/types";
 import { getAgentDir, getMCPConfigPath, setAgentDir } from "@oh-my-pi/pi-utils";
 import { createMcpMethods } from "../mcp-methods";
 import type { SessionEntry } from "../session-entry";
@@ -31,6 +39,7 @@ function makeEntry(cwd: string, enableProjectConfig: boolean): SessionEntry {
 		session: {
 			settings,
 			getEvalPreludes: () => [],
+			getActiveToolNames: () => [],
 			effectiveExtensionRoots: undefined,
 			refreshMCPTools: async () => {},
 		},
@@ -105,6 +114,7 @@ function makeLiveEntry(cwd: string, initiallyLive: string[]) {
 	const calls = { disconnectAll: 0, disconnected: [] as string[], discovered: 0 };
 	const manager = {
 		getAllServerNames: () => [...live],
+		getBuiltinDrops: () => new Map(),
 		getTools: () => [],
 		disconnectAll: async () => {
 			calls.disconnectAll++;
@@ -171,6 +181,7 @@ describe("session mcp methods: toggle file routing", () => {
 		const stdio = { command: "node", args: [] as string[] };
 		const manager = {
 			getAllServerNames: () => [...sources.keys()],
+			getBuiltinDrops: () => new Map(),
 			getServerConfig: () => stdio,
 			getSource: (name: string) => sources.get(name),
 			getConnectionStatus: () => "disconnected",
@@ -245,9 +256,8 @@ describe("session mcp methods: toggle file routing", () => {
 	});
 });
 
-describe("session mcp methods: mcpInspect", () => {
-	// A minimal stdio MCP server: newline-delimited JSON-RPC, one tool with a typed input schema.
-	const SERVER = `
+// A minimal stdio MCP server: newline-delimited JSON-RPC, one tool with a typed input schema.
+const SERVER = `
 const tools = [{
 	name: "search",
 	title: "Search docs",
@@ -279,6 +289,7 @@ for await (const chunk of process.stdin) {
 }
 `;
 
+describe("session mcp methods: mcpInspect", () => {
 	test("reports the server implementation and tool titles with typed parameters", async () => {
 		const dir = tempDir("mcp-inspect-");
 		const script = join(dir, "server.js");
@@ -340,4 +351,173 @@ describe("session mcp methods: mcp.enableProjectConfig off", () => {
 			"Unknown MCP server: nope",
 		);
 	});
+});
+
+describe("session mcp methods: servers a built-in replaces", () => {
+	// Connect anyway writes the user mcp.json under the agent dir: a fresh temp one per test.
+	const previousEnv = process.env.PI_CODING_AGENT_DIR;
+	const previousDir = getAgentDir();
+	beforeEach(() => setAgentDir(tempDir("mcp-replaced-agent-")));
+	afterAll(() => {
+		setAgentDir(previousDir);
+		if (previousEnv === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousEnv;
+	});
+
+	const REASON = "eval already runs JavaScript in a persistent kernel";
+	const methods = createMcpMethods(deps);
+	const stateOf = async (entry: SessionEntry) => (await methods.getMcpState(entry, [])) as McpState;
+
+	/** An executable named `node_repl`, as Codex Desktop ships it: the SDK recognizes that name. */
+	function nodeRepl(dir: string): string {
+		const script = join(dir, "server.js");
+		writeFileSync(script, SERVER);
+		const command = join(dir, "node_repl");
+		writeFileSync(
+			command,
+			`#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(script)}\n`,
+		);
+		chmodSync(command, 0o755);
+		return command;
+	}
+
+	/**
+	 * The SDK's own config loader, kept to the files under `roots`: discovery also reads the real
+	 * home's configs, whose servers must never start here.
+	 */
+	function scopedLoader(roots: string[]): MCPConfigLoader {
+		return async (cwd, options) => {
+			const loaded = await loadAllMCPConfigs(cwd, options);
+			const configs: Record<string, MCPServerConfig> = {};
+			const sources: Record<string, SourceMeta> = {};
+			for (const [name, source] of Object.entries(loaded.sources)) {
+				const config = loaded.configs[name];
+				if (!config || !roots.some((root) => source.path.startsWith(root))) continue;
+				configs[name] = config;
+				sources[name] = source;
+			}
+			const dropped = Object.fromEntries(
+				Object.entries(loaded.dropped ?? {}).filter(([, drop]) =>
+					roots.some((root) => drop.source.path.startsWith(root)),
+				),
+			);
+			return { configs, sources, exaApiKeys: [], dropped };
+		};
+	}
+
+	/** A session whose eval tool runs JavaScript, over a real MCP manager. */
+	function liveEntry(cwd: string, settings: Record<string, unknown> = {}) {
+		const manager = new MCPManager(cwd, null, scopedLoader([cwd, getAgentDir()]));
+		const entry = {
+			cwd,
+			mcpManager: manager,
+			session: {
+				settings: Settings.isolated({ "mcp.enableProjectConfig": true, ...settings }),
+				getEvalPreludes: () => [],
+				getActiveToolNames: () => ["eval"],
+				effectiveExtensionRoots: undefined,
+				refreshMCPTools: async () => {},
+				refreshSkillsAndCommands: async () => {},
+				setMCPPromptCommands: () => {},
+				mcpPromptCommands: [],
+			},
+		} as unknown as SessionEntry;
+		return { entry, manager };
+	}
+
+	/** A project whose `.codex/config.toml` registers Codex Desktop's node_repl as `kernel`. */
+	function codexProject() {
+		const cwd = tempDir("mcp-replaced-cwd-");
+		const command = nodeRepl(cwd);
+		mkdirSync(join(cwd, ".codex"));
+		const codexConfig = join(cwd, ".codex", "config.toml");
+		writeFileSync(codexConfig, `[mcp_servers.kernel]\ncommand = ${JSON.stringify(command)}\n`);
+		return { cwd, codexConfig };
+	}
+
+	test("a Codex node_repl is listed as replaced until Connect anyway connects it for good", async () => {
+		const { cwd, codexConfig } = codexProject();
+		const codexToml = readFileSync(codexConfig, "utf8");
+		const { entry, manager } = liveEntry(cwd);
+		try {
+			await methods.reloadIntegrations(entry, []);
+			const before = await stateOf(entry);
+			expect(before.replaced).toEqual([
+				{ name: "kernel", reason: REASON, path: codexConfig, provider: "OpenAI Codex" },
+			]);
+			expect(before.servers.map((server) => server.name)).not.toContain("kernel");
+			expect(manager.getConnectionStatus("kernel")).toBe("disconnected");
+
+			const result = (await methods.mcpEnable(entry, ["kernel"])) as McpActionResult;
+			expect(result.ok).toBe(true);
+			// What `/mcp enable` writes for a server another tool declares: the user allowlist,
+			// never that tool's file.
+			await expect(readEnabledServers(getMCPConfigPath("user", cwd))).resolves.toEqual(["kernel"]);
+			expect(readFileSync(codexConfig, "utf8")).toBe(codexToml);
+			await manager.waitForConnection("kernel");
+			const after = await stateOf(entry);
+			expect(after.replaced).toEqual([]);
+			expect(after.servers.find((server) => server.name === "kernel")).toMatchObject({
+				enabled: true,
+				status: "connected",
+			});
+
+			// The explicit enable outranks the built-in on every later load too.
+			await methods.reloadIntegrations(entry, []);
+			await manager.waitForConnection("kernel");
+			const reloaded = await stateOf(entry);
+			expect(reloaded.replaced).toEqual([]);
+			expect(reloaded.servers.find((server) => server.name === "kernel")?.status).toBe("connected");
+		} finally {
+			await manager.disconnectAll();
+		}
+	}, 30_000);
+
+	test("a node_repl in the user mcp.json shows switched off; Connect anyway enables that entry", async () => {
+		const cwd = tempDir("mcp-replaced-cwd-");
+		const command = nodeRepl(cwd);
+		const userFile = getMCPConfigPath("user", cwd);
+		writeFileSync(userFile, JSON.stringify({ mcpServers: { kernel: { command } } }));
+		const { entry, manager } = liveEntry(cwd);
+		try {
+			await methods.reloadIntegrations(entry, []);
+			const before = await stateOf(entry);
+			expect(before.replaced).toEqual([
+				{ name: "kernel", reason: REASON, path: userFile, provider: "OMP" },
+			]);
+			expect(before.servers.find((server) => server.name === "kernel")).toMatchObject({
+				scope: "user",
+				enabled: false,
+				status: "disabled",
+			});
+
+			await methods.mcpEnable(entry, ["kernel"]);
+			// What `/mcp enable` writes for a server the user mcp.json declares: `enabled: true` on it.
+			expect(JSON.parse(readFileSync(userFile, "utf8")).mcpServers.kernel.enabled).toBe(true);
+			await expect(readEnabledServers(userFile)).resolves.toEqual([]);
+			await manager.waitForConnection("kernel");
+			const after = await stateOf(entry);
+			expect(after.replaced).toEqual([]);
+			expect(after.servers.find((server) => server.name === "kernel")).toMatchObject({
+				enabled: true,
+				status: "connected",
+			});
+		} finally {
+			await manager.disconnectAll();
+		}
+	}, 30_000);
+
+	test("with mcp.builtinTransforms off nothing is replaced and node_repl connects", async () => {
+		const { cwd } = codexProject();
+		const { entry, manager } = liveEntry(cwd, { "mcp.builtinTransforms": false });
+		try {
+			await methods.reloadIntegrations(entry, []);
+			await manager.waitForConnection("kernel");
+			const state = await stateOf(entry);
+			expect(state.replaced).toEqual([]);
+			expect(state.servers.find((server) => server.name === "kernel")?.status).toBe("connected");
+		} finally {
+			await manager.disconnectAll();
+		}
+	}, 30_000);
 });

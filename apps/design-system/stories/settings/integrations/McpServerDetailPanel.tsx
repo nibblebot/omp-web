@@ -4,7 +4,13 @@ import { McpServerDetailPanel } from "../../../../web/components/settings/integr
 import { setState, state } from "../../../../web/state";
 import { inspectMcp } from "../../../../web/store/integrations";
 import { answerCalls } from "../../../session";
-import { extensionCalls, mcpStateFixture } from "../../../fixtures/extensions";
+import {
+	extensionCalls,
+	mcpStateFixture,
+	replacedServerCalls,
+	userNodeRepl,
+	userNodeReplReplaced,
+} from "../../../fixtures/extensions";
 import { mcpTestFailed, mcpTestPassed } from "../../../fixtures/overlays";
 import { defineStory } from "../../../registry";
 import type { CallHandlers } from "../../../session";
@@ -61,6 +67,19 @@ export default defineStory({
 			description: "Tools wait for the switch; the environment key names still show.",
 			seed: () => open("postgres", {}, false),
 			render: () => <Panel name="postgres" />,
+		},
+		{
+			name: "Replaced by a built-in",
+			description:
+				"A user-config node_repl eval replaces: switched off, with the reason; turning it on connects it anyway.",
+			seed: () => {
+				answerCalls(replacedServerCalls());
+				setState("integrations", {
+					mcpServers: [...mcpStateFixture.servers, userNodeRepl],
+					mcpReplaced: [userNodeReplReplaced],
+				});
+			},
+			render: () => <Panel name={userNodeRepl.name} />,
 		},
 		{
 			name: "Test passed",

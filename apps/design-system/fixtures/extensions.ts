@@ -1,5 +1,6 @@
 import type {
 	McpInspection,
+	McpReplacedServer,
 	McpServerInput,
 	McpServerSummary,
 	PluginDetail,
@@ -28,6 +29,80 @@ export const mcpStateFixture = {
 	},
 	projectConfigEnabled: true,
 };
+
+const EVAL_REPLACES = "eval already runs JavaScript in a persistent kernel";
+
+/** Codex Desktop's node_repl, which a Codex config registers and the eval built-in replaces. */
+export const codexNodeRepl: McpReplacedServer = {
+	name: "node_repl",
+	reason: EVAL_REPLACES,
+	path: "/home/joshua/.codex/config.toml",
+	provider: "OpenAI Codex",
+};
+
+/** A node_repl the user mcp.json declares: listed switched off, and replaced for the same reason. */
+export const userNodeRepl: McpServerSummary = {
+	name: "repl",
+	transport: "stdio",
+	status: "disabled",
+	enabled: false,
+	scope: "user",
+	writable: true,
+	command: "/opt/codex/cua_node/bin/node_repl",
+	args: [],
+	envKeys: [],
+	auth: "none",
+	toggleFile: mcpStateFixture.paths.user,
+};
+
+/** The replacement of {@link userNodeRepl}, as getMcpState reports it. */
+export const userNodeReplReplaced: McpReplacedServer = {
+	name: userNodeRepl.name,
+	reason: EVAL_REPLACES,
+	path: mcpStateFixture.paths.user,
+	provider: "OMP",
+};
+
+/**
+ * `answerCalls` handlers for a session where a built-in replaces two node_repl servers: the Codex
+ * config's (in no other list) and the user mcp.json's (listed switched off). mcpEnable, which
+ * Connect anyway and the switch send, connects one as `/mcp enable <name>` does; the Codex one
+ * then joins the list with that config as its source.
+ */
+export function replacedServerCalls(): CallHandlers {
+	let replaced = [codexNodeRepl, userNodeReplReplaced];
+	let servers = [...structuredClone(mcpServers), structuredClone(userNodeRepl)];
+	return {
+		...extensionCalls(),
+		getMcpState: () => ({
+			...mcpStateFixture,
+			servers: structuredClone(servers),
+			replaced: structuredClone(replaced),
+		}),
+		mcpEnable: (args) => {
+			const name = String(args[0]);
+			const connected = { enabled: true, status: "connected", toolCount: 1 } as const;
+			replaced = replaced.filter((server) => server.name !== name);
+			servers = servers.some((server) => server.name === name)
+				? servers.map((server) => (server.name === name ? { ...server, ...connected } : server))
+				: [
+						...servers,
+						{
+							...connected,
+							name,
+							transport: "stdio",
+							scope: "discovered",
+							writable: false,
+							source: `${codexNodeRepl.provider} (${codexNodeRepl.path})`,
+							command: "/opt/codex/cua_node/bin/node_repl",
+							auth: "none",
+							toggleFile: mcpStateFixture.paths.user,
+						},
+					];
+			return { ok: true, detail: "MCP servers reloaded" };
+		},
+	};
+}
 
 /** getSkillsState answer: the two fixture skills with one warning. */
 export const skillsStateFixture: SkillsState = {

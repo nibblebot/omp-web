@@ -4,6 +4,7 @@ import type {
 	McpInspection,
 	McpScope,
 	McpServerInput,
+	McpReplacedServer,
 	McpServerSummary,
 	McpState,
 	McpTestResult,
@@ -26,6 +27,7 @@ import {
 export const mcpServers = () => state.integrations.mcpServers;
 export const mcpPaths = () => state.integrations.mcpPaths;
 export const mcpProjectConfigEnabled = () => state.integrations.mcpProjectConfigEnabled;
+export const mcpReplaced = () => state.integrations.mcpReplaced;
 export const mcpLoading = () => state.integrations.mcpLoading;
 export const mcpError = () => state.integrations.mcpError;
 export const mcpTestResult = () => state.integrations.mcpTestResult;
@@ -87,6 +89,16 @@ export const visibleMcpServers = (): McpServerSummary[] =>
 	mcpServers().filter((server) =>
 		matchesQuery(extensionsQuery(), server.name, mcpSourceLabel(server), server.transport),
 	);
+
+/** Servers a built-in replaces, matching the MCP tab's search text (name, reason, provider, file). */
+export const visibleMcpReplaced = (): McpReplacedServer[] =>
+	mcpReplaced().filter((server) =>
+		matchesQuery(extensionsQuery(), server.name, server.reason, server.provider, server.path),
+	);
+
+/** The replacement of `name`, when a built-in keeps that server from connecting. */
+export const replacedMcpServer = (name: string): McpReplacedServer | undefined =>
+	mcpReplaced().find((server) => server.name === name);
 
 export const selectedSkill = (): SkillSummary | undefined => {
 	const selected = extensionsSelected();
@@ -174,6 +186,7 @@ export function refreshMcp(): void {
 				mcpServers: row.servers,
 				mcpPaths: row.paths,
 				mcpProjectConfigEnabled: row.projectConfigEnabled,
+				mcpReplaced: row.replaced ?? [],
 			});
 			resolveExtensionFocus();
 		})
@@ -187,19 +200,28 @@ function reinspectSelected(name: string): void {
 	if (selected?.kind === "mcp" && selected.name === name) inspectMcp(name);
 }
 
-/** Runs one MCP mutation. The result toast reports success; a failed action surfaces as the panel error. */
-function mcpMutate(method: WebMethodName, args: unknown[], after?: () => void): void {
+/**
+ * Runs one MCP mutation. The result toast reports success; a failed action surfaces as the panel
+ * error. `after` learns whether the session applied it.
+ */
+function mcpMutate(
+	method: WebMethodName,
+	args: unknown[],
+	after?: (applied: boolean) => void,
+): void {
 	setState("integrations", "mcpError", null);
+	let applied = false;
 	void request(method, args)
 		.then((data) => {
 			const row = data as McpActionResult;
+			applied = row.ok;
 			if (row.ok) pushToast(row.detail);
 			else fail("mcp", new Error(row.detail));
 		})
 		.catch((error) => fail("mcp", error))
 		.finally(() => {
 			refreshMcp();
-			after?.();
+			after?.(applied);
 		});
 }
 
@@ -293,6 +315,20 @@ export function removeMcpServer(name: string, scope: McpScope): void {
 export const reconnectMcpServer = (name: string) =>
 	mcpMutate("mcpReconnect", [name], () => reinspectSelected(name));
 export const revokeMcpOAuth = (name: string) => mcpMutate("mcpOAuthRevoke", [name]);
+
+/**
+ * Connects a server a built-in replaces, as `/mcp enable <name>` does: mcpEnable records an
+ * explicit enable, which outranks the replacement. Such a server may be in no other list (a
+ * Codex config declares it), so this never looks it up in `mcpServers`.
+ */
+export function connectReplacedMcpServer(name: string): void {
+	if (extensionBusy("mcp", name)) return;
+	setBusy("mcp", name, true);
+	mcpMutate("mcpEnable", [name], (applied) => {
+		setBusy("mcp", name, false);
+		if (applied) reinspectSelected(name);
+	});
+}
 
 export function testMcpServer(name: string): void {
 	setState("integrations", "mcpTestResult", null);

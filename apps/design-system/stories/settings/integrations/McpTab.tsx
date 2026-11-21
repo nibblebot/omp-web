@@ -3,7 +3,7 @@ import { McpTab } from "../../../../web/components/settings/integrations/McpTab"
 import { setState } from "../../../../web/state";
 import { selectExtension } from "../../../../web/store/integrations";
 import { answerCalls } from "../../../session";
-import { extensionCalls, mcpStateFixture } from "../../../fixtures/extensions";
+import { extensionCalls, mcpStateFixture, replacedServerCalls } from "../../../fixtures/extensions";
 import { defineStory } from "../../../registry";
 
 /** The tab fills a column host like the dialog's body; `narrow` squeezes the host so the tab drills. */
@@ -70,6 +70,17 @@ export default [
 				},
 				render: () => (
 					<Host narrow>
+						<McpTab />
+					</Host>
+				),
+			},
+			{
+				name: "Replaced by built-ins",
+				description:
+					"Two node_repl servers eval replaces: the user config's, switched off with a replaced badge, and the Codex config's, listed only under Replaced by built-ins. Connect anyway connects one and moves it to the list.",
+				seed: () => answerCalls(replacedServerCalls()),
+				render: () => (
+					<Host>
 						<McpTab />
 					</Host>
 				),

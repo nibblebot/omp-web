@@ -473,11 +473,27 @@ export interface McpServerSummary {
 	toggleFile?: string;
 }
 
+/**
+ * A configured MCP server a built-in transform left unconnected (`mcp.builtinTransforms`), as the
+ * SDK's `/mcp list` reports it. mcpEnable connects it anyway, as `/mcp enable <name>` does.
+ */
+export interface McpReplacedServer {
+	name: string;
+	/** Why a built-in does its job, e.g. "eval already runs JavaScript in a persistent kernel". */
+	reason: string;
+	/** The config file that declares it. */
+	path: string;
+	/** The tool that owns that file, e.g. "Codex". */
+	provider: string;
+}
+
 export interface McpState {
 	servers: McpServerSummary[];
 	paths: { user: string; project: string };
 	/** `mcp.enableProjectConfig`; false means project servers are not started. */
 	projectConfigEnabled: boolean;
+	/** Servers a built-in replaces; one that a user or project mcp.json declares is also in `servers`, switched off. Absent from older sessions. */
+	replaced?: McpReplacedServer[];
 }
 
 /**

@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import type { McpServerSummary, SkillSummary } from "#lib/wire/protocol";
+import type { McpReplacedServer, McpServerSummary, SkillSummary } from "#lib/wire/protocol";
 import * as transport from "../../store/transport";
 
 // The transport is mocked; the store module is imported after the mock so it binds to it.
@@ -18,6 +18,7 @@ afterAll(() => {
 const integrations = await import("../../store/integrations");
 const { createIntegrationState } = await import("../../store/slices/integrations");
 const { setState, state } = await import("../../state");
+const { restoreBrowserGlobals, setBrowserGlobal } = await import("../web.testkit");
 
 const skill = (name: string, enabled: boolean): SkillSummary => ({
 	name,
@@ -114,6 +115,62 @@ describe("MCP switch", () => {
 		await Bun.sleep(0);
 		expect(state.integrations.mcpServers[0].enabled).toBe(true);
 		expect(integrations.mcpError()).toBe("session unreachable");
+	});
+});
+
+describe("servers a built-in replaces", () => {
+	const kernel: McpReplacedServer = {
+		name: "kernel",
+		reason: "eval already runs JavaScript in a persistent kernel",
+		path: "/home/u/.codex/config.toml",
+		provider: "OpenAI Codex",
+	};
+	// A successful action toasts, and toasts dismiss through window.setTimeout.
+	beforeEach(() =>
+		setBrowserGlobal("window", { setTimeout: () => 0 } as unknown as Window & typeof globalThis),
+	);
+	afterEach(restoreBrowserGlobals);
+
+	test("Connect anyway enables a server only the replaced list holds, then lists it connected", async () => {
+		const calls: Array<[string, unknown]> = [];
+		let replaced = [kernel];
+		let servers = [server("filesystem", true)];
+		handler = async (method, args) => {
+			calls.push([method, args]);
+			if (method === "getMcpState") return { ...mcpState(servers), replaced };
+			if (method === "mcpEnable") {
+				replaced = [];
+				servers = [...servers, { ...server("kernel", true), scope: "discovered", writable: false }];
+				return { ok: true, detail: "MCP servers reloaded" };
+			}
+			throw new Error(`unexpected ${method}`);
+		};
+		integrations.refreshMcp();
+		await Bun.sleep(0);
+		expect(integrations.mcpReplaced()).toEqual([kernel]);
+
+		integrations.connectReplacedMcpServer("kernel");
+		expect(integrations.extensionBusy("mcp", "kernel")).toBe(true);
+		await Bun.sleep(0);
+		expect(calls).toContainEqual(["mcpEnable", ["kernel"]]);
+		expect(integrations.extensionBusy("mcp", "kernel")).toBe(false);
+		expect(integrations.mcpReplaced()).toEqual([]);
+		expect(integrations.mcpServers().find((s) => s.name === "kernel")?.status).toBe("connected");
+		expect(integrations.mcpError()).toBeNull();
+	});
+
+	test("a refused connect keeps the server replaced and shows why", async () => {
+		handler = async (method) => {
+			if (method === "getMcpState") return { ...mcpState([]), replaced: [kernel] };
+			return { ok: false, detail: "MCP servers reloaded, 1 failed to connect" };
+		};
+		integrations.refreshMcp();
+		await Bun.sleep(0);
+		integrations.connectReplacedMcpServer("kernel");
+		await Bun.sleep(0);
+		expect(integrations.mcpError()).toBe("MCP servers reloaded, 1 failed to connect");
+		expect(integrations.mcpReplaced()).toEqual([kernel]);
+		expect(integrations.extensionBusy("mcp", "kernel")).toBe(false);
 	});
 });
 

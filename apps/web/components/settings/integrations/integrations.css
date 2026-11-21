@@ -344,6 +344,17 @@
 	flex: none;
 }
 
+/* A server a built-in replaces is not selectable: no pointer, no hover fill. */
+.extension-row.mcp-replaced-row {
+	background: none;
+}
+.mcp-replaced-row .extension-row-main {
+	cursor: default;
+}
+.mcp-replaced-row .settings-control-btn {
+	flex: none;
+}
+
 .extension-detail {
 	display: flex;
 	flex-direction: column;

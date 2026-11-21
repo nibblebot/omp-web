@@ -23,6 +23,10 @@ import {
 } from "@oh-my-pi/pi-coding-agent/mcp/oauth-credentials";
 import { findMcpServerForAuth } from "@oh-my-pi/pi-coding-agent/mcp/oauth-reauth";
 import { cfgMcpEnableProjectConfig } from "@oh-my-pi/pi-coding-agent/mcp/settings";
+import {
+	resolveMCPTransformContext,
+	type MCPDroppedServer,
+} from "@oh-my-pi/pi-coding-agent/mcp/transforms";
 import type { MCPServerConfig } from "@oh-my-pi/pi-coding-agent/mcp/types";
 import { getMCPConfigPath } from "@oh-my-pi/pi-utils";
 import { toolParamsFromSchema } from "@oh-my-pi/pi-tui/overlays/extensions/inspector-model";
@@ -33,6 +37,7 @@ import type {
 	McpScope,
 	McpServerInput,
 	McpServerSummary,
+	McpReplacedServer,
 	McpState,
 	McpTestResult,
 	McpTransport,
@@ -107,7 +112,11 @@ function requireManager(entry: SessionEntry): MCPManager {
 }
 
 async function hasServer(entry: SessionEntry, name: string): Promise<boolean> {
-	if (entry.mcpManager?.getAllServerNames().includes(name)) return true;
+	const manager = entry.mcpManager;
+	// A server a built-in replaces is known only to the manager's drops; mcpEnable connects it anyway.
+	if (manager?.getAllServerNames().includes(name) || manager?.getBuiltinDrops().has(name)) {
+		return true;
+	}
 	const p = paths(entry.cwd);
 	return (
 		Object.hasOwn(await readServers(p.project), name) ||
@@ -181,6 +190,7 @@ function sanitizeUrl(url: string): string {
 interface ReadContext {
 	manager?: MCPManager;
 	disabled: Set<string>;
+	replaced: ReadonlyMap<string, MCPDroppedServer>;
 	errors: Map<string, string>;
 	toolCounts: Map<string, number>;
 	toggleFiles: Map<string, string>;
@@ -190,9 +200,10 @@ interface ReadContext {
  * The server's own config file, passed to `setMcpServerEnabled` as `sourcePath`. Only formats
  * this codebase owns qualify (the TUI dashboard applies the same rule); tool-owned configs
  * (opencode.json, claude.json, ...) are never mutated, so the toggle falls back to the user file.
+ * A server a built-in replaces never connected, so its drop names the file.
  */
 function ownedSourcePath(manager: MCPManager | undefined, name: string): string | undefined {
-	const source = manager?.getSource(name);
+	const source = manager?.getSource(name) ?? manager?.getBuiltinDrops().get(name)?.source;
 	return source && (source.provider === "native" || source.provider === "mcp-json")
 		? source.path
 		: undefined;
@@ -225,7 +236,9 @@ function summarize(
 	ctx: ReadContext,
 	source?: string,
 ): McpServerSummary {
-	const enabled = config.enabled !== false && !ctx.disabled.has(name);
+	// A server a built-in replaces shows switched off, as the SDK's extensions dashboard shows it:
+	// switching it on is mcpEnable, which connects it anyway.
+	const enabled = config.enabled !== false && !ctx.disabled.has(name) && !ctx.replaced.has(name);
 	const status: McpConnectionState = enabled
 		? (ctx.manager?.getConnectionStatus(name) ?? "disconnected")
 		: "disabled";
@@ -280,9 +293,11 @@ async function readState(entry: SessionEntry): Promise<McpState> {
 			toggleFiles.set(name, await toggleFileFor(name, ownedSourcePath(manager, name), p)),
 		),
 	);
+	const replaced = manager?.getBuiltinDrops() ?? new Map<string, MCPDroppedServer>();
 	const ctx: ReadContext = {
 		manager,
 		disabled: new Set(disabledList),
+		replaced,
 		errors: (manager && discoveryErrors.get(manager)) ?? new Map(),
 		toolCounts,
 		toggleFiles,
@@ -318,6 +333,12 @@ async function readState(entry: SessionEntry): Promise<McpState> {
 		servers,
 		paths: { user: p.user, project: p.project },
 		projectConfigEnabled: cfgMcpEnableProjectConfig.get(entry.session.settings),
+		replaced: [...replaced].map(([name, drop]): McpReplacedServer => ({
+			name,
+			reason: drop.reason,
+			path: drop.source.path,
+			provider: drop.source.providerName,
+		})),
 	};
 }
 
@@ -335,6 +356,11 @@ async function discoverServers(
 			.getEvalPreludes()
 			.some((definition) => definition.name === "browser"),
 		extensionRoots: entry.session.effectiveExtensionRoots,
+		// Resolved as the SDK's own reloads resolve them; without them a web reload would
+		// connect every server a built-in replaces.
+		builtinTransforms: resolveMCPTransformContext(entry.session.settings, {
+			evalActive: entry.session.getActiveToolNames().includes("eval"),
+		}),
 	});
 	return result.errors;
 }

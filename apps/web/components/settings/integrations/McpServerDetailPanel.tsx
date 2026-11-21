@@ -10,6 +10,7 @@ import {
 	mcpTestResult,
 	reconnectMcpServer,
 	removeMcpServer,
+	replacedMcpServer,
 	revokeMcpOAuth,
 	setMcpServerEnabled,
 	testMcpServer,
@@ -97,6 +98,13 @@ export const McpServerDetailPanel: Component<{
 					<div class="msg-notice" role="alert">
 						{msg()}
 					</div>
+				)}
+			</Show>
+			<Show when={replacedMcpServer(s().name)}>
+				{(replaced) => (
+					<p class="integrations-hint">
+						Replaced by a built-in: {replaced().reason}. Turn it on to connect it anyway.
+					</p>
 				)}
 			</Show>
 			<div class="integrations-row-actions">

@@ -1,5 +1,6 @@
 import type {
 	McpInspection,
+	McpReplacedServer,
 	McpServerSummary,
 	McpTestResult,
 	SkillDetail,
@@ -40,6 +41,8 @@ export interface IntegrationState {
 	mcpServers: McpServerSummary[];
 	mcpPaths: { user: string; project: string } | null;
 	mcpProjectConfigEnabled: boolean;
+	/** Servers a built-in replaces (`mcp.builtinTransforms`), each with Connect anyway. */
+	mcpReplaced: McpReplacedServer[];
 	mcpLoading: boolean;
 	mcpError: string | null;
 	mcpTestResult: { server: string; result: McpTestResult } | null;
@@ -72,6 +75,7 @@ export function createIntegrationState(): IntegrationState {
 		mcpServers: [] as McpServerSummary[],
 		mcpPaths: null as { user: string; project: string } | null,
 		mcpProjectConfigEnabled: false,
+		mcpReplaced: [] as McpReplacedServer[],
 		mcpLoading: false,
 		mcpError: null as string | null,
 		mcpTestResult: null as { server: string; result: McpTestResult } | null,
