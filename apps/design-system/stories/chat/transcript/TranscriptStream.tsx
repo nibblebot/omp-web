@@ -9,6 +9,7 @@ import {
 	embedSettings,
 	embedStreamingBlocks,
 } from "../../../fixtures/embeds";
+import { notifyTranscriptItems } from "../../../fixtures/custom-messages";
 import { screenItems, screenSessionSeed } from "../../../fixtures/screen";
 import { subagentTranscriptItems } from "../../../fixtures/subagents";
 import {
@@ -384,6 +385,22 @@ export default defineStory({
 			description:
 				"Tool cards Expanded with the Rows choice at 10: output past 10 rows hides behind a Show hidden lines button (the tail for bash and eval, the head for read; Ctrl+O shows all).",
 			seed: () => seedToolRuns({ toolCards: "expanded", toolRows: "10" }),
+			render: () => (
+				<div class="ds-frame ds-frame-tall ds-frame-column">
+					<TranscriptStream items={state.items} variant="session" />
+				</div>
+			),
+		},
+		{
+			name: "Session: job notify output and extension messages",
+			description:
+				"A `bash` call starts the dev server with `notify`; the lines it reported draw as a job notify card (its command comes from the call's card, and the arrow jumps there). Two extension messages follow, the second kept out of the model's context.",
+			seed: {
+				...screenSessionSeed,
+				items: notifyTranscriptItems,
+				live: idleLive,
+				streaming: false,
+			},
 			render: () => (
 				<div class="ds-frame ds-frame-tall ds-frame-column">
 					<TranscriptStream items={state.items} variant="session" />

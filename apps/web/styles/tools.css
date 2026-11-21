@@ -4,11 +4,13 @@
 	color: var(--warning);
 }
 
-/* Shared dimming for excluded `!!`/`$$` command cards and subagent transcript blocks
-   (thinking + toolResult panels). Not opacity: that composites any text, muted
-   included, below 4.5:1. The dimmed scope re-points the text tokens at `muted`
-   (contrast-checked on bg and panel), so it reads quieter yet stays readable. */
+/* Shared dimming for excluded `!!`/`$$` command cards, custom messages kept out of
+   the model's context, and subagent transcript blocks (thinking + toolResult panels).
+   Not opacity: that composites any text, muted included, below 4.5:1. The dimmed
+   scope re-points the text tokens at `muted` (contrast-checked on bg and panel), so
+   it reads quieter yet stays readable. */
 .user-command-card.dimmed,
+.custom-message-card.dimmed,
 .dim-block {
 	--text: var(--muted);
 	--muted-2: var(--muted);
@@ -135,6 +137,21 @@
 }
 .tool-card > .card-header > .diff-stats {
 	flex-shrink: 0;
+}
+/* A bash call's `notify` regex, beside the status slot, cut to one line. */
+.tool-card > .card-header > .bash-notify {
+	flex-shrink: 1;
+	min-width: 0;
+	max-width: 40%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: var(--fs-sm);
+	color: var(--muted-2);
+}
+.bash-notify > code {
+	font-family: var(--font-mono);
+	color: var(--text);
 }
 /* Status slot, pinned to the right edge of both div and summary headers. The
    visually-hidden label inside needs a positioned parent. */

@@ -10,6 +10,8 @@ import type { ThemesPayload } from "#lib/themes/types";
 import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
 import type { AdvisorItem } from "./store/slices/advisor";
 import type { AgentMessageItem } from "./store/slices/agent-message";
+import type { CustomMessageItem } from "./store/slices/custom-message";
+import type { JobNotifyItem } from "./store/slices/job-notify";
 import type { SessionStats } from "@oh-my-pi/pi-coding-agent/session/agent-session-types";
 import type { UsageReport } from "@oh-my-pi/pi-ai";
 import type { TextAttachment } from "./prompt/attachments";
@@ -239,6 +241,8 @@ export type ChatItem =
 	| AdvisorItem
 	| { kind: "guestPrompt"; id: number; from: string; text: string }
 	| AgentMessageItem
+	| JobNotifyItem
+	| CustomMessageItem
 	| { kind: "notice"; id: number; level: string; message: string; command?: string }
 	| BtwNoteItem;
 

@@ -50,7 +50,9 @@ import {
 	AgentMessageCard,
 	AssistantCard,
 	CompactionCard,
+	CustomMessageCard,
 	GuestPromptCard,
+	JobNotifyCard,
 	NoticeCard,
 	ToolRunRow,
 	UserCard,
@@ -339,6 +341,12 @@ export const TranscriptStream: Component<{
 								</Match>
 								<Match when={item.kind === "agentMessage" && item}>
 									{(message) => <AgentMessageCard item={message()} />}
+								</Match>
+								<Match when={item.kind === "jobNotify" && item}>
+									{(notify) => <JobNotifyCard item={notify()} originOf={index.originOf} />}
+								</Match>
+								<Match when={item.kind === "customMessage" && item}>
+									{(message) => <CustomMessageCard item={message()} />}
 								</Match>
 								<Match when={item.kind === "notice" && item}>
 									{(notice) => <NoticeCard item={notice()} />}

@@ -115,6 +115,7 @@ import {
 	taskBackgroundFailedTool,
 	taskBackgroundRunningTool,
 } from "../../../fixtures/background-tools";
+import { bashNotifyTool } from "../../../fixtures/custom-messages";
 import { agentSettingsModel } from "../../../fixtures/subagents";
 import {
 	shellVizAnswers,
@@ -339,6 +340,12 @@ const stories: Story[] = [
 				description:
 					"The call returned while its job keeps running: the badge counts the job's run time, the spinner stays and the job's output fills the card.",
 				render: () => <BashToolCard item={bashBackgroundRunningTool} />,
+			},
+			{
+				name: "Background, with notify",
+				description:
+					"The call passed a `notify` regex (SDK 19.0.0): the header names it, and the job reports its matching output lines while it runs (JobNotifyCard).",
+				render: () => <BashToolCard item={bashNotifyTool} />,
 			},
 			{
 				name: "Background, completed",

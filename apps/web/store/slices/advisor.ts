@@ -4,6 +4,9 @@
 
 import type { AdvisorNote } from "@oh-my-pi/pi-tui/chat/messages";
 
+/** `customType` of the advisor's card message. */
+export const ADVISOR_TYPE = "advisor";
+
 /** Advisor notes injected into the primary session (`custom` message, customType "advisor"). */
 export type AdvisorItem = { kind: "advisor"; id: number; notes: AdvisorNote[] };
 
@@ -20,7 +23,7 @@ export function advisorNotesOf(message: unknown): AdvisorNote[] | null {
 		display?: unknown;
 		details?: { notes?: unknown };
 	};
-	if (m?.role !== "custom" || m.customType !== "advisor" || !m.display) return null;
+	if (m?.role !== "custom" || m.customType !== ADVISOR_TYPE || !m.display) return null;
 	const notes = m.details?.notes;
 	if (!Array.isArray(notes)) return [];
 	return notes.filter(

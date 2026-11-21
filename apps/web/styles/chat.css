@@ -1270,3 +1270,133 @@ pre {
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
+
+/* --- Job notify output (lines a background job or daemon reported, bash `notify`) --- */
+
+.job-notify-card {
+	align-self: stretch;
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+.job-notify-source {
+	min-width: 0;
+}
+.job-notify-source + .job-notify-source {
+	border-top: 1px solid var(--border);
+}
+.job-notify-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-2) var(--space-3);
+	padding: var(--space-3) var(--space-5);
+	font-size: var(--fs-sm);
+	color: var(--muted-2);
+}
+.job-notify-kind {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
+	font-weight: 600;
+	color: var(--tool-shell);
+}
+.job-notify-id,
+.job-notify-match > code {
+	font-family: var(--font-mono);
+	color: var(--text);
+	overflow-wrap: anywhere;
+}
+.job-notify-state[data-running] {
+	color: var(--success);
+}
+.job-notify-jump {
+	display: inline-flex;
+	margin-left: auto;
+	padding: var(--space-1);
+	border: 0;
+	background: transparent;
+	color: var(--muted-2);
+}
+.job-notify-jump:hover {
+	color: var(--text);
+}
+.job-notify-command {
+	padding: 0 var(--space-5) var(--space-3);
+	font-family: var(--font-mono);
+	font-size: var(--fs-sm);
+	color: var(--muted-3);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+pre.terminal.job-notify-lines {
+	margin: 0;
+	padding: var(--space-3) var(--space-5);
+	font-size: var(--fs-sm);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+/* A terminal body ending the card rounds to the card's inner radius. */
+.job-notify-source:last-child > pre.terminal.job-notify-lines:last-child {
+	border-radius: 0 0 calc(var(--r-lg) - 1px) calc(var(--r-lg) - 1px);
+}
+.job-notify-note {
+	padding: var(--space-2) var(--space-5) var(--space-3);
+	font-size: var(--fs-sm);
+	color: var(--muted-2);
+}
+.job-notify-note[data-tone="warning"] {
+	color: var(--warning);
+}
+@media (pointer: coarse), (max-width: 767px) {
+	.job-notify-jump {
+		align-items: center;
+		justify-content: center;
+		min-width: 44px;
+		min-height: 44px;
+	}
+}
+
+/* --- Custom messages (an extension's displayable message, or the session's own notice) --- */
+
+.custom-message-card {
+	align-self: stretch;
+	min-width: 0;
+}
+.custom-message-card > .card-header {
+	align-items: center;
+	gap: var(--space-3);
+	font-size: var(--fs-sm);
+}
+.custom-message-icon {
+	flex: none;
+	color: var(--accent);
+}
+.custom-message-type {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-family: var(--font-mono);
+	font-weight: 600;
+	color: var(--accent);
+}
+.custom-message-card.dimmed .custom-message-icon,
+.custom-message-card.dimmed .custom-message-type {
+	color: var(--muted);
+}
+/* A folded long message: how long it is, after the label. */
+.custom-message-size {
+	flex: none;
+	color: var(--muted-2);
+}
+.custom-message-excluded {
+	flex: none;
+	margin-left: auto;
+	color: var(--muted-2);
+}
+.custom-message-text {
+	padding: 0 var(--space-5) var(--space-4);
+	overflow-wrap: anywhere;
+}

@@ -53,6 +53,14 @@ export const toolExpanded = (item: ToolItem): boolean =>
  * per-card choice, as it does for card headers.
  */
 export function createRowExpansion(item: () => ToolItem) {
+	return createRowToggle(() => toolExpanded(item()));
+}
+
+/**
+ * Row expansion of a capped output that is no tool call's (a job's notify output): `open`
+ * says when every row shows regardless of the card's own choice.
+ */
+export function createRowToggle(open: () => boolean) {
 	const [userExpanded, setUserExpanded] = createSignal(false);
 	createEffect(
 		on(
@@ -63,7 +71,7 @@ export function createRowExpansion(item: () => ToolItem) {
 	);
 	return {
 		/** Every row shows: Ctrl+O, a running call or this card's own choice. */
-		expanded: () => toolExpanded(item()) || userExpanded(),
+		expanded: () => open() || userExpanded(),
 		/** This card's own choice is on, so its note offers to fold the rows again. */
 		userExpanded,
 		toggle: () => setUserExpanded((v) => !v),
@@ -71,7 +79,7 @@ export function createRowExpansion(item: () => ToolItem) {
 		noteLabel: (hidden: number): string | undefined => {
 			if (hidden <= 0) return undefined;
 			if (userExpanded()) return "Show fewer lines";
-			return toolExpanded(item()) ? undefined : `Show ${hidden} hidden lines`;
+			return open() ? undefined : `Show ${hidden} hidden lines`;
 		},
 	};
 }

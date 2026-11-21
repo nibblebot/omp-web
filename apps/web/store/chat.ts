@@ -43,6 +43,8 @@ import { reportError } from "./toasts";
 import { advisorNotesOf } from "./slices/advisor";
 import { collabLive, guestPromptOf } from "./slices/collab";
 import { agentMessageOf } from "./slices/agent-message";
+import { customMessageOf } from "./slices/custom-message";
+import { jobNotifyReportsOf } from "./slices/job-notify";
 import { flushBtwEphemeral } from "./slices/btw";
 import { applyGoalUpdated } from "./slices/goals";
 import { settingValue } from "./settings";
@@ -843,6 +845,12 @@ export function applyEvent(e: WireSessionEvent): void {
 				const guest = guestPromptOf(msg);
 				if (guest !== null) pushItem({ kind: "guestPrompt", id: nextId++, ...guest });
 				pushAgentMessage(msg);
+				// Output a background job or daemon reported while it runs (bash `notify`).
+				const reports = jobNotifyReportsOf(msg);
+				if (reports !== null) pushItem({ kind: "jobNotify", id: nextId++, reports });
+				// Any other displayable custom message: an extension's, or the session's own notice.
+				const custom = customMessageOf(msg);
+				if (custom !== null) pushItem({ kind: "customMessage", id: nextId++, ...custom });
 			}
 			break;
 		}

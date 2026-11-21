@@ -9,6 +9,8 @@ import type { ChatItem, ToolItem } from "../state";
 import { advisorNotesOf } from "../store/slices/advisor";
 import { guestPromptOf } from "../store/slices/collab";
 import { agentMessageOf } from "../store/slices/agent-message";
+import { customMessageOf } from "../store/slices/custom-message";
+import { jobNotifyReportsOf } from "../store/slices/job-notify";
 import { compactionItemOf } from "../store/compaction-view";
 import { extractText, scanImages } from "#lib/wire/tool-result";
 import { slimWaitJobs } from "#lib/wire/tool-live";
@@ -182,14 +184,19 @@ export function createHistoryBuilder(nextId: () => number = sequence()): History
 					const card = compactionItemOf(msg);
 					if (card !== null) items.push({ ...card, id: nextId() });
 				} else {
-					// Advisor cards, guest prompts and other agents' messages render inline
-					// like the TUI; other custom/developer messages stay hidden.
+					// Advisor cards, guest prompts, other agents' messages, job notify output and
+					// every other displayable custom message render inline like the TUI; hidden
+					// custom/developer messages, and displayable types the web shows elsewhere, do not.
 					const notes = advisorNotesOf(msg);
 					if (notes !== null) items.push({ kind: "advisor", id: nextId(), notes });
 					const guest = guestPromptOf(msg);
 					if (guest !== null) items.push({ kind: "guestPrompt", id: nextId(), ...guest });
 					const agent = agentMessageOf(msg);
 					if (agent !== null) items.push({ kind: "agentMessage", id: nextId(), ...agent });
+					const reports = jobNotifyReportsOf(msg);
+					if (reports !== null) items.push({ kind: "jobNotify", id: nextId(), reports });
+					const custom = customMessageOf(msg);
+					if (custom !== null) items.push({ kind: "customMessage", id: nextId(), ...custom });
 					// A job that settled after its call returned: the delivery settles the parked card.
 					const delivered = asyncResultJobsOf(msg);
 					if (delivered.length > 0) {
