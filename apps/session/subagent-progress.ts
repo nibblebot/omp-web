@@ -3,17 +3,44 @@
 // on every streamed delta; the wire gets the newest tool only, at most one frame
 // per agent per interval, as deltas over the last frame sent.
 import type { AgentProgress, SubagentProgressPayload } from "@oh-my-pi/pi-coding-agent/task";
+import type { TspTapeCommand } from "@oh-my-pi/pi-wire";
 import type {
 	SubagentProgressDelta,
 	SubagentProgressFields,
 	SubagentProgressFrame,
+	WireTapeCommand,
 } from "#lib/wire/protocol";
 
 /** Per-agent cadence of `subagent_progress` frames: at most one per interval, with a trailing flush. */
 export const SUBAGENT_PROGRESS_INTERVAL_MS = 1000;
+/** Shell invocations one progress frame carries (the SDK keeps at most two). */
+export const SUBAGENT_COMMANDS_MAX = 4;
+/** Characters a command's one-line label keeps. */
+export const SUBAGENT_COMMAND_CHARS = 200;
 
 function compact<T extends object>(value: T): T {
 	return Object.fromEntries(Object.entries(value).filter(([, field]) => field !== undefined)) as T;
+}
+
+/** The SDK's Work Tape commands as wire rows: their scalar fields, labels cut. */
+export function projectCommands(
+	commands: readonly TspTapeCommand[] | undefined,
+): WireTapeCommand[] | undefined {
+	if (commands === undefined || commands.length === 0) return undefined;
+	return commands.slice(0, SUBAGENT_COMMANDS_MAX).map((command) => {
+		const label =
+			command.label.length > SUBAGENT_COMMAND_CHARS
+				? `${command.label.slice(0, SUBAGENT_COMMAND_CHARS - 1)}\u2026`
+				: command.label;
+		return {
+			t0: command.t0,
+			...(command.t1 === undefined ? {} : { t1: command.t1 }),
+			state: command.state,
+			...(command.name === undefined ? {} : { name: command.name }),
+			label,
+			...(command.runs === undefined ? {} : { runs: command.runs }),
+		};
+	});
 }
 
 /**
@@ -22,6 +49,7 @@ function compact<T extends object>(value: T): T {
  */
 export function projectProgress(progress: AgentProgress): SubagentProgressFields {
 	const latest = progress.recentTools[0];
+	const lastCommands = projectCommands(latest?.commands);
 	return compact({
 		id: progress.id,
 		status: progress.status,
@@ -31,6 +59,7 @@ export function projectProgress(progress: AgentProgress): SubagentProgressFields
 		currentToolArgs: progress.currentToolArgs,
 		currentToolIntent: progress.currentToolIntent,
 		currentToolStartMs: progress.currentToolStartMs,
+		currentToolCommands: projectCommands(progress.currentToolCommands),
 		lastTool:
 			latest === undefined
 				? undefined
@@ -39,6 +68,7 @@ export function projectProgress(progress: AgentProgress): SubagentProgressFields
 						args: latest.args,
 						intent: latest.intent,
 						isError: latest.isError,
+						...(lastCommands === undefined ? {} : { commands: lastCommands }),
 					}),
 		durationMs: progress.durationMs,
 		toolCount: progress.toolCount,

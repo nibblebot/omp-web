@@ -292,6 +292,30 @@
 	color: var(--muted);
 	font-variant-numeric: tabular-nums;
 }
+/* The batch call's shared context: folded above the plans and agent rows, opened to read what every child was told. */
+.task-shared-context {
+	padding: var(--space-2) var(--space-5) var(--space-1);
+	color: var(--muted);
+	font-size: var(--fs-sm);
+}
+.task-shared-context > summary {
+	cursor: pointer;
+	color: var(--muted-3);
+	font-size: var(--fs-micro);
+	text-transform: uppercase;
+	letter-spacing: var(--ls-micro);
+}
+.task-shared-context-body {
+	min-width: 0;
+	padding-top: var(--space-2);
+	overflow-wrap: anywhere;
+}
+.task-shared-context-body > :first-child {
+	margin-top: 0;
+}
+.task-shared-context-body > :last-child {
+	margin-bottom: 0;
+}
 /* Card border by status (the existing 1px .card border, recolored). */
 .tool-card[data-status="done"] {
 	border-color: var(--success-border);
@@ -889,6 +913,16 @@ pre.terminal.tool-code {
 	flex: none;
 	font-size: var(--fs-sm);
 	color: var(--error);
+}
+/* A running task between provider retries: the row says so instead of reading as work. */
+.wait-job-retry {
+	flex: 1 1 0;
+	min-width: 0;
+	overflow: hidden;
+	font-size: var(--fs-sm);
+	color: var(--warning);
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 /* A job that had already finished before its wait: quiet, beside the clock. */
 .wait-job-settled {

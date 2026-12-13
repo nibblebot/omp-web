@@ -7,11 +7,29 @@ import { fanoutTotals, subagentTree } from "../../../store/subagents";
 import { SubagentFanoutTotals } from "../../subagents/SubagentFanoutTotals";
 import { SubagentTree } from "../../subagents/SubagentTree";
 import { createStableSubagentOrder } from "../../../subagents/tree";
+import { Markdown } from "../../ui/Markdown";
 import { ToolCardShell } from "./ToolCardShell";
+
+/**
+ * The batch call's shared `context` as Markdown. The model sometimes writes it as a
+ * JSON-encoded string; decode that one layer rather than showing its escapes.
+ */
+function contextSource(value: unknown): string {
+	if (typeof value !== "string") return "";
+	const source = value.trim();
+	if (!source.startsWith('"')) return source;
+	try {
+		const decoded = JSON.parse(source);
+		return typeof decoded === "string" ? decoded : source;
+	} catch {
+		return source;
+	}
+}
 
 /** task tool: the agent tree this tool call spawned (scoped by parentToolCallId), in a
  *  remembered order (createStableSubagentOrder). Rows open the agent pane; the header totals the whole fan-out.
- *  A `task.steps` call also lists each spawn's planned steps (the SDK reports no current-step marker, so no step state). */
+ *  A `task.steps` call also lists each spawn's planned steps (the SDK reports no current-step marker, so no step state),
+ *  and a batch call's shared context opens above them (the same context its subagents open with). */
 export const TaskToolCard: Component<{ item: ToolItem }> = (props) => {
 	const description = () => {
 		const args = props.item.args as {
@@ -30,6 +48,9 @@ export const TaskToolCard: Component<{ item: ToolItem }> = (props) => {
 	};
 	const order = createStableSubagentOrder();
 	const plans = createMemo(() => taskSpawnSteps(props.item.args));
+	const context = createMemo(() =>
+		contextSource((props.item.args as { context?: unknown } | null)?.context),
+	);
 	// One evaluation per forest build, shared by every read below; a card whose agents did not change gets
 	// the same arrays back and updates nothing.
 	const forest = createMemo(() => order(subagentTree(props.item.toolCallId)));
@@ -48,6 +69,16 @@ export const TaskToolCard: Component<{ item: ToolItem }> = (props) => {
 				</Show>
 			}
 		>
+			<Show when={context()}>
+				{(source) => (
+					<details class="task-shared-context">
+						<summary>Shared context</summary>
+						<div class="task-shared-context-body">
+							<Markdown src={source()} />
+						</div>
+					</details>
+				)}
+			</Show>
 			<For each={plans()}>
 				{(plan) => (
 					<div class="task-plan">

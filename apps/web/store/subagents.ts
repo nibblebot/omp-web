@@ -109,6 +109,8 @@ export interface WorkerRecord {
 	assignment?: string;
 	description?: string;
 	model?: string;
+	/** The model was an active retry fallback, from live progress or the stored Task result. */
+	modelFallback?: boolean;
 	progress?: Record<string, unknown>;
 	usage?: {
 		tokens?: number;
@@ -189,6 +191,8 @@ function coerceWorkerRow(row: unknown, sessionId: string): WorkerRecord | null {
 		assignment: asString(r.assignment) ?? asString(progress?.assignment),
 		description: asString(r.description) ?? asString(progress?.description),
 		model: asString(r.model) ?? asString(progress?.resolvedModel),
+		modelFallback:
+			r.modelFallback === true || progress?.resolvedModelIsFallback === true ? true : undefined,
 		progress,
 		usage: progress
 			? {
@@ -657,7 +661,13 @@ function makeNode(
 			tokens: sumKnown([metrics.tokens, ...children.map((child) => child.subtree.tokens)]),
 			cost: sumKnown([metrics.cost, ...children.map((child) => child.subtree.cost)]),
 		},
-		model: modelView(progress),
+		model:
+			modelView(progress) ??
+			modelView(
+				record?.model === undefined
+					? undefined
+					: { resolvedModel: record.model, resolvedModelIsFallback: record.modelFallback },
+			),
 		live: status === "running" ? liveLineOf(progress) : undefined,
 		completionPercent: status === "running" ? progress?.completionPercent : undefined,
 		children,

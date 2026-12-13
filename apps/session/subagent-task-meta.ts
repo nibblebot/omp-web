@@ -18,6 +18,10 @@ export interface PersistedTaskMeta {
 	task?: string;
 	assignment?: string;
 	parentToolCallId?: string;
+	/** The model the run resolved to (`provider/id`), from its last progress or result row. */
+	resolvedModel?: string;
+	/** The row says that model was an active retry fallback. */
+	resolvedModelIsFallback?: boolean;
 }
 
 interface FileScan {
@@ -51,12 +55,19 @@ function mergeRow(
 	const id = asString(record?.id);
 	if (record === undefined || id === undefined) return;
 	const prior = metas.get(id);
+	// A result row is the final word: false clears a fallback the progress rows reported.
+	const fallback =
+		typeof record.resolvedModelIsFallback === "boolean"
+			? record.resolvedModelIsFallback
+			: prior?.resolvedModelIsFallback;
 	metas.set(id, {
 		agent: asString(record.agent) ?? prior?.agent,
 		description: asString(record.description) ?? prior?.description,
 		task: asString(record.task) ?? prior?.task,
 		assignment: asString(record.assignment) ?? prior?.assignment,
 		parentToolCallId: parentToolCallId ?? prior?.parentToolCallId,
+		resolvedModel: asString(record.resolvedModel) ?? prior?.resolvedModel,
+		...(fallback === undefined ? {} : { resolvedModelIsFallback: fallback }),
 	});
 }
 

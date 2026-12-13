@@ -140,6 +140,20 @@ describe("slimWaitJobs", () => {
 		expect(slimWaitJobs({ jobs: [job] })?.jobs[0]).not.toHaveProperty("settledAtMs");
 	});
 
+	test("keeps a running task's retry countdown (SDK 19.4.7); a settled or malformed one is dropped", () => {
+		const retry = { attempt: 3, maxAttempts: 10, remainingMs: 18_000 };
+		const running = slimWaitJobs({ jobs: [{ ...job, retry }] })?.jobs[0];
+		expect(running?.retry).toEqual(retry);
+		const settled = slimWaitJobs({ jobs: [{ ...job, status: "completed", retry }] })?.jobs[0];
+		expect(settled).not.toHaveProperty("retry");
+		const malformed = slimWaitJobs({
+			jobs: [{ ...job, retry: { attempt: 3, maxAttempts: "10", remainingMs: 1_000 } }],
+		})?.jobs[0];
+		expect(malformed).not.toHaveProperty("retry");
+		const due = slimWaitJobs({ jobs: [{ ...job, retry: { ...retry, remainingMs: -5 } }] })?.jobs[0];
+		expect(due?.retry?.remainingMs).toBe(0);
+	});
+
 	test("is undefined without a usable job", () => {
 		expect(slimWaitJobs({ jobs: [] })).toBeUndefined();
 		expect(slimWaitJobs({ op: "wait" })).toBeUndefined();

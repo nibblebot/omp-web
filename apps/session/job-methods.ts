@@ -10,23 +10,35 @@
  */
 
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
-import type { AsyncJobSnapshotItem } from "@oh-my-pi/pi-coding-agent/session/agent-session-types";
+import type {
+	AsyncJobInspection,
+	AsyncJobSnapshotItem,
+} from "@oh-my-pi/pi-coding-agent/session/agent-session-types";
 import { buildJobTree } from "@oh-my-pi/pi-coding-agent/modes/view-model/overlays/job-tree";
 import { glanceJobWidgetView, parseJobWidgetView } from "#lib/wire/job-widget";
 import type {
 	JobCancelResultDto,
 	JobDetailDto,
 	JobDto,
+	JobStreamDto,
 	JobTreeDto,
 	JobTreeRowDto,
+	ShellVizDto,
 	WireJobWidgetView,
 } from "#lib/wire/protocol";
 import type { SessionEntry } from "./session-entry";
+import { shellVizDto } from "./shell-viz-methods";
 
 type JobMethod = (entry: SessionEntry, args: unknown[]) => Promise<unknown>;
 
 /** Last characters of a job's output kept on the wire; a poll must stay small however chatty the job. */
 export const JOB_OUTPUT_TAIL_CHARS = 16_000;
+/** Streams one inspection lists, oldest first; a command with more reports the rest as omitted. */
+export const JOB_STREAMS_MAX = 16;
+/** Stream tails read per inspection; reading one copies up to 64 KiB in the session. */
+export const JOB_STREAM_TAILS_MAX = 6;
+/** Characters of a stream's tail kept on the wire. */
+export const JOB_STREAM_TAIL_CHARS = 2_000;
 
 /** Settled jobs listed beside the running ones when the caller names no limit (the SDK's own default). */
 const DEFAULT_RECENT_LIMIT = 10;
@@ -65,6 +77,7 @@ function jobDto(item: AsyncJobSnapshotItem, rootId: string | undefined): JobDto 
 		...(item.endTime === undefined ? {} : { endTime: item.endTime }),
 		...(item.agentId === undefined ? {} : { agentId: item.agentId }),
 		...(item.ownerId === undefined ? {} : { ownerId: item.ownerId }),
+		...(item.completionPercent === undefined ? {} : { completionPercent: item.completionPercent }),
 		own: isOwn(item, rootId),
 	};
 }
@@ -108,13 +121,59 @@ export function jobTree(session: AgentSession, limit = DEFAULT_RECENT_LIMIT): Jo
 	return { ...(tree.rootId === undefined ? {} : { rootId: tree.rootId }), rows };
 }
 
+/** One stream's wire row; `withTail` reads its newest text (a copy of up to 64 KiB in the session). */
+function streamDto(
+	stream: NonNullable<AsyncJobInspection["streams"]>[number],
+	withTail: boolean,
+): JobStreamDto {
+	const dto: JobStreamDto = {
+		id: stream.id,
+		kind: stream.kind,
+		producer: stream.producer,
+		consumer: stream.consumer,
+		...(stream.node === undefined ? {} : { node: stream.node }),
+		bytes: stream.bytes,
+		open: stream.open,
+		modified: stream.modified,
+	};
+	if (!withTail) return dto;
+	const tail = stream.tail();
+	// Undefined is binary data; an empty string is a stream that has written nothing yet.
+	if (tail === undefined) return { ...dto, binary: true };
+	const truncated = tail.length > JOB_STREAM_TAIL_CHARS;
+	return {
+		...dto,
+		tail: truncated ? tail.slice(-JOB_STREAM_TAIL_CHARS) : tail,
+		...(truncated ? { tailTruncated: true as const } : {}),
+	};
+}
+
 /** One job's inspection with the output cut to its tail; null once the job is unknown, outside the tree, or evicted. */
-export function jobDetail(session: AgentSession, id: string): JobDetailDto | null {
+export async function jobDetail(session: AgentSession, id: string): Promise<JobDetailDto | null> {
 	const inspection = session.inspectAsyncJob(id);
 	if (!inspection) return null;
 	const { output } = inspection;
 	const widget = parseJobWidgetView(inspection.widget);
 	const truncated = output !== undefined && output.length > JOB_OUTPUT_TAIL_CHARS;
+	// Tails cost a read each: keep the streams written most recently, in the SDK's oldest-first order.
+	const tailed = new Set(
+		[...(inspection.streams ?? [])]
+			.sort((a, b) => b.modified - a.modified)
+			.slice(0, JOB_STREAM_TAILS_MAX)
+			.map((stream) => stream.id),
+	);
+	const allStreams = inspection.streams ?? [];
+	const streams = allStreams
+		.slice(0, JOB_STREAMS_MAX)
+		.map((stream) => streamDto(stream, tailed.has(stream.id)));
+	let trace: ShellVizDto | undefined;
+	if (inspection.trace !== undefined) {
+		try {
+			trace = await shellVizDto(inspection.trace);
+		} catch {
+			trace = { available: false, reason: "invalid_trace" };
+		}
+	}
 	return {
 		...(inspection.command === undefined ? {} : { command: inspection.command }),
 		...(inspection.cwd === undefined ? {} : { cwd: inspection.cwd }),
@@ -124,8 +183,16 @@ export function jobDetail(session: AgentSession, id: string): JobDetailDto | nul
 			? {}
 			: { output: truncated ? output.slice(-JOB_OUTPUT_TAIL_CHARS) : output }),
 		...(truncated ? { outputTruncated: true } : {}),
+		...(inspection.outputModified === undefined
+			? {}
+			: { outputModified: inspection.outputModified }),
 		...(inspection.artifactId === undefined ? {} : { artifactId: inspection.artifactId }),
 		...(widget ? { widget } : {}),
+		...(streams.length > 0 ? { streams } : {}),
+		...(allStreams.length > JOB_STREAMS_MAX
+			? { streamsOmitted: allStreams.length - JOB_STREAMS_MAX }
+			: {}),
+		...(trace === undefined ? {} : { trace }),
 	};
 }
 

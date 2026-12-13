@@ -294,3 +294,62 @@ describe("interrupted tool status", () => {
 		expect(resolveWireRef(reply.wireRefs, "IMG", 2)?.image?.data).toBe("AAAA");
 	});
 });
+
+describe("background job final frames", () => {
+	/** A backgrounded call's persisted result: its job's running start. */
+	function started(id: string): AgentMessage {
+		return msg({
+			role: "toolResult",
+			toolCallId: id,
+			toolName: "bash",
+			content: [{ type: "text", text: "[backgrounded]" }],
+			details: { async: { state: "running", jobId: `job_${id}`, type: "bash" } },
+			isError: false,
+			timestamp: 1000,
+		});
+	}
+
+	/** The job's recorded last frame, which history replays as the call's final result. */
+	function finalFrame(id: string, state: string, text: string): AgentMessage {
+		return msg({
+			role: "toolResult",
+			toolCallId: id,
+			toolName: "bash",
+			content: [{ type: "text", text }],
+			details: {
+				async: { state, jobId: `job_${id}`, type: "bash" },
+				exitCode: state === "failed" ? 2 : 0,
+			},
+			isError: state === "failed",
+			timestamp: 2000,
+		});
+	}
+
+	test("settles a parked card in place with the job's final output and details", () => {
+		const builder = createHistoryBuilder();
+		const first = builder.append([
+			user("go"),
+			assistantCalling({ id: "bg", name: "bash" }),
+			started("bg"),
+		]);
+		const [card] = tools(first.items);
+		expect(card?.background?.state).toBe("running");
+		expect(card?.status).toBe("done");
+
+		const second = builder.append([finalFrame("bg", "completed", "built ok\n")]);
+		expect(second.items).toEqual([]);
+		expect(second.patched).toEqual([card!]);
+		expect(card).toMatchObject({ status: "done", output: "built ok\n" });
+		expect(card?.details).toMatchObject({ exitCode: 0 });
+	});
+
+	test("a job cancelled at its end reads as interrupted, keeping its partial output", () => {
+		const built = createHistoryBuilder().append([
+			user("go"),
+			assistantCalling({ id: "bg", name: "bash" }),
+			started("bg"),
+			finalFrame("bg", "cancelled", "partial\n"),
+		]);
+		expect(tools(built.items)[0]).toMatchObject({ status: "interrupted", output: "partial\n" });
+	});
+});

@@ -3,6 +3,7 @@
  * the web renders, the model line, and the live tool line. Pure, so they stay
  * testable without a DOM.
  */
+import type { WireTapeCommand } from "#lib/wire/protocol";
 
 /** The `AgentProgress` fields the web keeps per subagent (see `pickProgress`). */
 export interface SubagentProgressView {
@@ -11,8 +12,16 @@ export interface SubagentProgressView {
 	currentToolArgs?: string;
 	currentToolIntent?: string;
 	currentToolStartMs?: number;
+	/** The long-running shell invocations the current bash call started. */
+	currentToolCommands?: WireTapeCommand[];
 	/** The newest finished tool call (the session's wire projection; no bulk history). */
-	lastTool?: { tool: string; args?: string; intent?: string; isError?: boolean };
+	lastTool?: {
+		tool: string;
+		args?: string;
+		intent?: string;
+		isError?: boolean;
+		commands?: WireTapeCommand[];
+	};
 	/** The agent's latest stated intent, kept after its tool call finishes. */
 	lastIntent?: string;
 	/** The agent's current step in its own words, from its periodic completion probe; preferred over `lastIntent` while running. */
@@ -24,10 +33,34 @@ export interface SubagentProgressView {
 	/** Provider/id including routing, with no thinking suffix. */
 	resolvedModelIdentity?: string;
 	resolvedThinkingLevel?: string;
+	/** The model is the target of an active retry fallback, not the configured one. */
+	resolvedModelIsFallback?: boolean;
 	advisor?: boolean;
 }
 
 const str = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
+
+/** The session's Work Tape rows, narrowed against a stale or foreign payload. */
+function pickCommands(value: unknown): WireTapeCommand[] | undefined {
+	if (!Array.isArray(value)) return undefined;
+	const commands: WireTapeCommand[] = [];
+	for (const raw of value) {
+		if (typeof raw !== "object" || raw === null) continue;
+		const command = raw as Record<string, unknown>;
+		const { t0, t1, state, name, label, runs } = command;
+		if (typeof t0 !== "number" || (state !== "run" && state !== "ok" && state !== "err")) continue;
+		if (typeof label !== "string") continue;
+		commands.push({
+			t0,
+			...(typeof t1 === "number" ? { t1 } : {}),
+			state,
+			...(typeof name === "string" && name !== "" ? { name } : {}),
+			label,
+			...(typeof runs === "number" && Number.isFinite(runs) ? { runs } : {}),
+		});
+	}
+	return commands.length > 0 ? commands : undefined;
+}
 
 /** Narrow a raw `progress` payload to the fields the web renders; undefined when it is not an object. */
 export function pickProgress(raw: unknown): SubagentProgressView | undefined {
@@ -38,16 +71,24 @@ export function pickProgress(raw: unknown): SubagentProgressView | undefined {
 			? (p.lastTool as Record<string, unknown>)
 			: undefined;
 	const tool = str(last?.tool);
+	const lastCommands = pickCommands(last?.commands);
 	const lastTool =
 		tool === undefined
 			? undefined
-			: { tool, args: str(last?.args), intent: str(last?.intent), isError: last?.isError === true };
+			: {
+					tool,
+					args: str(last?.args),
+					intent: str(last?.intent),
+					isError: last?.isError === true,
+					...(lastCommands === undefined ? {} : { commands: lastCommands }),
+				};
 	return {
 		status: str(p.status),
 		currentTool: str(p.currentTool),
 		currentToolArgs: str(p.currentToolArgs),
 		currentToolIntent: str(p.currentToolIntent),
 		currentToolStartMs: typeof p.currentToolStartMs === "number" ? p.currentToolStartMs : undefined,
+		currentToolCommands: pickCommands(p.currentToolCommands),
 		lastTool,
 		lastIntent: str(p.lastIntent),
 		stage: str(p.stage),
@@ -58,6 +99,7 @@ export function pickProgress(raw: unknown): SubagentProgressView | undefined {
 		resolvedModel: str(p.resolvedModel),
 		resolvedModelIdentity: str(p.resolvedModelIdentity),
 		resolvedThinkingLevel: str(p.resolvedThinkingLevel),
+		resolvedModelIsFallback: p.resolvedModelIsFallback === true ? true : undefined,
 		advisor: p.advisor === true ? true : undefined,
 	};
 }
@@ -74,6 +116,8 @@ export interface SubagentModelView {
 	identity: string;
 	/** Explicit thinking level (`high`); undefined when inherited or unset. */
 	thinking?: string;
+	/** The model is an active retry fallback, not the configured one (SDK `resolvedModelIsFallback`). */
+	fallback?: true;
 }
 
 /** Levels a `:level` suffix may carry. Any other colon belongs to the model id (`llama3:8b`). */
@@ -111,7 +155,12 @@ export function modelView(
 	const id = identity.slice(identity.lastIndexOf("/") + 1);
 	if (id === "") return undefined;
 	const level = progress?.resolvedThinkingLevel ?? (hasLevel ? suffix : undefined);
-	return { id, identity, thinking: level && level !== "inherit" ? level : undefined };
+	return {
+		id,
+		identity,
+		thinking: level && level !== "inherit" ? level : undefined,
+		...(progress?.resolvedModelIsFallback === true ? { fallback: true as const } : {}),
+	};
 }
 
 // ---------------------------------------------------------------------------
@@ -125,17 +174,26 @@ export interface SubagentLiveLine {
 	tool?: string;
 	intent?: string;
 	isError?: boolean;
+	/** The long-running shell invocations the tool call started, as the Work Tape names them. */
+	commands?: WireTapeCommand[];
 }
 
 function toolLiveLine(progress: SubagentProgressView): SubagentLiveLine | undefined {
 	if (progress.currentTool !== undefined) {
-		return { tool: progress.currentTool, intent: progress.currentToolIntent };
+		return {
+			tool: progress.currentTool,
+			intent: progress.currentToolIntent,
+			...(progress.currentToolCommands === undefined
+				? {}
+				: { commands: progress.currentToolCommands }),
+		};
 	}
 	if (progress.lastTool !== undefined) {
 		return {
 			tool: progress.lastTool.tool,
 			intent: progress.lastTool.intent,
 			isError: progress.lastTool.isError === true ? true : undefined,
+			...(progress.lastTool.commands === undefined ? {} : { commands: progress.lastTool.commands }),
 		};
 	}
 	if (progress.lastIntent !== undefined) return { intent: progress.lastIntent };
@@ -155,8 +213,9 @@ export function liveLineOf(
 	return progress.stage === undefined ? live : { ...live, stage: progress.stage };
 }
 
-/** `stage · tool` when the agent reported a stage, else `tool · intent`, skipping whichever part is missing. */
+/** `stage · tool` when the agent reported a stage, else `tool · intent`, then the programs its shell call is running; skipping whichever part is missing. */
 export function formatLiveLine(live: SubagentLiveLine): string {
 	const parts = live.stage === undefined ? [live.tool, live.intent] : [live.stage, live.tool];
+	if (live.commands !== undefined) parts.push(...live.commands.map((command) => command.label));
 	return parts.filter((part) => part !== undefined && part !== "").join(" · ");
 }

@@ -196,11 +196,142 @@ describe("getJobDetail", () => {
 		await job.finish();
 	});
 
+	test("reports when the command last wrote its own output", async () => {
+		const job = hold("bash", "make", {
+			process: {
+				command: "make",
+				cwd: "/work",
+				pids: () => [],
+				outputModified: () => 1_700_000_000_000,
+			},
+		});
+		expect((await detail(job.id))?.outputModified).toBe(1_700_000_000_000);
+		await job.finish();
+	});
+
+	test("lists redirected files and pipes with their newest text, oldest first", async () => {
+		const text = "cc -o build/app src/main.c\nbuilt ok\n";
+		// A native PipeStreams stand-in: one redirected file and one binary pipe. The detail
+		// reads each through the SDK's own `nativeShellStreams` projection.
+		const streams = {
+			list: () => [
+				{
+					id: 1,
+					kind: "file",
+					producer: "make build > build.log",
+					consumer: "/work/build.log",
+					total: text.length,
+					open: true,
+					modified: 2_000,
+					lines: 2,
+					partial: false,
+					firstKeptLine: 1,
+					binary: false,
+				},
+				{
+					id: 2,
+					kind: "pipe",
+					producer: "cargo build",
+					consumer: "tail -3",
+					total: 4,
+					open: true,
+					modified: 1_000,
+					lines: 0,
+					partial: false,
+					firstKeptLine: 1,
+					binary: true,
+				},
+			],
+			read: (id: number) =>
+				id === 1
+					? { start: 0, end: text.length, data: Buffer.from(text), open: true }
+					: { start: 0, end: 4, data: Buffer.from([0, 1, 2, 3]), open: true },
+		} as never;
+		const job = hold("bash", "build", {
+			process: { command: "make build > build.log", cwd: "/work", pids: () => [], streams },
+		});
+		const answer = await detail(job.id);
+		expect(answer?.streams).toEqual([
+			{
+				id: "file:1",
+				kind: "file",
+				producer: "make build > build.log",
+				consumer: "/work/build.log",
+				bytes: text.length,
+				open: true,
+				modified: 2_000,
+				tail: text,
+			},
+			{
+				id: "pipe:2",
+				kind: "pipe",
+				producer: "cargo build",
+				consumer: "tail -3",
+				bytes: 4,
+				open: true,
+				modified: 1_000,
+				binary: true,
+			},
+		]);
+		await job.finish();
+	});
+
+	test("carries the shell trace's rendering (SDK `AsyncJobInspection.trace`)", async () => {
+		const job = hold("bash", "echo hi", {
+			process: {
+				command: "echo hi",
+				cwd: "/work",
+				pids: () => [],
+				trace: () =>
+					({
+						script: "echo hi",
+						units: [],
+						t_ns: 0,
+						status: 0,
+						history: [],
+					}) as never,
+			},
+		});
+		const trace = (await detail(job.id))?.trace;
+		expect(trace).toMatchObject({ available: true, running: false, status: 0 });
+		expect(trace?.available && trace.raw[0]?.segments[0]?.text).toBe("echo hi");
+		await job.finish();
+	});
+
+	test("omits a trace and streams a job does not have", async () => {
+		const job = hold("task", "explore", { agentId: "Explorer" });
+		const answer = await detail(job.id);
+		expect(answer).not.toHaveProperty("trace");
+		expect(answer).not.toHaveProperty("streams");
+		await job.finish();
+	});
+
 	test("answers null for an unknown job and for one owned outside the tree", async () => {
 		const stranger = hold("bash", "someone else's", { ownerId: "Stranger" });
 		expect(await detail("nope")).toBeNull();
 		expect(await detail(stranger.id)).toBeNull();
 		await stranger.finish();
+	});
+});
+
+describe("job completion estimate", () => {
+	test("a running task job's row carries the subagent's latest completion percent", async () => {
+		const release = Promise.withResolvers<string>();
+		const id = jobs.register(
+			"task",
+			"explore the auth module",
+			async ({ signal, reportProgress }) => {
+				await reportProgress("", {
+					progress: [{ id: "Explorer", completionPercent: 42 }],
+				} as never);
+				signal.addEventListener("abort", () => release.resolve("aborted"));
+				return release.promise;
+			},
+			{ ownerId: "Main", agentId: "Explorer" },
+		);
+		expect(jobRow((await tree()).rows, id)?.completionPercent).toBe(42);
+		release.resolve("done");
+		await jobs.getJob(id)!.promise;
 	});
 });
 

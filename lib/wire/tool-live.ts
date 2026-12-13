@@ -3,6 +3,7 @@ import type {
 	WireAsyncState,
 	WireEvalLive,
 	WireEvalStatusEvent,
+	WireJobRetry,
 	WireToolLive,
 	WireWaitJob,
 	WireWaitLive,
@@ -93,6 +94,16 @@ function slimJob(raw: unknown): WireWaitJob | undefined {
 	const settledAtMs = finite(raw.settledAtMs);
 	const stage = typeof raw.stage === "string" ? raw.stage.trim() : "";
 	const intent = typeof raw.intent === "string" ? raw.intent.trim() : "";
+	const attempt = isRecord(raw.retry) ? finite(raw.retry.attempt) : undefined;
+	const maxAttempts = isRecord(raw.retry) ? finite(raw.retry.maxAttempts) : undefined;
+	const remainingMs = isRecord(raw.retry) ? finite(raw.retry.remainingMs) : undefined;
+	const retry =
+		status === "running" &&
+		attempt !== undefined &&
+		maxAttempts !== undefined &&
+		remainingMs !== undefined
+			? { attempt, maxAttempts, remainingMs: Math.max(0, remainingMs) }
+			: undefined;
 	return {
 		id: clip(raw.id, LIVE_TEXT_CHARS),
 		type,
@@ -104,6 +115,7 @@ function slimJob(raw: unknown): WireWaitJob | undefined {
 		...(exitCode !== undefined ? { exitCode } : {}),
 		...(stage !== "" ? { stage: clip(stage, LIVE_TEXT_CHARS) } : {}),
 		...(completionPercent !== undefined && status === "running" ? { completionPercent } : {}),
+		...(retry !== undefined ? { retry } : {}),
 	};
 }
 

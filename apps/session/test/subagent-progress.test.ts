@@ -4,6 +4,7 @@ import type { SubagentProgressFields, SubagentProgressFrame } from "#lib/wire/pr
 import {
 	createProgressCoalescer,
 	projectProgress,
+	SUBAGENT_COMMAND_CHARS,
 	SUBAGENT_PROGRESS_INTERVAL_MS,
 } from "../subagent-progress";
 
@@ -78,6 +79,37 @@ describe("projectProgress", () => {
 		expect(projected.lastTool).toEqual({ tool: "read", args: "a.ts", isError: true });
 		expect(projected).not.toHaveProperty("recentTools");
 		expect(projected).not.toHaveProperty("recentOutput");
+	});
+
+	test("keeps the current call's and the newest tool's Work Tape commands, with long labels cut", () => {
+		const command = {
+			t0: 1_700_000_000_000,
+			t1: 1_700_000_001_000,
+			state: "ok" as const,
+			name: "rg",
+			label: "rg -n 'fn main' src",
+			runs: 2,
+		};
+		const long = {
+			t0: 1_700_000_002_000,
+			state: "run" as const,
+			label: "y".repeat(SUBAGENT_COMMAND_CHARS + 40),
+		};
+		const projected = projectProgress(
+			progress({
+				currentTool: "bash",
+				currentToolCommands: [command, long],
+				recentTools: [{ tool: "bash", args: "", endMs: 2_000, commands: [command] }],
+			}),
+		);
+		expect(projected.currentToolCommands?.[0]).toEqual(command);
+		expect(projected.currentToolCommands?.[1]?.label.length).toBe(SUBAGENT_COMMAND_CHARS);
+		expect(projected.currentToolCommands?.[1]?.label.endsWith("\u2026")).toBe(true);
+		expect(projected.lastTool?.commands).toEqual([command]);
+		// A call with no Work Tape highlight adds nothing to the wire.
+		const plain = projectProgress(progress({ currentTool: "read" }));
+		expect(plain).not.toHaveProperty("currentToolCommands");
+		expect(plain.lastTool).toBeUndefined();
 	});
 });
 

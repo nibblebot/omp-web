@@ -20,8 +20,15 @@ export const SubagentStatusBar: Component<{ node: SubagentNode; actions?: JSX.El
 			<Show when={props.node.model}>
 				{(model) => (
 					<>
-						<StatusSegment readOnly class="model-segment" title={model().identity}>
+						<StatusSegment
+							readOnly
+							class="model-segment"
+							title={`${model().identity}${model().fallback ? " (retry fallback)" : ""}`}
+						>
 							{model().id}
+							<Show when={model().fallback}>
+								<span class="model-fallback"> · fallback</span>
+							</Show>
 						</StatusSegment>
 						<Show when={model().thinking}>
 							{(level) => (

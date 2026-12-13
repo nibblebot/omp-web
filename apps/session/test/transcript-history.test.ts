@@ -21,14 +21,25 @@ function compactedSession() {
 	});
 	sessionManager.appendCompaction("summary of the old turns", undefined, keptId, 1000);
 	sessionManager.appendMessage({ role: "user", content: "new question", timestamp: 3 });
+	return sessionOf(sessionManager);
+}
+
+/** A session-shaped view of one in-memory manager, as `transcriptHistoryFrames` reads it. */
+function sessionOf(sessionManager: SessionManager) {
 	const settings = Settings.isolated();
 	const session = {
 		settings,
 		isStreaming: false,
+		sessionManager,
 		buildTranscriptSessionContext: (options: object) =>
 			sessionManager.buildSessionContext({ transcript: true, ...options }),
 	};
-	return { settings, session: session as unknown as AgentSession };
+	return { settings, sessionManager, session: session as unknown as AgentSession };
+}
+
+/** Every transcript message the frames carry, in order. */
+function messagesOf(session: AgentSession): unknown[] {
+	return transcriptHistoryFrames(session).flatMap((frame) => frame.messages);
 }
 
 function historyText(session: AgentSession): string {
@@ -70,6 +81,76 @@ describe("transcriptHistoryFrames", () => {
 		const frames = transcriptHistoryFrames(session);
 		expect(frames.length).toBeGreaterThan(0);
 		expect(frames.every((frame) => frame.type === "history")).toBe(true);
+	});
+
+	test("a background job's recorded final frame reaches history as its call's final result", () => {
+		const sessionManager = SessionManager.inMemory("/tmp");
+		const callId = "call_bg";
+		sessionManager.appendMessage({ role: "user", content: "run it", timestamp: 1 });
+		sessionManager.appendMessage({
+			role: "assistant",
+			content: [
+				{ type: "toolCall", id: callId, name: "bash", arguments: { command: "make build" } },
+			],
+			timestamp: 2,
+		} as never);
+		// The call's own result is only its job's running start; the final frame is the job_result entry.
+		sessionManager.appendMessage({
+			role: "toolResult",
+			toolCallId: callId,
+			toolName: "bash",
+			content: [{ type: "text", text: "[backgrounded as bg_7]" }],
+			details: { async: { state: "running", jobId: "bg_7", type: "bash" } },
+			isError: false,
+			timestamp: 3,
+		});
+		sessionManager.appendCustomEntry("job_result", {
+			toolCallId: callId,
+			toolName: "bash",
+			result: {
+				content: [{ type: "text", text: "final output\n" }],
+				details: {
+					async: { state: "completed", jobId: "bg_7", type: "bash" },
+					exitCode: 0,
+					trace: { script: "make build" },
+				},
+				isError: false,
+			},
+		});
+		const messages = messagesOf(sessionOf(sessionManager).session) as Array<{
+			role: string;
+			toolCallId?: string;
+			toolName?: string;
+			content?: unknown;
+			details?: unknown;
+			isError?: boolean;
+		}>;
+		const final = messages.at(-1)!;
+		expect(final).toMatchObject({
+			role: "toolResult",
+			toolCallId: callId,
+			toolName: "bash",
+			isError: false,
+		});
+		expect(final.content).toEqual([{ type: "text", text: "final output\n" }]);
+		// The trace never rides history; its marker does, so the card can ask for the visualization.
+		const details = final.details as Record<string, unknown>;
+		expect(details).toMatchObject({ shellTrace: true, exitCode: 0 });
+		expect(details).not.toHaveProperty("trace");
+	});
+
+	test("a job result for a call the walked view does not carry adds no card", () => {
+		const sessionManager = SessionManager.inMemory("/tmp");
+		sessionManager.appendMessage({ role: "user", content: "hello", timestamp: 1 });
+		sessionManager.appendCustomEntry("job_result", {
+			toolCallId: "call_on_another_branch",
+			toolName: "bash",
+			result: { content: [{ type: "text", text: "ghost output" }], isError: false },
+		});
+		const messages = messagesOf(sessionOf(sessionManager).session) as Array<{
+			toolCallId?: string;
+		}>;
+		expect(messages.some((message) => message.toolCallId === "call_on_another_branch")).toBe(false);
 	});
 });
 

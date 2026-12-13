@@ -55,6 +55,10 @@ export interface WorkerRecord {
 	task?: string;
 	assignment?: string;
 	description?: string;
+	/** The model the run resolved to, live from its progress or read back from its Task result (`provider/id`). */
+	model?: string;
+	/** The resolved model was an active retry fallback, not the configured one. */
+	modelFallback?: boolean;
 	progress?: SubagentProgressFields;
 	/** Last known usage of a finished worker (no live progress); absent when never reported. */
 	usage?: SubagentUsageFields;
@@ -313,6 +317,10 @@ export async function listWorkers(entry: SessionEntry): Promise<WorkerRecord[]> 
 			const durable = parentFile ? (await persistedTaskMeta(entry, parentFile)).get(id) : undefined;
 			const meta = finishedMeta ?? durable;
 			const agentType = snap?.agent ?? meta?.agent ?? registered?.history?.agent;
+			// A live run reports through its progress; a finished one read after a resume only has its Task result.
+			const model = snap?.progress?.resolvedModel ?? durable?.resolvedModel;
+			const modelFallback =
+				snap?.progress?.resolvedModelIsFallback ?? durable?.resolvedModelIsFallback;
 			return {
 				id,
 				sessionId: entry.session.sessionManager.getSessionId(),
@@ -327,6 +335,8 @@ export async function listWorkers(entry: SessionEntry): Promise<WorkerRecord[]> 
 				task: snap?.task ?? meta?.task,
 				assignment: snap?.assignment ?? meta?.assignment,
 				description: snap?.description ?? meta?.description,
+				...(model === undefined ? {} : { model }),
+				...(modelFallback === true ? { modelFallback: true } : {}),
 				progress:
 					snap?.progress === undefined ? undefined : subagentProgressFields(entry, snap.progress),
 				usage:

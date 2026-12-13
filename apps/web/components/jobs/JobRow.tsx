@@ -19,12 +19,13 @@ const TreeGuide: Component<{ place: JobTreePlaceDto }> = (props) => (
 	</Show>
 );
 
-/** A job's meta line: what kind it is, the subagent it runs, and the agent that owns it when that is not this session. */
+/** A job's meta line: what kind it is, the subagent it runs, the agent that owns it when that is not this session, and a running task's completion estimate. */
 function metaOf(job: JobDto, runsAgent: string | undefined): string[] {
 	const parts: string[] = [job.type];
 	// A spawned subagent's task job takes the agent's id as its own: name it once.
 	if (runsAgent !== undefined && runsAgent !== job.id) parts.push(`runs ${runsAgent}`);
 	if (!job.own && job.ownerId !== undefined) parts.push(`by ${job.ownerId}`);
+	if (job.completionPercent !== undefined) parts.push(`~${Math.round(job.completionPercent)}%`);
 	return parts;
 }
 

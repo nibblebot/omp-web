@@ -142,6 +142,17 @@ export const WaitJobRow: Component<{
 	);
 	const completion = () => job().completionPercent ?? estimate()?.percent;
 	const stage = () => job().stage ?? estimate()?.stage;
+	// A running task sleeping between provider retries: the row says so instead of reading as work.
+	// The snapshot's countdown advances from the live frame's clock while the call runs.
+	const retryText = () => {
+		const retry = job().status === "running" ? job().retry : undefined;
+		if (retry === undefined) return undefined;
+		const at = props.entry.at;
+		const remaining = Math.max(0, retry.remainingMs - (at === undefined ? 0 : props.now - at));
+		return remaining > 0
+			? `retrying ${retry.attempt}/${retry.maxAttempts} in ${formatDuration(remaining)}`
+			: `retry ${retry.attempt}/${retry.maxAttempts} due`;
+	};
 	// The raw label (a command or a subagent's task) is secondary when the title is not already it.
 	const note = () => {
 		const label = jobLabel(job());
@@ -177,10 +188,21 @@ export const WaitJobRow: Component<{
 					<Show when={job().id !== title()}>
 						<span class="wait-job-id">{job().id}</span>
 					</Show>
-					<Show when={glance()} fallback={<span class="wait-job-note-inline">{note()}</span>}>
-						{(view) => (
-							<span class="wait-job-glance">
-								<JobWidgetGlance view={view()} />
+					<Show
+						when={retryText()}
+						fallback={
+							<Show when={glance()} fallback={<span class="wait-job-note-inline">{note()}</span>}>
+								{(view) => (
+									<span class="wait-job-glance">
+										<JobWidgetGlance view={view()} />
+									</span>
+								)}
+							</Show>
+						}
+					>
+						{(text) => (
+							<span class="wait-job-retry" title="Automatic provider retry">
+								{text()}
 							</span>
 						)}
 					</Show>

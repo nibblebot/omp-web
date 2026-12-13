@@ -78,8 +78,13 @@ export const SubagentTreeRow: Component<{
 				</span>
 				<Show when={props.node.model}>
 					{(model) => (
-						<span class="subagent-tree-model" title={model().identity}>
+						<span
+							class="subagent-tree-model"
+							data-fallback={model().fallback ? "" : undefined}
+							title={`${model().identity}${model().fallback ? " (retry fallback)" : ""}`}
+						>
 							{model().thinking ? `${model().id} · ${model().thinking}` : model().id}
+							{model().fallback ? " · fallback" : ""}
 						</span>
 					)}
 				</Show>

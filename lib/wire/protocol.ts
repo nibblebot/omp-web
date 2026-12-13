@@ -1434,12 +1434,29 @@ export type CollabWireStatus =
 	  }
 	| { state: "error"; error: string };
 
+/** One timed shell invocation a subagent's bash call ran (the SDK's Work Tape highlight, `TspTapeCommand`). */
+export interface WireTapeCommand {
+	/** Epoch ms it began. */
+	t0: number;
+	/** Epoch ms it ended; absent while it runs. */
+	t1?: number;
+	state: "run" | "ok" | "err";
+	/** The program its literal command word names (`rg`, `python3`); absent when that word expands at run time. */
+	name?: string;
+	/** Its source on one line: `rg -n 'fn main' src`. */
+	label: string;
+	/** How many times it ran, when more than once. */
+	runs?: number;
+}
+
 /** The most recent finished tool call of a subagent (replaces the SDK's `recentTools` bulk). */
 export interface SubagentLastTool {
 	tool: string;
 	args?: string;
 	intent?: string;
 	isError?: boolean;
+	/** The long-running shell invocations the call started, for the Work Tape highlight. */
+	commands?: WireTapeCommand[];
 }
 
 /**
@@ -1457,6 +1474,8 @@ export interface SubagentProgressFields {
 	currentToolArgs?: string;
 	currentToolIntent?: string;
 	currentToolStartMs?: number;
+	/** The long-running shell invocations the current bash call has started so far. */
+	currentToolCommands?: WireTapeCommand[];
 	lastTool?: SubagentLastTool;
 	/** Run time so far, ms. */
 	durationMs?: number;
@@ -1595,6 +1614,14 @@ export interface WireEvalLive {
 	elided?: number;
 }
 
+/** A running task agent's automatic provider retry (the SDK's `AgentProgress.retryState`, snapshot at the frame). */
+export interface WireJobRetry {
+	attempt: number;
+	maxAttempts: number;
+	/** Time left before the next attempt at the snapshot, ms; the receiver advances it. */
+	remainingMs: number;
+}
+
 /** One watched job of a running `wait` call (the SDK's `JobSnapshot` without results or widget). */
 export interface WireWaitJob {
 	id: string;
@@ -1616,6 +1643,8 @@ export interface WireWaitJob {
 	stage?: string;
 	/** A task agent's self-estimated completion, 0-100. */
 	completionPercent?: number;
+	/** A running task agent sleeping between provider retries (SDK 19.4.7); absent otherwise. */
+	retry?: WireJobRetry;
 }
 
 /** Live job tiles of a running `wait` call; re-sent when a job's status, label, stage or completion changes (not on every clock tick). */
@@ -2688,6 +2717,8 @@ export interface JobDto {
 	agentId?: string;
 	/** Registry id of the agent that registered the job. */
 	ownerId?: string;
+	/** A running task job's latest completion self-estimate (0-100), from the subagent completion probe (SDK 19.4.7). */
+	completionPercent?: number;
 	/** This session registered the job itself, so `cancelJob` may stop it; a subagent's job is watch-only. */
 	own: boolean;
 }
@@ -2726,6 +2757,35 @@ export interface JobTreeDto {
 	rows: JobTreeRowDto[];
 }
 
+/**
+ * A place a job's command writes besides its own output (SDK `ShellStream`): a pipe
+ * between two stages, or a redirected file. `tail` is its newest text, cut for the
+ * wire; absent for binary data or when the answer's tail budget was spent elsewhere.
+ */
+export interface JobStreamDto {
+	/** Stable within the run (`pipe:1`, `file:2`). */
+	id: string;
+	kind: "pipe" | "file";
+	/** Source text of the stage writing a pipe, or of the command whose redirection opened a file. */
+	producer: string;
+	/** Source text of the stage reading a pipe; a file's absolute path. */
+	consumer: string;
+	/** Node key of the command writing it, in the shell trace's key space; absent when unknown. */
+	node?: string;
+	/** Bytes written so far; a file's size. */
+	bytes: number;
+	/** Still being written. */
+	open: boolean;
+	/** Epoch ms of its last write (a pipe's open time before any; 0 when unknown). */
+	modified: number;
+	/** Its newest text, from a whole line on; absent for binary data or when not read. */
+	tail?: string;
+	/** The data is binary, so no text tail is offered. */
+	binary?: true;
+	/** Its tail was cut to the wire's character budget. */
+	tailTruncated?: true;
+}
+
 /** `getJobDetail`: what the Activities job detail shows about one job beyond its row (SDK `AsyncJobInspection`; its widget view rides whole, absent while `async.widgets` is off or the job has none). */
 export interface JobDetailDto {
 	/** Full command line of a job that runs a process. */
@@ -2739,10 +2799,18 @@ export interface JobDetailDto {
 	output?: string;
 	/** `output` was cut from the front. */
 	outputTruncated?: boolean;
+	/** Epoch ms the command last wrote its own output (SDK `AsyncJobInspection.outputModified`); absent before it wrote. */
+	outputModified?: number;
 	/** Spill id of the full output when the SDK cut it (SDK `AsyncJobInspection.artifactId`): the session's `local://<id>.log` file. */
 	artifactId?: string;
 	/** The job's whole widget (SDK `AsyncJobInspection.widget`). */
 	widget?: WireJobWidgetView;
+	/** Pipes and redirected files the command writes, oldest first (SDK `AsyncJobInspection.streams`). */
+	streams?: JobStreamDto[];
+	/** Streams past the wire's cut, which the detail does not list. */
+	streamsOmitted?: number;
+	/** The command's shell trace rendered by the SDK's presentation engine (SDK `AsyncJobInspection.trace`); absent without a trace. */
+	trace?: ShellVizDto;
 }
 
 /** `cancelJob` answer: false when the job settled before the cancel landed. */

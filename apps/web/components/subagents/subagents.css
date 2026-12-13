@@ -163,6 +163,11 @@
 	max-width: 100%;
 	color: var(--muted-3);
 }
+/* A retry fallback is not the configured model: say so, in the warning tone. */
+.subagent-tree-model[data-fallback],
+.model-fallback {
+	color: var(--warning);
+}
 
 .subagent-tree-live {
 	grid-area: live;

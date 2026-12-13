@@ -1,3 +1,4 @@
+import { isRecord } from "#lib/wire/type-guards";
 import type { ChatItem, ToolItem, ToolStatus } from "../state";
 
 /**
@@ -17,9 +18,11 @@ export function isInterruptMarker(details: unknown): boolean {
 	return marks.__synthetic === true || marks.__interrupted === true;
 }
 
-/** Status of a settled tool result: a marker wins over the error flag. */
+/** Status of a settled tool result: a marker wins over the error flag, and a background job cancelled at its end kept its partial output. */
 export function toolResultStatus(isError: boolean | undefined, details: unknown): ToolStatus {
 	if (isInterruptMarker(details)) return "interrupted";
+	if (isRecord(details) && isRecord(details.async) && details.async.state === "cancelled")
+		return "interrupted";
 	return isError === true ? "error" : "done";
 }
 
