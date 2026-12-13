@@ -41,6 +41,7 @@ import {
 	toolReplies,
 } from "#lib/wire/tool-live";
 import { extractText, scanImages } from "#lib/wire/tool-result";
+import { isRecord } from "#lib/wire/type-guards";
 import type { SessionEntry } from "./session-entry";
 
 // ---------------------------------------------------------------------------
@@ -248,15 +249,120 @@ function withoutShellTrace<T extends { details?: unknown }>(result: T): T {
 	return { ...result, details: rest };
 }
 
+/** Characters of a nested read or grep display text the wire keeps (the nested card's body). */
+const TOOL_COMMAND_DISPLAY_CHARS = 16 * 1024;
+/** Dispatches one nested list may carry; past it the tail is dropped, so a loop over a tool cannot grow a frame without bound. */
+const TOOL_COMMAND_DISPATCH_LIMIT = 256;
+/** UTF-8 bytes one nested list (`toolCommands` or `changes`) may take on the wire. */
+const TOOL_COMMAND_DETAILS_BUDGET_BYTES = 256 * 1024;
+
+function clipToolCommandText(text: string): string {
+	if (text.length <= TOOL_COMMAND_DISPLAY_CHARS) return text;
+	return `${text.slice(0, TOOL_COMMAND_DISPLAY_CHARS)}\n…[${text.length - TOOL_COMMAND_DISPLAY_CHARS} chars elided for the transcript]`;
+}
+
 /**
- * `message` with a bash tool result's `details.trace` replaced by the
- * `details.shellTrace` marker (see {@link withoutShellTrace}); any other message comes back as is. Shared by
- * history frames and the subagent transcript pages, the two readers of
- * persisted results that never render the trace.
+ * The `inner` of one nested tool-command dispatch as the wire carries it. The wrapped tool's
+ * details are what its own card renders, so they stay, but the parts only the terminal needs are
+ * cut: a read or grep display text is capped (the nested card's body), a github run watch takes
+ * the same bound as the live `watch` frame, and an edit's before/after snapshots go because the
+ * card draws the diff.
+ */
+function slimDispatchInner(tool: string, inner: unknown): unknown {
+	if (!isRecord(inner)) return inner;
+	const copy: Record<string, unknown> = { ...inner };
+	if (tool === "github") {
+		const watch = slimGithubWatch(tool, copy);
+		if (watch === undefined) delete copy.watch;
+		else copy.watch = watch;
+	}
+	if (tool === "read") {
+		const display = isRecord(copy.displayContent) ? copy.displayContent : undefined;
+		if (typeof display?.text === "string") {
+			copy.displayContent = {
+				text: clipToolCommandText(display.text),
+				...(typeof display.startLine === "number" ? { startLine: display.startLine } : {}),
+			};
+		} else delete copy.displayContent;
+	} else if (tool === "grep" && typeof copy.displayContent === "string") {
+		copy.displayContent = clipToolCommandText(copy.displayContent);
+	}
+	delete copy.oldText;
+	delete copy.newText;
+	return copy;
+}
+
+/** One dispatch with its args and details bounded; every field the cards read stays. */
+function slimToolCommandDispatch(dispatch: unknown): unknown {
+	if (!isRecord(dispatch)) return dispatch;
+	const tool = typeof dispatch.tool === "string" ? dispatch.tool : "";
+	const inner = slimDispatchInner(tool, dispatch.inner);
+	const args = isRecord(dispatch.args)
+		? shrinkWalk(
+				dispatch.args,
+				MESSAGE_SHRINK_PASSES[0]!.stringCap,
+				MESSAGE_SHRINK_PASSES[0]!.arrayLimit,
+				"tool command details",
+			)
+		: dispatch.args;
+	return {
+		...dispatch,
+		...(dispatch.args !== undefined ? { args } : {}),
+		...(dispatch.inner !== undefined ? { inner } : {}),
+	};
+}
+
+/**
+ * One result's nested dispatch list bounded for the wire: each dispatch's heavy display-only
+ * payload cut first, then the whole list tightened through the history frame passes until it fits
+ * {@link TOOL_COMMAND_DETAILS_BUDGET_BYTES}, and finally cut to the prefix that fits. A card draws
+ * whatever survives; the bash item itself stays one item either way.
+ */
+function slimToolCommandDispatches(value: unknown): unknown {
+	if (!Array.isArray(value)) return value;
+	let list = value.slice(0, TOOL_COMMAND_DISPATCH_LIMIT).map(slimToolCommandDispatch);
+	if (utf8Bytes(JSON.stringify(list)) <= TOOL_COMMAND_DETAILS_BUDGET_BYTES) return list;
+	for (const pass of MESSAGE_SHRINK_PASSES) {
+		list = list.map((dispatch) =>
+			shrinkWalk(dispatch, pass.stringCap, pass.arrayLimit, "tool command details"),
+		);
+		if (utf8Bytes(JSON.stringify(list)) <= TOOL_COMMAND_DETAILS_BUDGET_BYTES) return list;
+	}
+	while (list.length > 1 && utf8Bytes(JSON.stringify(list)) > TOOL_COMMAND_DETAILS_BUDGET_BYTES)
+		list = list.slice(0, Math.ceil(list.length / 2));
+	return list;
+}
+
+/**
+ * A bash or eval result's `details.toolCommands` and `details.changes` taken through
+ * {@link slimToolCommandDispatches} (a no-op result for every other tool and for a result that
+ * carries neither list). Only the wire copy changes: the session's transcript keeps the full
+ * details.
+ */
+function withoutNestedToolDetails<T extends { details?: unknown }>(toolName: string, result: T): T {
+	if (toolName !== "bash" && toolName !== "eval") return result;
+	const details = result.details;
+	if (!isRecord(details)) return result;
+	const hasCommands = "toolCommands" in details;
+	const hasChanges = "changes" in details;
+	if (!hasCommands && !hasChanges) return result;
+	const rest: Record<string, unknown> = { ...details };
+	if (hasCommands) rest.toolCommands = slimToolCommandDispatches(details.toolCommands);
+	if (hasChanges) rest.changes = slimToolCommandDispatches(details.changes);
+	return { ...result, details: rest };
+}
+
+/**
+ * `message` as the wire carries a persisted tool result: a bash result's `details.trace` is
+ * replaced by the `details.shellTrace` marker (see {@link withoutShellTrace}), and a bash or eval
+ * result's nested tool commands and file changes take the same slimming as the live end event
+ * (see {@link withoutNestedToolDetails}). Any other message comes back as is. Shared by history
+ * frames and the subagent transcript pages, the two readers of persisted results.
  */
 export function messageWithoutShellTrace(message: AgentMessage): AgentMessage {
-	if (message.role !== "toolResult" || message.toolName !== "bash") return message;
-	return withoutShellTrace(message);
+	if (message.role !== "toolResult") return message;
+	const stripped = message.toolName === "bash" ? withoutShellTrace(message) : message;
+	return withoutNestedToolDetails(message.toolName, stripped);
 }
 
 /** A bash partial's `details.trace` as the SDK built it, or undefined when the partial carries none. */
@@ -311,23 +417,28 @@ const ELISION_RESERVE = 80;
  * client renders verbatim. Only string leaves and array tails change, so the
  * copy stays parseable as the AgentMessage it came from.
  */
-function shrinkWalk(value: unknown, stringCap: number, arrayLimit: number): unknown {
+function shrinkWalk(
+	value: unknown,
+	stringCap: number,
+	arrayLimit: number,
+	scope = "history frame",
+): unknown {
 	if (typeof value === "string") {
 		if (value.length <= stringCap) return value;
 		const head = Math.max(0, stringCap - ELISION_RESERVE);
-		return `${value.slice(0, head)}\n…[${value.length - head} chars elided for history frame]`;
+		return `${value.slice(0, head)}\n…[${value.length - head} chars elided for ${scope}]`;
 	}
 	if (Array.isArray(value)) {
 		const keep = Math.min(value.length, arrayLimit);
 		const out: unknown[] = [];
-		for (let i = 0; i < keep; i++) out.push(shrinkWalk(value[i], stringCap, arrayLimit));
-		if (value.length > keep) out.push(`…[${value.length - keep} items elided for history frame]`);
+		for (let i = 0; i < keep; i++) out.push(shrinkWalk(value[i], stringCap, arrayLimit, scope));
+		if (value.length > keep) out.push(`…[${value.length - keep} items elided for ${scope}]`);
 		return out;
 	}
 	if (value !== null && typeof value === "object") {
 		const source = value as Record<string, unknown>;
 		const out: Record<string, unknown> = {};
-		for (const key in source) out[key] = shrinkWalk(source[key], stringCap, arrayLimit);
+		for (const key in source) out[key] = shrinkWalk(source[key], stringCap, arrayLimit, scope);
 		return out;
 	}
 	return value;
@@ -766,8 +877,12 @@ function toolUpdateFrame(
  *   shell execution trace (up to MBs, read on demand through `getShellVisualization`),
  *   and gains the marker `details.shellTrace: true` in its place (only when a trace
  *   was there; history frames and subagent pages carry it the same way); the other
- *   details (exit code, replies, async frame) stay. A running call's updates carry no
- *   `details` at all, so a card tells a running call from the marker alone.
+ *   details (exit code, replies, async frame) stay. A bash or eval result's nested
+ *   `details.toolCommands` and `details.changes` are bounded per dispatch (see
+ *   `withoutNestedToolDetails`): each inner keeps what its card renders, a github
+ *   run watch takes the `slimGithubWatch` cut, and the list follows the history
+ *   shrink passes and byte budget. A running call's updates carry no `details` at
+ *   all, so a card tells a running call from the marker alone.
  * - `turn_end` and `agent_end` lose the messages and tool results they repeat.
  * - `agent_pause` (a model loop that stops while the run goes on) and the run's `agent_end`
  *   both go out as the flagged per-loop `agent_end` the browser and fleet edge read
@@ -826,8 +941,9 @@ export function toWireEvent(handle: string, event: AgentSessionEvent): WireSessi
 			return toolUpdateFrame(handle, event);
 		case "tool_execution_end": {
 			runningTools.get(handle)?.delete(event.toolCallId);
-			if (event.toolName !== "bash") return event;
-			const result = withoutShellTrace(event.result);
+			if (event.toolName !== "bash" && event.toolName !== "eval") return event;
+			const stripped = event.toolName === "bash" ? withoutShellTrace(event.result) : event.result;
+			const result = withoutNestedToolDetails(event.toolName, stripped);
 			return result === event.result ? event : { ...event, result };
 		}
 		case "turn_end":

@@ -153,6 +153,14 @@
 	font-family: var(--font-mono);
 	color: var(--text);
 }
+/* What a bash run touched through the shell's filesystem (SDK 19.4.1), beside the notify fact. */
+.tool-card > .card-header > .bash-access {
+	flex-shrink: 0;
+	font-family: var(--font-mono);
+	font-size: var(--fs-sm);
+	color: var(--muted-2);
+	white-space: nowrap;
+}
 /* Status slot, pinned to the right edge of both div and summary headers. The
    visually-hidden label inside needs a positioned parent. */
 .tool-state {
@@ -619,6 +627,38 @@ pre.terminal.tool-code {
 	display: flex;
 	gap: var(--space-4);
 	overflow: hidden;
+}
+/* Nested cards of a bash/eval call: the tool commands it dispatched and the files it changed
+   draw inside the owning card, so the transcript keeps one item for the call. */
+.tool-commands,
+.tool-changes {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3);
+	padding: var(--space-3) var(--space-4) 0;
+}
+.tool-commands:empty,
+.tool-changes:empty {
+	display: none;
+}
+.tool-changes-label {
+	padding-top: var(--space-3);
+	padding-bottom: 0;
+}
+/* A `tool --help` dispatch is one line in the terminal, not a card; keep it one quiet row. */
+.tool-command-help {
+	display: flex;
+	align-items: baseline;
+	gap: var(--space-3);
+	font-family: var(--font-mono);
+	font-size: var(--fs-sm);
+	color: var(--muted-2);
+}
+.tool-command-help > code {
+	color: var(--text);
+}
+.tool-command-exit {
+	color: var(--error);
 }
 .lsp-file,
 .lsp-symbol {

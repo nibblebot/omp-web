@@ -645,6 +645,161 @@ export const bashRepliesDoneTool: ToolItem = {
 	},
 };
 
+/**
+ * BashToolCard: one shell run that dispatched discoverable tools as commands (`tools.commands`,
+ * SDK 19.1.0 default): a github run watch, an lsp diagnostics call, a read, and a `--help` line.
+ * The nested cards render inside the bash body; the transcript keeps one item.
+ */
+export const bashToolCommandsTool: ToolItem = {
+	...tool(
+		"bash",
+		"done",
+		{
+			command: lines(
+				"github run_watch 4210",
+				"lsp diagnostics apps/web/state.ts",
+				"read package.json",
+				"lsp --help",
+			),
+		},
+		lines("CI · all jobs passed", "No diagnostics", '{ "name": "omp-web" }'),
+	),
+	details: {
+		access: "read",
+		toolCommands: [
+			{
+				tool: "github",
+				mode: "execute",
+				exitCode: 0,
+				args: { op: "run_watch", run: "4210" },
+				inner: {
+					watch: {
+						mode: "run",
+						state: "completed",
+						repo: "nibblebot/omp-web",
+						branch: "maint/sdk-19.6.0",
+						run: {
+							id: 4210,
+							workflowName: "CI",
+							branch: "maint/sdk-19.6.0",
+							status: "completed",
+							conclusion: "success",
+							jobs: [
+								{
+									id: 1,
+									name: "lint",
+									status: "completed",
+									conclusion: "success",
+									durationSeconds: 36,
+								},
+								{
+									id: 2,
+									name: "test",
+									status: "completed",
+									conclusion: "success",
+									durationSeconds: 95,
+								},
+							],
+						},
+					},
+				},
+			},
+			{
+				tool: "lsp",
+				mode: "execute",
+				exitCode: 0,
+				args: { action: "diagnostics", file: "apps/web/state.ts" },
+				inner: { serverName: "typescript", action: "diagnostics", success: true },
+			},
+			{
+				tool: "read",
+				mode: "execute",
+				exitCode: 0,
+				args: { path: "package.json" },
+				inner: {
+					kind: "file",
+					resolvedPath: "/repo/package.json",
+					displayContent: {
+						text: lines("{", '  "name": "omp-web",', '  "private": true', "}"),
+						startLine: 1,
+					},
+				},
+			},
+			{ tool: "lsp", mode: "help", exitCode: 0 },
+		],
+	},
+};
+/**
+ * BashToolCard: a run whose builtins changed files (`details.changes`, SDK 19.4.1): an edit card
+ * with its diff and a write card with the created content, past two cards the caps left out.
+ */
+export const bashFileChangesTool: ToolItem = {
+	...tool(
+		"bash",
+		"done",
+		{
+			command:
+				"sed -i 's/TOAST_DISMISS_MS = 4000/TOAST_DISMISS_MS = 5000/' apps/web/store/toasts.ts",
+		},
+		"",
+	),
+	details: {
+		access: "write",
+		changes: [
+			{
+				tool: "edit",
+				mode: "execute",
+				exitCode: 0,
+				args: { path: "apps/web/store/toasts.ts" },
+				inner: {
+					path: "apps/web/store/toasts.ts",
+					diff: lines(
+						" 11|export const TOAST_DISMISS_MS = 4000;",
+						'-12|const label = copied() ? "copied" : "copy";',
+						'+12|const label = copied() ? "copied" : failed() ? "failed" : "copy";',
+						" 13|",
+					),
+				},
+			},
+			{
+				tool: "write",
+				mode: "execute",
+				exitCode: 0,
+				args: {
+					path: "docs/notes/bash-access.md",
+					content: lines("# Shell access", "", "A run reports read, write or execute."),
+				},
+				inner: { resolvedPath: "/repo/docs/notes/bash-access.md" },
+			},
+		],
+		changesOmitted: 2,
+	},
+};
+/** EvalToolCard: a cell that wrote a file outside the edit tools (`details.changes`) and reports access. */
+export const evalFileChangesTool: ToolItem = {
+	...tool(
+		"eval",
+		"done",
+		{ language: "python", code: "open('docs/notes/eval-output.md', 'w').write('# Eval output')" },
+		"",
+	),
+	details: {
+		access: "write",
+		changes: [
+			{
+				tool: "write",
+				mode: "execute",
+				exitCode: 0,
+				args: {
+					path: "docs/notes/eval-output.md",
+					content: lines("# Eval output", "", "Written by a cell."),
+				},
+				inner: { resolvedPath: "/repo/docs/notes/eval-output.md" },
+			},
+		],
+	},
+};
+
 // eval
 /** EvalToolCard: python cell running with partial output. */
 export const evalRunningTool: ToolItem = tool(

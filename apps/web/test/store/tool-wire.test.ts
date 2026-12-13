@@ -10,10 +10,12 @@ import type { AssistantMessage, ToolResultMessage, UserMessage } from "@oh-my-pi
 import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session-events";
 import { parseServerMessage } from "#lib/wire/browser-socket";
 import type { WireSessionEvent } from "#lib/wire/protocol";
+import { isRecord } from "#lib/wire/type-guards";
 import type { SessionEntry } from "../../../session/session-entry";
 import {
 	broadcastHistory,
 	broadcastTo,
+	messageWithoutShellTrace,
 	ringAfter,
 	snapshotDeltaSeq,
 	streamingPrimeFrames,
@@ -685,5 +687,183 @@ describe("wire cost of one tool call", () => {
 			awaitingAsyncWork: true,
 			lastAssistant: { stopReason: "toolUse" },
 		});
+	});
+});
+
+/** The details of a tool_execution_end frame, narrowed from the frame's unknown result. */
+function toolEndDetails(wire: WireSessionEvent | null): Record<string, unknown> {
+	if (wire?.type !== "tool_execution_end") throw new Error("expected a tool_execution_end frame");
+	const details = wire.result?.details;
+	if (!isRecord(details)) throw new Error("expected a result details object");
+	return details;
+}
+
+/** The dispatch records a wire result carries under `toolCommands`. */
+function dispatchObjects(details: Record<string, unknown>): Record<string, unknown>[] {
+	const list = details.toolCommands;
+	if (!Array.isArray(list) || !list.every(isRecord))
+		throw new Error("expected toolCommands dispatch records");
+	return list;
+}
+
+/** A dispatch's result details, checked to be an object. */
+function innerOf(dispatch: Record<string, unknown>): Record<string, unknown> {
+	if (!isRecord(dispatch.inner)) throw new Error("expected a dispatch inner object");
+	return dispatch.inner;
+}
+
+/** A read or grep dispatch's display content block. */
+function displayOf(dispatch: Record<string, unknown>): Record<string, unknown> {
+	const display = innerOf(dispatch).displayContent;
+	if (!isRecord(display)) throw new Error("expected display content");
+	return display;
+}
+
+describe("nested tool commands on the wire", () => {
+	const watch = {
+		mode: "run",
+		state: "completed",
+		repo: "nibblebot/omp-web",
+		pollCount: 12,
+		run: {
+			id: 7,
+			workflowName: "CI",
+			jobs: [{ id: 1, name: "lint", status: "completed", conclusion: "success" }],
+		},
+	};
+	const nestedDetails = {
+		trace: { frames: [1, 2, 3] },
+		access: "read",
+		toolCommands: [
+			{
+				tool: "github",
+				mode: "execute",
+				exitCode: 0,
+				args: { op: "run_watch", run: "7" },
+				inner: { watch, extra: "kept" },
+			},
+			{
+				tool: "read",
+				mode: "execute",
+				exitCode: 0,
+				args: { path: "package.json" },
+				inner: {
+					resolvedPath: "/repo/package.json",
+					displayContent: { text: "row\n".repeat(10_000), startLine: 3, lineNumbers: [1, 2, 3] },
+				},
+			},
+			{
+				tool: "edit",
+				mode: "execute",
+				exitCode: 0,
+				args: { path: "apps/web/store/toasts.ts" },
+				inner: {
+					path: "apps/web/store/toasts.ts",
+					diff: "-12|old\n+12|new",
+					oldText: "old".repeat(10_000),
+					newText: "new".repeat(10_000),
+				},
+			},
+		],
+		changes: [
+			{
+				tool: "write",
+				mode: "execute",
+				exitCode: 0,
+				args: { path: "docs/notes/new.md", content: "hello\n" },
+				inner: { resolvedPath: "/repo/docs/notes/new.md" },
+			},
+		],
+	};
+	const endWith = (details: unknown): AgentSessionEvent =>
+		({
+			type: "tool_execution_end",
+			toolCallId: CALL,
+			toolName: "bash",
+			result: { content: [{ type: "text", text: "done" }], details },
+		}) as unknown as AgentSessionEvent;
+
+	test("each dispatch keeps what its card renders: a bounded github watch, display text, the diff", () => {
+		const entry = freshEntry();
+		const wire = toWireEvent(entry.handle, endWith(nestedDetails));
+		const details = toolEndDetails(wire);
+		expect(details.shellTrace).toBe(true);
+		expect(details.trace).toBeUndefined();
+		const [github, read, edit] = dispatchObjects(details);
+		// The github dispatch takes the same bound as a live watch: no poll counter, the run kept.
+		expect(innerOf(github!).watch).toMatchObject({
+			mode: "run",
+			state: "completed",
+			repo: "nibblebot/omp-web",
+		});
+		expect(innerOf(github!).watch).not.toHaveProperty("pollCount");
+		expect(innerOf(github!).extra).toBe("kept");
+		// A read's display text is capped for the nested card; its line-index array goes.
+		const display = displayOf(read!);
+		expect(String(display.text).length).toBeLessThan(17_000);
+		expect(String(display.text)).toContain("elided for the transcript");
+		expect(display.lineNumbers).toBeUndefined();
+		expect(display.startLine).toBe(3);
+		// An edit's before/after snapshots duplicate the diff the card draws.
+		const editInner = innerOf(edit!);
+		expect(editInner.diff).toBe("-12|old\n+12|new");
+		expect(editInner.oldText).toBeUndefined();
+		expect(editInner.newText).toBeUndefined();
+		// File changes ride whole under their own small cap.
+		expect(details.changes).toEqual([nestedDetails.changes[0]]);
+	});
+
+	test("a huge nested dispatch list stays bounded and the transcript keeps one item", () => {
+		const entry = freshEntry();
+		deliver(entry, start);
+		const commands = Array.from({ length: 40 }, (_, i) => ({
+			tool: "read",
+			mode: "execute" as const,
+			exitCode: 0,
+			args: { path: `file-${i}.ts` },
+			inner: { displayContent: { text: "x".repeat(20_000), startLine: 1 } },
+		}));
+		const wire = deliver(
+			entry,
+			endWith({ toolCommands: commands, changes: nestedDetails.changes }),
+		);
+		expect(JSON.stringify(wire).length).toBeLessThan(300_000);
+		const details = toolEndDetails(wire);
+		const kept = dispatchObjects(details);
+		expect(kept.length).toBeGreaterThan(0);
+		expect(kept.length).toBeLessThanOrEqual(40);
+		expect(String(displayOf(kept[0]!).text)).toContain("elided for tool command details");
+		// One bash item holds every nested card; none is pushed into the transcript.
+		expect(state.items.filter((item) => item.kind === "tool")).toHaveLength(1);
+		const item = state.items.find((entry) => entry.kind === "tool");
+		expect(item?.kind === "tool" ? item.details : undefined).toMatchObject({
+			changes: nestedDetails.changes,
+		});
+	});
+
+	test("history frames take the same per-dispatch slimming", () => {
+		const entry = freshEntry();
+		const message: ToolResultMessage = {
+			role: "toolResult",
+			toolCallId: CALL,
+			toolName: "bash",
+			content: [{ type: "text", text: "done" }],
+			details: nestedDetails,
+			isError: false,
+			timestamp: 2,
+		};
+		const wire = toWireEvent(entry.handle, {
+			type: "message_end",
+			message,
+		} as unknown as AgentSessionEvent);
+		expect(wire).toBeNull();
+		// History goes through its own reader; a nested read's display text is capped there too.
+		const historyMessage = messageWithoutShellTrace(message);
+		if (historyMessage.role !== "toolResult" || !isRecord(historyMessage.details))
+			throw new Error("expected a tool result with details");
+		const details = historyMessage.details;
+		const read = dispatchObjects(details)[1]!;
+		expect(String(displayOf(read).text)).toContain("elided for the transcript");
+		expect(details.shellTrace).toBe(true);
 	});
 });

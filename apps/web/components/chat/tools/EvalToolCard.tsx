@@ -1,4 +1,4 @@
-import { createMemo, For, Show, type Component, type JSX } from "solid-js";
+import { createMemo, For, Show, type JSX } from "solid-js";
 import { effectiveStatus } from "../../../chat/background-job";
 import {
 	describeStatusEvent,
@@ -9,6 +9,12 @@ import {
 	splitEvalOutput,
 	type EvalOutputPart,
 } from "../../../chat/eval-details";
+import {
+	bashAccessOf,
+	changesOmittedCount,
+	formatChangesOmitted,
+	toolCommandChanges,
+} from "../../../chat/tool-commands";
 import type { ToolItem } from "../../../state";
 import { ImageThumbnails } from "../../ui/ImageThumbnails";
 import { JsonTree } from "../../ui/JsonTree";
@@ -16,6 +22,7 @@ import { Markdown } from "../../ui/Markdown";
 import { EvalTable } from "./EvalTable";
 import { HighlightedText } from "./HighlightedText";
 import { CollapsibleOutput, createRowExpansion, ToolCardShell } from "./ToolCardShell";
+import { ToolCommandCards } from "./ToolCommandCards";
 
 /** One piece of a settled cell's output: printed text, or the view standing in place of the text it matched. */
 function renderPart(item: ToolItem, part: EvalOutputPart): JSX.Element {
@@ -51,7 +58,7 @@ function renderPart(item: ToolItem, part: EvalOutputPart): JSX.Element {
  * events helpers logged (`log()`, MCP progress, `agent()` snapshots) list below,
  * live while the cell runs. Images the cell printed follow.
  */
-export const EvalToolCard: Component<{ item: ToolItem }> = (props) => {
+export function EvalToolCard(props: { item: ToolItem }): JSX.Element {
 	const args = () => (props.item.args as { code?: string; language?: string } | null) ?? {};
 	const code = () => args().code ?? "";
 	const language = () => args().language ?? "";
@@ -65,6 +72,9 @@ export const EvalToolCard: Component<{ item: ToolItem }> = (props) => {
 	});
 	const status = createMemo(() => evalStatusOf(props.item));
 	const notes = createMemo(() => evalNotes(props.item.details));
+	const changes = () => toolCommandChanges(props.item.details);
+	const omitted = () => changesOmittedCount(props.item.details);
+	const access = () => bashAccessOf(props.item.details);
 	// The folded card keeps the newest events behind an "N earlier" button that lists the whole kept log
 	// for this card (Ctrl+O does it for every card).
 	const expansion = createRowExpansion(() => props.item);
@@ -88,6 +98,28 @@ export const EvalToolCard: Component<{ item: ToolItem }> = (props) => {
 			status={effectiveStatus(props.item)}
 			background={props.item.background}
 			class="bash-tool"
+			meta={
+				<>
+					<Show when={access()}>
+						{(kind) => (
+							<span
+								class="bash-access"
+								data-access={kind()}
+								title="What the cell did through the filesystem"
+							>
+								{kind()}
+							</span>
+						)}
+					</Show>
+					<Show when={omitted()}>
+						{(count) => (
+							<span class="tool-meta" title="Changed files past the per-card caps">
+								{formatChangesOmitted(count())}
+							</span>
+						)}
+					</Show>
+				</>
+			}
 		>
 			<Show when={code()}>
 				<pre class="terminal tool-code">
@@ -141,8 +173,12 @@ export const EvalToolCard: Component<{ item: ToolItem }> = (props) => {
 					</For>
 				</ul>
 			</Show>
+			<Show when={changes().length > 0}>
+				<div class="tool-meta tool-changes-label">Changed files</div>
+				<ToolCommandCards item={props.item} dispatches={changes()} kind="change" />
+			</Show>
 			<For each={notes()}>{(note) => <div class="tool-meta">{note}</div>}</For>
 			<ImageThumbnails images={props.item.images} />
 		</ToolCardShell>
 	);
-};
+}

@@ -2,6 +2,8 @@ import type { JSX } from "solid-js";
 import { setState } from "../../../../web/state";
 import { AskToolCard } from "../../../../web/components/chat/tools/AskToolCard";
 import { BashToolCard } from "../../../../web/components/chat/tools/BashToolCard";
+import { ToolCommandCards } from "../../../../web/components/chat/tools/ToolCommandCards";
+import { toolCommandChanges, toolCommandDispatches } from "../../../../web/chat/tool-commands";
 import {
 	CollapsibleOutput,
 	ToolCardShell,
@@ -35,6 +37,7 @@ import {
 	askRunningTool,
 	bashDoneTool,
 	bashErrorTool,
+	bashFileChangesTool,
 	bashHeredocTool,
 	bashInterruptedTool,
 	bashLongCommandTool,
@@ -42,8 +45,10 @@ import {
 	bashMinimizedTool,
 	bashMultilineTool,
 	bashRunningTool,
+	bashToolCommandsTool,
 	evalDoneTool,
 	evalErrorTool,
+	evalFileChangesTool,
 	evalImageTool,
 	evalJsDoneTool,
 	evalRunningTool,
@@ -299,6 +304,20 @@ const stories: Story[] = [
 				render: () => <BashToolCard item={shellVizStreamingTool} />,
 			},
 			{ name: "Done, short output", render: () => <BashToolCard item={bashDoneTool} /> },
+			{
+				name: "Nested tool commands",
+				description:
+					"Discoverable tools run as commands inside bash (SDK 19.1.0): each dispatch draws the wrapped tool's own card inside this body, in invocation order, and the header names what the run accessed. One transcript item.",
+				seed: { toolsExpanded: true },
+				render: () => <BashToolCard item={bashToolCommandsTool} />,
+			},
+			{
+				name: "Changed files",
+				description:
+					"Text a run changed through builtins or redirections (SDK 19.4.1) draws as the edit and write cards that would have made the change; the header counts the files past the caps. One transcript item.",
+				seed: { toolsExpanded: true },
+				render: () => <BashToolCard item={bashFileChangesTool} />,
+			},
 			{ name: "Error, failing test run", render: () => <BashToolCard item={bashErrorTool} /> },
 			{
 				name: "Done, with Visualize",
@@ -438,12 +457,55 @@ const stories: Story[] = [
 		],
 	}),
 	defineStory({
+		id: "chat-tools-tool-command-cards",
+		title: "ToolCommandCards",
+		component: {
+			file: "apps/web/components/chat/tools/ToolCommandCards.tsx",
+			export: "ToolCommandCards",
+		},
+		variants: [
+			{
+				name: "Nested tool commands",
+				description:
+					"A bash run's dispatches, each through the wrapped tool's own renderer: github, lsp, read and a --help line.",
+				seed: { toolsExpanded: true },
+				render: () => (
+					<ToolCommandCards
+						item={bashToolCommandsTool}
+						dispatches={toolCommandDispatches(bashToolCommandsTool.details)}
+						kind="command"
+					/>
+				),
+			},
+			{
+				name: "Changed files",
+				description:
+					"Change dispatches draw as the edit and write cards that would have made them.",
+				seed: { toolsExpanded: true },
+				render: () => (
+					<ToolCommandCards
+						item={bashFileChangesTool}
+						dispatches={toolCommandChanges(bashFileChangesTool.details)}
+						kind="change"
+					/>
+				),
+			},
+		],
+	}),
+	defineStory({
 		id: "chat-tools-eval-tool-card",
 		title: "EvalToolCard",
 		component: { file: "apps/web/components/chat/tools/EvalToolCard.tsx", export: "EvalToolCard" },
 		variants: [
 			{ name: "Running (partial output)", render: () => <EvalToolCard item={evalRunningTool} /> },
 			{ name: "Done (python)", render: () => <EvalToolCard item={evalDoneTool} /> },
+			{
+				name: "Changed files",
+				description:
+					"A cell that wrote files outside the edit tools (SDK 19.4.1): its changes draw as the write cards that would have made them, inside the eval card.",
+				seed: { toolsExpanded: true },
+				render: () => <EvalToolCard item={evalFileChangesTool} />,
+			},
 			{ name: "Error (js)", render: () => <EvalToolCard item={evalErrorTool} /> },
 			{
 				name: "Done (js), table and helper status log",
