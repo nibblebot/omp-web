@@ -5,7 +5,59 @@ import {
 	editInputPaths,
 	editPreview,
 	highlightDiffRows,
+	magicEditSections,
 } from "../../text/edit-diff";
+
+describe("magicEditSections", () => {
+	const input = [
+		"# src/a.ts",
+		"Rename `x` to `y`.",
+		"",
+		"- keep the export",
+		"# src/b.ts",
+		"Drop the retry.",
+		"",
+		"# src/a.ts",
+		"Also update the doc comment.",
+	].join("\n");
+
+	test("names each file once, in order, with its described change", () => {
+		expect(magicEditSections({ input })).toEqual([
+			{
+				path: "src/a.ts",
+				text: "Rename `x` to `y`.\n\n- keep the export\n\nAlso update the doc comment.",
+			},
+			{ path: "src/b.ts", text: "Drop the retry." },
+		]);
+	});
+
+	test("a `# ` line inside a code fence is code, not a file header", () => {
+		const fenced = ["# a.md", "```md", "# not a file", "```", "After the fence."].join("\n");
+		expect(magicEditSections({ input: fenced })).toEqual([
+			{ path: "a.md", text: "```md\n# not a file\n```\nAfter the fence." },
+		]);
+	});
+
+	test("a payload still streaming shows the sections it already has", () => {
+		expect(magicEditSections({ input: "# src/a.ts\n- Raise" })).toEqual([
+			{ path: "src/a.ts", text: "- Raise" },
+		]);
+		expect(magicEditSections({ input: "#" })).toEqual([]);
+	});
+
+	test("every other input dialect and non-payload args render nothing", () => {
+		for (const args of [
+			{ input: "@@:open src/a.ts\n@@:find\nold\n@@:rep\nnew" },
+			{ input: "*** Begin Patch\n*** Update File: src/a.ts\n*** End Patch" },
+			{ input: "[src/a.ts#1a2b]\nPUT 1: new" },
+			{ input: "" },
+			{ path: "src/a.ts", old_string: "x", new_string: "y" },
+			null,
+		]) {
+			expect(magicEditSections(args)).toEqual([]);
+		}
+	});
+});
 
 describe("editPreview", () => {
 	test("reads SDK replace args (old_string/new_string)", () => {
@@ -131,6 +183,12 @@ describe("editInputPaths", () => {
 	test("an apply_patch payload names its file headers", () => {
 		const input = "*** Begin Patch\n*** Update File: lib/x.ts\n@@\n-a\n+b\n*** End Patch";
 		expect(editInputPaths({ input })).toEqual(["lib/x.ts"]);
+	});
+
+	test("a magic payload names its `# path` files", () => {
+		const input = "# src/a.ts\nRaise the timeout.\n# src/b.ts\nDrop the retry.";
+		expect(editInputPaths({ input })).toEqual(["src/a.ts", "src/b.ts"]);
+		expect(editPreview("edit", { input })).toBeNull();
 	});
 
 	test("args without a recognized payload name nothing", () => {

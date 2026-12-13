@@ -9,6 +9,7 @@ import {
 	multiEditToolItem,
 	multiFilePatchToolItem,
 	runningEditToolItem,
+	runningMagicEditToolItem,
 	runningSloppyEditToolItem,
 	streamingEditToolItem,
 	writeToolItem,
@@ -37,6 +38,10 @@ export default defineStory({
 		{
 			name: "Sloppy edit, running (file from the payload)",
 			render: () => <DiffToolCard item={runningSloppyEditToolItem} />,
+		},
+		{
+			name: "Magic edit, running (described changes as Markdown)",
+			render: () => <DiffToolCard item={runningMagicEditToolItem} />,
 		},
 		{
 			name: "Hashline edit (diff from details)",

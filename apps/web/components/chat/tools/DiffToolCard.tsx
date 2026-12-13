@@ -6,11 +6,14 @@ import {
 	editInputPaths,
 	editPreview,
 	highlightDiffRows,
+	magicEditSections,
 	type DiffFile,
 	type EditPreview,
+	type MagicEditSection,
 } from "../../../text/edit-diff";
 import { highlightLines, languageForPath } from "../../../text/highlight";
 import type { ToolItem } from "../../../state";
+import { Markdown } from "../../ui/Markdown";
 import { CollapsibleOutput, toolExpanded, toolRowCap, ToolCardShell } from "./ToolCardShell";
 import { HighlightedLine } from "./HighlightedLine";
 
@@ -68,6 +71,26 @@ const DiffBody: Component<{ item: ToolItem; preview: EditPreview }> = (props) =>
 };
 
 /**
+ * A `magic` edit's described changes: sanitized Markdown per file while the apply
+ * model writes the patches. Several files each get their `# path` header, since
+ * the card's own arg reads "N files" then.
+ */
+const MagicBody: Component<{ sections: MagicEditSection[] }> = (props) => (
+	<div class="magic-view">
+		<For each={props.sections}>
+			{(section) => (
+				<div class="magic-file">
+					<Show when={props.sections.length > 1}>
+						<div class="magic-path">{section.path}</div>
+					</Show>
+					<Markdown src={section.text} />
+				</div>
+			)}
+		</For>
+	</div>
+);
+
+/**
  * The card's body, mounted only once the card opens, so a closed card never runs the line diff.
  * `headerPreview` is the preview the header already computed when it could not use cheap stats
  * (undefined when it did not), so the diff is never computed twice.
@@ -82,12 +105,19 @@ const DiffCardBody: Component<{
 			? shared
 			: editPreview(props.item.name, props.item.args, props.item.details);
 	});
+	// `edit.mode: magic` calls carry their described changes, and no diff until the apply model finishes.
+	const magic = createMemo(() =>
+		props.item.name === "edit" ? magicEditSections(props.item.args) : [],
+	);
 	return (
 		<Switch fallback={<CollapsibleOutput item={props.item} output={props.item.output} />}>
 			<Match when={props.item.status === "error"}>
 				<CollapsibleOutput item={props.item} output={props.item.output} />
 			</Match>
 			<Match when={preview()}>{(p) => <DiffBody item={props.item} preview={p()} />}</Match>
+			<Match when={magic().length > 0}>
+				<MagicBody sections={magic()} />
+			</Match>
 			<Match when={props.item.status === "running"}>
 				<div class="diff-pending">preparing…</div>
 			</Match>

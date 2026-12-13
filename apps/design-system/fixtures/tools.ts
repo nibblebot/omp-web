@@ -134,6 +134,32 @@ export const runningSloppyEditToolItem: ToolItem = {
 	output: "",
 };
 
+/** Magic edit (`edit.mode: magic`) running: args carry one `# path` section of described changes per file, applied by a fast model. */
+export const runningMagicEditToolItem: ToolItem = {
+	...base,
+	id: 9,
+	toolCallId: "call_edit_magic_9",
+	name: "edit",
+	args: {
+		input: [
+			"# apps/web/store/toasts.ts",
+			"Raise `TOAST_DISMISS_MS` from 4000 to 5000 and say so in the comment above it:",
+			"",
+			"- keep the exported name and type",
+			"- add a note that hovering a toast pauses the timer",
+			"",
+			"# apps/web/components/ui/Toast.tsx",
+			"Pause the dismiss timeout while the pointer is over the toast, and restart it on leave:",
+			"",
+			"```ts",
+			"const timer = window.setTimeout(close, TOAST_DISMISS_MS);",
+			"```",
+		].join("\n"),
+	},
+	status: "running",
+	output: "",
+};
+
 // ---------------------------------------------------------------------------
 // Images. Real, self-contained SVG payloads so thumbnails and the full-size
 // overlay show something meaningful without shipping binary assets.

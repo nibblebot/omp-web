@@ -1,4 +1,5 @@
-import { patchInputPaths } from "@oh-my-pi/pi-utils/edit-input-paths";
+import { splitMagicSections } from "@oh-my-pi/pi-coding-agent/edit/magic-sections";
+import { patchInputDialect, patchInputPaths } from "@oh-my-pi/pi-utils/edit-input-paths";
 import { buildDiffRows, type DiffRow } from "./diff";
 
 /** One file's slice of a change: its rows are highlighted as one contiguous source per side. */
@@ -48,15 +49,44 @@ function replacePairs(r: Record_): ReplacePair[] {
 	return list.map(pairOf).filter((p): p is ReplacePair => p !== null);
 }
 
+/** One file's described change in a `magic` edit payload, under its `# path` header. */
+export interface MagicEditSection {
+	path: string;
+	text: string;
+}
+
+/**
+ * The described changes of an `edit.mode: magic` call (`args.input`, one `# path`
+ * section of prose per file), merged per file in order. Empty for every other
+ * `input` dialect (sloppy, apply_patch, hashline) and for a payload without a
+ * header yet. Reads a payload still arriving: a section holds what has streamed.
+ */
+export function magicEditSections(args: unknown): MagicEditSection[] {
+	const input = asRecord(args)?.input;
+	if (typeof input !== "string" || patchInputDialect(input) !== undefined) return [];
+	const merged = new Map<string, MagicEditSection>();
+	for (const run of splitMagicSections(input).runs) {
+		const text = run.text.trim();
+		const section = merged.get(run.path);
+		if (!section) merged.set(run.path, { path: run.path, text });
+		else if (text !== "") section.text = section.text === "" ? text : `${section.text}\n\n${text}`;
+	}
+	return [...merged.values()];
+}
+
 /**
  * The files a freeform edit payload (`args.input`) names, each once, in order: sloppy `@@:open path`
- * headers (the SDK's default `edit.mode` since 19.5.0) and apply_patch `*** Update File:` ones, read by
- * the SDK's own header reader (pi-utils `edit-input-paths.ts`). A running call has no result details
- * yet, so this is where its card finds its file. Empty for args without an `input` string.
+ * headers (the SDK's default `edit.mode` since 19.5.0), apply_patch `*** Update File:` ones, read by
+ * the SDK's own header reader (pi-utils `edit-input-paths.ts`), and a magic payload's `# path` ones.
+ * A running call has no result details yet, so this is where its card finds its file. Empty for args
+ * without an `input` string.
  */
 export function editInputPaths(args: unknown): string[] {
 	const input = asRecord(args)?.input;
-	return typeof input === "string" ? [...new Set(patchInputPaths(input))] : [];
+	if (typeof input !== "string") return [];
+	const paths = [...patchInputPaths(input)];
+	for (const section of magicEditSections(args)) paths.push(section.path);
+	return [...new Set(paths)];
 }
 
 /** The call's file: its `path` arg, else the result's (the file after a rename), else the payload's first. */
