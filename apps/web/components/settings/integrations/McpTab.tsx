@@ -31,14 +31,14 @@ interface FormState {
 	initial: McpFormValues;
 }
 
-/** A server a built-in replaces: why, the file that declares it, and Connect anyway. */
+/** A server a built-in replaces or another platform's list skips: why, the file, and Connect anyway. */
 const ReplacedServerRow: Component<{ server: McpReplacedServer }> = (props) => (
 	<li class="extension-row mcp-replaced-row" data-enabled="false">
 		<div class="extension-row-main">
 			<span class="extension-row-name">{props.server.name}</span>
 			<span class="extension-row-meta">
 				<span class="integrations-dot" aria-hidden="true" />
-				<span>replaced</span>
+				<span>{props.server.kind === "platform" ? "skipped on this platform" : "replaced"}</span>
 				<span aria-hidden="true">·</span>
 				<span>{props.server.provider}</span>
 			</span>
@@ -114,26 +114,29 @@ export const McpTab: Component = () => {
 					<Show when={visibleMcpServers().length > 0}>
 						<ul class="extensions-list" aria-label="MCP servers">
 							<For each={visibleMcpServers()}>
-								{(server) => (
-									<ExtensionRow
-										name={server.name}
-										source={mcpSourceLabel(server)}
-										status={server.status}
-										badge={replacedMcpServer(server.name) ? "replaced" : undefined}
-										enabled={server.enabled}
-										selected={
-											extensionsSelected()?.kind === "mcp" &&
-											extensionsSelected()?.name === server.name
-										}
-										busy={extensionBusy("mcp", server.name)}
-										onSelect={() => select(server.name)}
-										onToggle={(enabled) => setMcpServerEnabled(server.name, enabled)}
-									/>
-								)}
+								{(server) => {
+									const drop = replacedMcpServer(server.name);
+									return (
+										<ExtensionRow
+											name={server.name}
+											source={mcpSourceLabel(server)}
+											status={server.status}
+											badge={drop?.kind === "platform" ? "skipped" : drop ? "replaced" : undefined}
+											enabled={server.enabled}
+											selected={
+												extensionsSelected()?.kind === "mcp" &&
+												extensionsSelected()?.name === server.name
+											}
+											busy={extensionBusy("mcp", server.name)}
+											onSelect={() => select(server.name)}
+											onToggle={(enabled) => setMcpServerEnabled(server.name, enabled)}
+										/>
+									);
+								}}
 							</For>
 						</ul>
 					</Show>
-					<Show when={visibleMcpReplaced().length > 0}>
+					<Show when={visibleMcpReplaced().some((server) => server.kind !== "platform")}>
 						<section class="extension-section" aria-label="Replaced by built-ins">
 							<h4 class="extension-section-title">Replaced by built-ins</h4>
 							<p class="integrations-hint">
@@ -141,7 +144,21 @@ export const McpTab: Component = () => {
 								starts one and keeps it on, as <code>/mcp enable</code> does.
 							</p>
 							<ul class="extensions-list" aria-label="MCP servers replaced by built-ins">
-								<For each={visibleMcpReplaced()}>
+								<For each={visibleMcpReplaced().filter((server) => server.kind !== "platform")}>
+									{(server) => <ReplacedServerRow server={server} />}
+								</For>
+							</ul>
+						</section>
+					</Show>
+					<Show when={visibleMcpReplaced().some((server) => server.kind === "platform")}>
+						<section class="extension-section" aria-label="Skipped on this platform">
+							<h4 class="extension-section-title">Skipped on this platform</h4>
+							<p class="integrations-hint">
+								Their config lists other platforms than this one, so they are not started here.
+								Connect anyway starts one and keeps it on, as <code>/mcp enable</code> does.
+							</p>
+							<ul class="extensions-list" aria-label="MCP servers skipped on this platform">
+								<For each={visibleMcpReplaced().filter((server) => server.kind === "platform")}>
 									{(server) => <ReplacedServerRow server={server} />}
 								</For>
 							</ul>

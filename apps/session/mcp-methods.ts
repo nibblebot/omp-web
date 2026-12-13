@@ -236,8 +236,8 @@ function summarize(
 	ctx: ReadContext,
 	source?: string,
 ): McpServerSummary {
-	// A server a built-in replaces shows switched off, as the SDK's extensions dashboard shows it:
-	// switching it on is mcpEnable, which connects it anyway.
+	// A server a built-in replaces, or another platform's list skips, shows switched off, as the
+	// SDK's extensions dashboard shows it: switching it on is mcpEnable, which connects it anyway.
 	const enabled = config.enabled !== false && !ctx.disabled.has(name) && !ctx.replaced.has(name);
 	const status: McpConnectionState = enabled
 		? (ctx.manager?.getConnectionStatus(name) ?? "disconnected")
@@ -335,6 +335,7 @@ async function readState(entry: SessionEntry): Promise<McpState> {
 		projectConfigEnabled: cfgMcpEnableProjectConfig.get(entry.session.settings),
 		replaced: [...replaced].map(([name, drop]): McpReplacedServer => ({
 			name,
+			kind: drop.kind,
 			reason: drop.reason,
 			path: drop.source.path,
 			provider: drop.source.providerName,

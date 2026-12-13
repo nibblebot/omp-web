@@ -119,13 +119,13 @@ export const visibleMcpServers = (): McpServerSummary[] =>
 		matchesQuery(extensionsQuery(), server.name, mcpSourceLabel(server), server.transport),
 	);
 
-/** Servers a built-in replaces, matching the MCP tab's search text (name, reason, provider, file). */
+/** Servers discovery left unconnected (`builtin` replacements and `platform` skips), matching the MCP tab's search text (name, reason, provider, file). */
 export const visibleMcpReplaced = (): McpReplacedServer[] =>
 	mcpReplaced().filter((server) =>
 		matchesQuery(extensionsQuery(), server.name, server.reason, server.provider, server.path),
 	);
 
-/** The replacement of `name`, when a built-in keeps that server from connecting. */
+/** The drop of `name`, when a built-in or another platform's `platforms` list keeps it from connecting. */
 export const replacedMcpServer = (name: string): McpReplacedServer | undefined =>
 	mcpReplaced().find((server) => server.name === name);
 

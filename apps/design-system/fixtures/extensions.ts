@@ -37,6 +37,7 @@ const EVAL_REPLACES = "eval already runs JavaScript in a persistent kernel";
 /** Codex Desktop's node_repl, which a Codex config registers and the eval built-in replaces. */
 export const codexNodeRepl: McpReplacedServer = {
 	name: "node_repl",
+	kind: "builtin",
 	reason: EVAL_REPLACES,
 	path: "/home/joshua/.codex/config.toml",
 	provider: "OpenAI Codex",
@@ -60,7 +61,32 @@ export const userNodeRepl: McpServerSummary = {
 /** The replacement of {@link userNodeRepl}, as getMcpState reports it. */
 export const userNodeReplReplaced: McpReplacedServer = {
 	name: userNodeRepl.name,
+	kind: "builtin",
 	reason: EVAL_REPLACES,
+	path: mcpStateFixture.paths.user,
+	provider: "OMP",
+};
+
+/** A user mcp.json server whose `platforms` omit this OS: discovery skips it here, not replaces it. */
+export const windowsOnlyServer: McpServerSummary = {
+	name: "windows-tools",
+	transport: "stdio",
+	status: "disabled",
+	enabled: false,
+	scope: "user",
+	writable: true,
+	command: "C:\\Program Files\\WindowsTools\\tools.exe",
+	args: [],
+	envKeys: [],
+	auth: "none",
+	toggleFile: mcpStateFixture.paths.user,
+};
+
+/** The platform skip of {@link windowsOnlyServer}, as getMcpState reports it. */
+export const windowsOnlySkipped: McpReplacedServer = {
+	name: windowsOnlyServer.name,
+	kind: "platform",
+	reason: "configured for win32, not linux",
 	path: mcpStateFixture.paths.user,
 	provider: "OMP",
 };
@@ -101,6 +127,33 @@ export function replacedServerCalls(): CallHandlers {
 							toggleFile: mcpStateFixture.paths.user,
 						},
 					];
+			return { ok: true, detail: "MCP servers reloaded" };
+		},
+	};
+}
+
+/**
+ * `answerCalls` handlers for a session where the user mcp.json's windows-tools lists another OS:
+ * discovery skips it here, so it is listed switched off and under Skipped on this platform.
+ * mcpEnable, which Connect anyway and the switch send, connects it as `/mcp enable <name>` does.
+ */
+export function platformDropCalls(): CallHandlers {
+	let replaced = [windowsOnlySkipped];
+	let servers = [...structuredClone(mcpServers), structuredClone(windowsOnlyServer)];
+	return {
+		...extensionCalls(),
+		getMcpState: () => ({
+			...mcpStateFixture,
+			servers: structuredClone(servers),
+			replaced: structuredClone(replaced),
+		}),
+		mcpEnable: (args) => {
+			const name = String(args[0]);
+			const connected = { enabled: true, status: "connected", toolCount: 1 } as const;
+			replaced = replaced.filter((server) => server.name !== name);
+			servers = servers.map((server) =>
+				server.name === name ? { ...server, ...connected } : server,
+			);
 			return { ok: true, detail: "MCP servers reloaded" };
 		},
 	};

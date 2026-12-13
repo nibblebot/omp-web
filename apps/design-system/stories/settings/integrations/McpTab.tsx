@@ -3,7 +3,12 @@ import { McpTab } from "../../../../web/components/settings/integrations/McpTab"
 import { setState } from "../../../../web/state";
 import { selectExtension } from "../../../../web/store/integrations";
 import { answerCalls } from "../../../session";
-import { extensionCalls, mcpStateFixture, replacedServerCalls } from "../../../fixtures/extensions";
+import {
+	extensionCalls,
+	mcpStateFixture,
+	platformDropCalls,
+	replacedServerCalls,
+} from "../../../fixtures/extensions";
 import { defineStory } from "../../../registry";
 
 /** The tab fills a column host like the dialog's body; `narrow` squeezes the host so the tab drills. */
@@ -79,6 +84,17 @@ export default [
 				description:
 					"Two node_repl servers eval replaces: the user config's, switched off with a replaced badge, and the Codex config's, listed only under Replaced by built-ins. Connect anyway connects one and moves it to the list.",
 				seed: () => answerCalls(replacedServerCalls()),
+				render: () => (
+					<Host>
+						<McpTab />
+					</Host>
+				),
+			},
+			{
+				name: "Skipped on this platform",
+				description:
+					"A windows-tools server the user mcp.json lists is configured for other platforms: switched off in the list with a skipped badge, and under Skipped on this platform with the reason and Connect anyway.",
+				seed: () => answerCalls(platformDropCalls()),
 				render: () => (
 					<Host>
 						<McpTab />

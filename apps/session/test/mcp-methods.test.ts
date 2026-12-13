@@ -453,7 +453,13 @@ describe("session mcp methods: servers a built-in replaces", () => {
 			await methods.reloadIntegrations(entry, []);
 			const before = await stateOf(entry);
 			expect(before.replaced).toEqual([
-				{ name: NAME, reason: REASON, path: codexConfig, provider: "OpenAI Codex" },
+				{
+					name: NAME,
+					kind: "builtin",
+					reason: REASON,
+					path: codexConfig,
+					provider: "OpenAI Codex",
+				},
 			]);
 			expect(before.servers.map((server) => server.name)).not.toContain(NAME);
 			expect(manager.getConnectionStatus(NAME)).toBe("disconnected");
@@ -493,7 +499,7 @@ describe("session mcp methods: servers a built-in replaces", () => {
 			await methods.reloadIntegrations(entry, []);
 			const before = await stateOf(entry);
 			expect(before.replaced).toEqual([
-				{ name: NAME, reason: REASON, path: userFile, provider: "OMP" },
+				{ name: NAME, kind: "builtin", reason: REASON, path: userFile, provider: "OMP" },
 			]);
 			expect(before.servers.find((server) => server.name === NAME)).toMatchObject({
 				scope: "user",
@@ -526,6 +532,46 @@ describe("session mcp methods: servers a built-in replaces", () => {
 			const state = await stateOf(entry);
 			expect(state.replaced).toEqual([]);
 			expect(state.servers.find((server) => server.name === NAME)?.status).toBe("connected");
+		} finally {
+			await manager.disconnectAll();
+		}
+	}, 30_000);
+
+	test("a server whose platforms omit this OS reports kind platform, and Connect anyway connects it", async () => {
+		const OTHER_PLATFORM = process.platform === "win32" ? "darwin" : "win32";
+		const dir = tempDir("mcp-platform-server-");
+		const script = join(dir, "server.js");
+		writeFileSync(script, SERVER);
+		const cwd = makeProject({
+			[NAME]: { command: process.execPath, args: [script], platforms: [OTHER_PLATFORM] },
+		});
+		const projectFile = getMCPConfigPath("project", cwd);
+		const userFile = getMCPConfigPath("user", cwd);
+		const { entry, manager } = liveEntry(cwd);
+		try {
+			await methods.reloadIntegrations(entry, []);
+			const before = await stateOf(entry);
+			expect(before.replaced).toEqual([
+				{
+					name: NAME,
+					kind: "platform",
+					reason: `configured for ${OTHER_PLATFORM}, not ${process.platform}`,
+					path: projectFile,
+					provider: "OMP",
+				},
+			]);
+			expect(before.servers.find((server) => server.name === NAME)).toMatchObject({
+				enabled: false,
+				status: "disabled",
+			});
+
+			await methods.mcpEnable(entry, [NAME]);
+			// The entry's own `enabled: true` cannot outrank `platforms`; the user allowlist does.
+			await expect(readEnabledServers(userFile)).resolves.toEqual([NAME]);
+			await manager.waitForConnection(NAME);
+			const after = await stateOf(entry);
+			expect(after.replaced).toEqual([]);
+			expect(after.servers.find((server) => server.name === NAME)?.status).toBe("connected");
 		} finally {
 			await manager.disconnectAll();
 		}

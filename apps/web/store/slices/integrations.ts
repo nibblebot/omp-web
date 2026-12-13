@@ -44,7 +44,7 @@ export interface IntegrationState {
 	mcpServers: McpServerSummary[];
 	mcpPaths: { user: string; project: string } | null;
 	mcpProjectConfigEnabled: boolean;
-	/** Servers a built-in replaces (`mcp.builtinTransforms`), each with Connect anyway. */
+	/** Servers discovery left unconnected (a built-in replaces them, or their `platforms` omit this OS), each with Connect anyway. */
 	mcpReplaced: McpReplacedServer[];
 	mcpLoading: boolean;
 	mcpError: string | null;

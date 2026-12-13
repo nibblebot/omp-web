@@ -7,9 +7,12 @@ import { answerCalls } from "../../../session";
 import {
 	extensionCalls,
 	mcpStateFixture,
+	platformDropCalls,
 	replacedServerCalls,
 	userNodeRepl,
 	userNodeReplReplaced,
+	windowsOnlyServer,
+	windowsOnlySkipped,
 } from "../../../fixtures/extensions";
 import { mcpTestFailed, mcpTestPassed } from "../../../fixtures/overlays";
 import { defineStory } from "../../../registry";
@@ -80,6 +83,19 @@ export default defineStory({
 				});
 			},
 			render: () => <Panel name={userNodeRepl.name} />,
+		},
+		{
+			name: "Skipped on this platform",
+			description:
+				"A user-config windows-tools server configured for another OS: switched off, with the platform skip and its reason; turning it on connects it anyway.",
+			seed: () => {
+				answerCalls(platformDropCalls());
+				setState("integrations", {
+					mcpServers: [...mcpStateFixture.servers, windowsOnlyServer],
+					mcpReplaced: [windowsOnlySkipped],
+				});
+			},
+			render: () => <Panel name={windowsOnlyServer.name} />,
 		},
 		{
 			name: "Test passed",

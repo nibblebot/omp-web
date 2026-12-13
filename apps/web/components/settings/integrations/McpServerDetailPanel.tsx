@@ -103,7 +103,9 @@ export const McpServerDetailPanel: Component<{
 			<Show when={replacedMcpServer(s().name)}>
 				{(replaced) => (
 					<p class="integrations-hint">
-						Replaced by a built-in: {replaced().reason}. Turn it on to connect it anyway.
+						{replaced().kind === "platform"
+							? `Skipped on this platform: ${replaced().reason}. Turn it on to connect it anyway.`
+							: `Replaced by a built-in: ${replaced().reason}. Turn it on to connect it anyway.`}
 					</p>
 				)}
 			</Show>
