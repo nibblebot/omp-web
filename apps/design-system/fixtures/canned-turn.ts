@@ -122,12 +122,20 @@ export function cannedTurn(prompt: string, run: number, now: number): CannedStep
 		let delay = ttft;
 		message.content.forEach((block, contentIndex) => {
 			if (block.type === "thinking" || block.type === "text") {
-				const kind = block.type;
-				const body = kind === "thinking" ? block.thinking : block.text;
-				update({ type: `${kind}_start`, contentIndex }, delay);
+				const body = block.type === "thinking" ? block.thinking : block.text;
+				update({ type: `${block.type}_start`, contentIndex }, delay);
 				for (const delta of chunks(body))
-					update({ type: `${kind}_delta`, contentIndex, delta }, CHUNK_MS);
-				update({ type: `${kind}_end`, contentIndex }, CHUNK_MS);
+					update({ type: `${block.type}_delta`, contentIndex, delta }, CHUNK_MS);
+				update(
+					block.type === "thinking"
+						? {
+								type: "thinking_end",
+								contentIndex,
+								...(block.duration === undefined ? {} : { duration: block.duration }),
+							}
+						: { type: "text_end", contentIndex },
+					CHUNK_MS,
+				);
 			} else if (block.type === "toolCall") {
 				update({ type: "toolcall_start", contentIndex }, delay);
 				update({ type: "toolcall_end", contentIndex }, 180);
@@ -171,6 +179,7 @@ export function cannedTurn(prompt: string, run: number, now: number): CannedStep
 			{
 				type: "thinking",
 				thinking: `The request is: "${prompt}". Before changing anything I want the state of the working tree and any open TODO markers, so the answer is grounded in what is checked out rather than a guess.`,
+				duration: 2_600,
 			},
 			{ type: "text", text: "I'll check the working tree and look for open markers first." },
 			statusCall,

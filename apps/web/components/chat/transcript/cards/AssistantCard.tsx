@@ -9,6 +9,7 @@ import {
 import type { EmbedContext } from "../../../../chat/embed-hosts";
 import { isProseless } from "../../../../chat/tool-runs";
 import { formatThinkingForDisplay, hasDisplayableThinking } from "../../../../chat/thinking";
+import { thinkingHeader } from "../../../../chat/thinking-duration";
 import { turnErrorMetaText, turnErrorNoteText } from "../../../../chat/turn-error";
 import { formatTurnUsage, usageRowText, type TurnMeta } from "../../../../chat/turn-usage";
 import { formatTokens } from "../../../../usage/context";
@@ -82,7 +83,7 @@ export const AssistantCard: Component<{
 											onToggle={onToggle}
 											onClick={onClick}
 										>
-											<summary>thinking</summary>
+											<summary>{thinkingHeader(block.duration)}</summary>
 											<Show when={opened()}>
 												<Markdown src={formatted} />
 											</Show>

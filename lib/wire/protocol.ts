@@ -1430,7 +1430,9 @@ export interface SubagentProgressFrame {
  * text; every other sub-event (block start/end, done, error) is a bare marker.
  * The cumulative `partial` message, the settled block text and the tool call
  * payload never ride a per-token frame: the committed message arrives once, on
- * `message_end` (and in history for late joiners).
+ * `message_end` (and in history for late joiners). A `thinking_end` marker also
+ * carries the block's measured `duration` (ms), so the live header shows it
+ * without waiting for `message_end`.
  *
  * Tool calls add two things the web draws a card from while the model is still
  * writing the arguments: `toolcall_start` names the call (`id`, `name`), and a
@@ -1444,6 +1446,7 @@ export interface SubagentProgressFrame {
  */
 export type WireAssistantMessageEvent =
 	| { type: "text_delta" | "thinking_delta"; contentIndex: number; delta: string }
+	| { type: "thinking_end"; contentIndex: number; duration?: number }
 	| { type: "toolcall_start"; contentIndex: number; id?: string; name?: string }
 	| {
 			type: "toolcall_delta" | "toolcall_end";
@@ -1456,6 +1459,7 @@ export type WireAssistantMessageEvent =
 				AssistantMessageEvent["type"],
 				| "text_delta"
 				| "thinking_delta"
+				| "thinking_end"
 				| "toolcall_start"
 				| "toolcall_delta"
 				| "toolcall_end"

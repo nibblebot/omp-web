@@ -565,6 +565,7 @@ export const chatAssistantThinkingItem: Extract<ChatItem, { kind: "assistant" }>
 		{
 			kind: "thinking",
 			text: "The badge is computed from the active turn only. The queue lives in state.queue, so the fix belongs in the queue bar selector, not the turn store.",
+			duration: 8400,
 		},
 		{
 			kind: "text",

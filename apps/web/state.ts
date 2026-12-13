@@ -166,7 +166,12 @@ import {
 // in apps/web/store/<domain>.ts and are re-exported at the bottom of this file, so
 // call sites are byte-identical.
 // ---------------------------------------------------------------------------
-export type Block = { kind: "text" | "thinking"; text: string };
+export type Block = {
+	kind: "text" | "thinking";
+	text: string;
+	/** Thinking only: how long the model spent on the block (ms, `ThinkingContent.duration`), when the SDK measured it. */
+	duration?: number;
+};
 /** What the transcript pane shows for a session switch (see `state.transcriptPhase`). */
 export type TranscriptPhase = "idle" | "waking" | "attaching" | "loaded" | "failed";
 export type ToolStatus = "running" | "done" | "error" | "interrupted";

@@ -539,6 +539,17 @@ function toolCallAt(message: AssistantMessage, contentIndex: number): ToolCall |
 	return block?.type === "toolCall" ? block : undefined;
 }
 
+/** The time the SDK stamped on a just-ended thinking block (`ThinkingContent.duration`), or undefined when it measured none. */
+function thinkingDurationAt(message: AssistantMessage, contentIndex: number): number | undefined {
+	const block = message.content[contentIndex];
+	return block?.type === "thinking" &&
+		typeof block.duration === "number" &&
+		Number.isFinite(block.duration) &&
+		block.duration >= 0
+		? block.duration
+		: undefined;
+}
+
 /** What a running tool call's card shows on the browsers, as last sent on the wire. */
 interface ToolProgress {
 	toolName: string;
@@ -773,6 +784,17 @@ export function toWireEvent(handle: string, event: AgentSessionEvent): WireSessi
 			}
 			if (sub.type === "start" || sub.type === "done" || sub.type === "error") {
 				return { type: "message_update", assistantMessageEvent: { type: sub.type } };
+			}
+			if (sub.type === "thinking_end") {
+				const duration = thinkingDurationAt(sub.partial, sub.contentIndex);
+				return {
+					type: "message_update",
+					assistantMessageEvent: {
+						type: "thinking_end",
+						contentIndex: sub.contentIndex,
+						...(duration === undefined ? {} : { duration }),
+					},
+				};
 			}
 			if (
 				sub.type === "toolcall_start" ||

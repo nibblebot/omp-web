@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { formatThinkingForDisplay, hasDisplayableThinking } from "../../chat/thinking";
+import { thinkingHeader } from "../../chat/thinking-duration";
 
 describe("formatThinkingForDisplay", () => {
 	test("returns text untouched when not prose-only and no comment noise", () => {
@@ -51,5 +52,19 @@ describe("hasDisplayableThinking", () => {
 
 	test("real prose is displayable", () => {
 		expect(hasDisplayableThinking("plan", "plan")).toBe(true);
+	});
+});
+
+describe("thinkingHeader", () => {
+	test("shows the measured thinking time after the label", () => {
+		expect(thinkingHeader(8400)).toBe("thinking · 8s");
+		expect(thinkingHeader(61_000)).toBe("thinking · 1m01s");
+	});
+
+	test("keeps the plain label when the SDK measured no time", () => {
+		expect(thinkingHeader(undefined)).toBe("thinking");
+		expect(thinkingHeader(0)).toBe("thinking");
+		expect(thinkingHeader(Number.NaN)).toBe("thinking");
+		expect(thinkingHeader(-1)).toBe("thinking");
 	});
 });

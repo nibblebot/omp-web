@@ -12,6 +12,7 @@ import {
 	type JSX,
 } from "solid-js";
 import type { EmbedContext } from "../../../chat/embed-hosts";
+import { thinkingHeader } from "../../../chat/thinking-duration";
 import { openLightbox, state, type ChatItem } from "../../../state";
 import { ArrowDownIcon } from "../../ui/icons";
 import { ToolCard } from "../tools/ToolCard";
@@ -366,7 +367,7 @@ export const TranscriptStream: Component<{
 									block.kind === "thinking" ? (
 										<Show when={!hideThinkingBlock()}>
 											<details class="thinking-block" open>
-												<summary>thinking</summary>
+												<summary>{thinkingHeader(block.duration)}</summary>
 												<StreamingBlock block={block} proseOnly />
 											</details>
 										</Show>

@@ -47,6 +47,21 @@ function textDelta(soFar: string, delta: string): AgentSessionEvent {
 	};
 }
 
+/** An assistant message whose only block is a thinking block the SDK timed (or did not). */
+function thinking(duration?: number): AssistantMessage {
+	return {
+		...assistant(""),
+		content: [
+			{
+				type: "thinking",
+				thinking: "hm",
+				thinkingSignature: "sig",
+				...(duration === undefined ? {} : { duration }),
+			},
+		],
+	};
+}
+
 describe("toWireEvent", () => {
 	test("a text delta keeps only its block index and the appended text", () => {
 		expect(toWireEvent("s1", textDelta("hello world", " world"))).toEqual({
@@ -125,6 +140,45 @@ describe("toWireEvent", () => {
 			transcript: "x".repeat(4096),
 		} as unknown as AgentSessionEvent;
 		expect(toWireEvent("s1", end)).toEqual({ type: "advisor_catchup_end" });
+	});
+
+	test("a thinking_end marker carries the block's measured duration", () => {
+		const partial = thinking(4200);
+		const event: AgentSessionEvent = {
+			type: "message_update",
+			message: partial,
+			assistantMessageEvent: { type: "thinking_end", contentIndex: 0, content: "hm", partial },
+		};
+		expect(toWireEvent("s1", event)).toEqual({
+			type: "message_update",
+			assistantMessageEvent: { type: "thinking_end", contentIndex: 0, duration: 4200 },
+		});
+	});
+
+	test("a thinking_end the SDK did not time stays a bare marker", () => {
+		const partial = thinking();
+		const event: AgentSessionEvent = {
+			type: "message_update",
+			message: partial,
+			assistantMessageEvent: { type: "thinking_end", contentIndex: 0, content: "hm", partial },
+		};
+		expect(toWireEvent("s1", event)).toEqual({
+			type: "message_update",
+			assistantMessageEvent: { type: "thinking_end", contentIndex: 0 },
+		});
+	});
+
+	test("message_end and history keep the settled thinking duration", () => {
+		const message = thinking(3100);
+		const end: AgentSessionEvent = { type: "message_end", message };
+		expect(toWireEvent("s1", end)).toEqual({
+			type: "message_end",
+			message: {
+				...assistant(""),
+				content: [{ type: "thinking", thinking: "hm", thinkingSignature: "sig", duration: 3100 }],
+			},
+		});
+		expect(historyFrames([message])).toEqual([{ type: "history", messages: [message] }]);
 	});
 
 	test("bytes per reply grow linearly, not quadratically", () => {

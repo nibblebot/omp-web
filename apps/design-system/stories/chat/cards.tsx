@@ -169,6 +169,12 @@ const stories: Story[] = [
 				),
 			},
 			{
+				name: "Thinking with measured time",
+				description:
+					"A finished thinking block shows how long the model spent on it, live while the turn streams and again when the reply is reloaded from history (`ThinkingContent.duration`). A block the SDK did not time keeps the plain label.",
+				render: () => <AssistantCard assistant={chatAssistantThinkingItem} thinking />,
+			},
+			{
 				name: "Thinking folded in",
 				render: () => <AssistantCard assistant={chatAssistantThinkingItem} thinking={false} />,
 			},

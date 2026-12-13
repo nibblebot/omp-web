@@ -620,7 +620,13 @@ function ensureLiveBlock(contentIndex: number, kind: Block["kind"]): void {
 function displayBlock(c: AssistantContent[number]): Block | undefined {
 	if (c.type === "text") return { kind: "text", text: tabsToSpaces(c.text) };
 	if (c.type === "thinking")
-		return { kind: c.narration === true ? "text" : "thinking", text: tabsToSpaces(c.thinking) };
+		return {
+			kind: c.narration === true ? "text" : "thinking",
+			text: tabsToSpaces(c.thinking),
+			// The SDK stamps how long the model thought; a narration block is answer
+			// text, not a thought, so its time is left off.
+			...(c.narration === true || c.duration === undefined ? {} : { duration: c.duration }),
+		};
 	return undefined;
 }
 
@@ -636,6 +642,13 @@ export function assistantBlocks(content: AssistantContent): Block[] {
 /** The slot of live content that shows nothing, such as a tool call between text blocks. */
 function emptyLiveBlock(): Block {
 	return { kind: "text", text: "" };
+}
+
+/** Stamp the live thinking block at `contentIndex` with the time its `thinking_end` carried (same block object: a replacement remounts the stream). */
+function setLiveThinkingDuration(contentIndex: number, duration: number): void {
+	const block = state.live.blocks[contentIndex];
+	if (block?.kind !== "thinking" || block.duration === duration) return;
+	setState("live", "blocks", contentIndex, "duration", duration);
 }
 
 /** Live blocks for a message seeded mid-stream, keyed by contentIndex (deltas address blocks by index); dense, with an empty block where the content shows nothing. */
@@ -790,6 +803,9 @@ export function applyEvent(e: WireSessionEvent): void {
 					break;
 				case "thinking_start":
 					ensureLiveBlock(ev.contentIndex, "thinking");
+					break;
+				case "thinking_end":
+					if (ev.duration !== undefined) setLiveThinkingDuration(ev.contentIndex, ev.duration);
 					break;
 				case "text_delta":
 				case "thinking_delta": {

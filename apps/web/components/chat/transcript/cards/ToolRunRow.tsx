@@ -9,6 +9,7 @@ import {
 	type Component,
 } from "solid-js";
 import { expandThinkingBlocks, hideThinkingBlock } from "../../../../chat/display-prefs";
+import { thinkingHeader } from "../../../../chat/thinking-duration";
 import { callRunning, type Run, type WaitRunLookup } from "../../../../chat/tool-runs";
 import { state, type ToolItem } from "../../../../state";
 import { formatDurationMs } from "../../../../usage/usage";
@@ -61,7 +62,7 @@ export const ToolRunRow: Component<{
 			? []
 			: props.run.thinking.flatMap((block) => {
 					const view = thinkingView(block.text);
-					return view === null ? [] : [view];
+					return view === null ? [] : [{ text: view, duration: block.duration }];
 				}),
 	);
 	const running = () => props.run.tools.filter((tool) => callRunning(tool, props.waitRuns));
@@ -133,7 +134,7 @@ export const ToolRunRow: Component<{
 						{/* Folded thinking first: consumed assistant messages always precede the run's calls. */}
 						<Show when={open()}>
 							<For each={thinking()}>
-								{(view) => {
+								{(thought) => {
 									const { opened, onToggle, onClick } = createLazyOpen(expandThinkingBlocks());
 									return (
 										<details
@@ -142,9 +143,9 @@ export const ToolRunRow: Component<{
 											onToggle={onToggle}
 											onClick={onClick}
 										>
-											<summary>thinking</summary>
+											<summary>{thinkingHeader(thought.duration)}</summary>
 											<Show when={opened()}>
-												<Markdown src={view} />
+												<Markdown src={thought.text} />
 											</Show>
 										</details>
 									);

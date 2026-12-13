@@ -83,6 +83,61 @@ describe("streamed deltas (slim message_update frames)", () => {
 		});
 	});
 
+	test("a timed thinking_end stamps the live block in place", async () => {
+		setState("settingsModel", {
+			tabs: [
+				{ id: "display", groups: [{ items: [{ path: "display.smoothStreaming", value: false }] }] },
+			],
+		} as never);
+		applyEvent(assistantStart);
+		applyEvent({
+			type: "message_update",
+			assistantMessageEvent: { type: "thinking_start", contentIndex: 0 },
+		});
+		applyEvent(delta(0, "hm", "thinking"));
+		await tick();
+		const block = state.live.blocks[0];
+		expect(block).toMatchObject({ kind: "thinking", text: "hm" });
+
+		applyEvent({
+			type: "message_update",
+			assistantMessageEvent: { type: "thinking_end", contentIndex: 0, duration: 4200 },
+		});
+		// Same object: the header updates without remounting the streaming block.
+		expect(state.live.blocks[0]).toBe(block);
+		expect(state.live.blocks[0]).toMatchObject({ kind: "thinking", duration: 4200 });
+	});
+
+	test("a thinking_end without a measured time leaves the live block untimed", async () => {
+		applyEvent(assistantStart);
+		applyEvent({
+			type: "message_update",
+			assistantMessageEvent: { type: "thinking_start", contentIndex: 0 },
+		});
+		applyEvent({
+			type: "message_update",
+			assistantMessageEvent: { type: "thinking_end", contentIndex: 0 },
+		});
+		expect(state.live.blocks[0]).toMatchObject({ kind: "thinking" });
+		expect(state.live.blocks[0]?.duration).toBeUndefined();
+	});
+
+	test("message_end commits the settled thinking duration", async () => {
+		applyEvent(assistantStart);
+		applyEvent({
+			type: "message_end",
+			message: {
+				role: "assistant",
+				content: [{ type: "thinking", thinking: "hm", duration: 3100 }],
+			} as unknown as AgentMessage,
+		});
+		const last = state.items.at(-1);
+		expect(last).toMatchObject({
+			kind: "assistant",
+			blocks: [{ kind: "thinking", text: "hm", duration: 3100 }],
+		});
+	});
+
 	test("a late joiner primed mid-reply keeps the partial blocks and appends later deltas", async () => {
 		setState("settingsModel", {
 			tabs: [

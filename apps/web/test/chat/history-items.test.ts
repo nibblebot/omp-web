@@ -146,6 +146,26 @@ describe("createHistoryBuilder", () => {
 		);
 		expect(old).not.toHaveProperty("startedAt");
 	});
+
+	test("keeps a thinking block's measured duration, and leaves it off narration presented as text", () => {
+		const built = createHistoryBuilder().append([
+			msg({
+				role: "assistant",
+				content: [
+					{ type: "thinking", thinking: "plan", duration: 4200 },
+					{ type: "thinking", thinking: "narration", duration: 900, narration: true },
+					{ type: "text", text: "done" },
+				],
+				timestamp: 2_000,
+			}),
+		]);
+		const [item] = built.items;
+		expect(item?.kind === "assistant" ? item.blocks : []).toEqual([
+			{ kind: "thinking", text: "plan", duration: 4200 },
+			{ kind: "text", text: "narration" },
+			{ kind: "text", text: "done" },
+		]);
+	});
 });
 
 function aborted(content: unknown[] = []): AgentMessage {
