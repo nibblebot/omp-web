@@ -98,7 +98,8 @@ export default defineConfig(({ command }) => ({
 		emptyOutDir: true,
 		// Mermaid's diagram engines are lazy chunks (elk alone is 1.4 MB minified) that only
 		// load when an ask form draws a diagram; the default 500 kB warning would fail the
-		// warning-free build. All other chunks stay under the default.
+		// warning-free build. Everything else keeps a guard: entryChunkBudget warns when the
+		// entry chunk passes the budget below, so raising this limit never lifts it.
 		chunkSizeWarningLimit: 1600,
 	},
 }));
