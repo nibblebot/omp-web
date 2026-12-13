@@ -6,7 +6,7 @@ import type { GoalModeState } from "@oh-my-pi/pi-coding-agent/goals/state";
 import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session-events";
 import type { WireAgentEnd as SdkWireAgentEnd } from "@oh-my-pi/pi-coding-agent/session/loop-end-wire";
 import type { SessionStats } from "@oh-my-pi/pi-coding-agent/session/agent-session-types";
-import type { FileEntry } from "@oh-my-pi/pi-coding-agent/session/session-entries";
+import type { FileEntry, SessionSpend } from "@oh-my-pi/pi-coding-agent/session/session-entries";
 import type { AvailableSlashCommandSource } from "@oh-my-pi/pi-coding-agent/slash-commands/available-commands";
 import type { TodoPhase } from "@oh-my-pi/pi-coding-agent/tools";
 import type { Capability } from "./browser-ui-contract";
@@ -1745,6 +1745,13 @@ export interface WireBtwRecord extends WireBtwTurn {
 }
 
 /**
+ * Session stats as the web consumes them: the SDK's {@link SessionStats} plus the spend the
+ * session held when it was forked (`SessionManager.getForkBaseline`, SDK 19.4.0), which its
+ * counters start from zero above. Additive over the SDK shape; absent on an unforked session.
+ */
+export type WebSessionStats = SessionStats & { forkBaseline?: SessionSpend };
+
+/**
  * Session-scoped frames as the server composes them, before broadcastTo
  * stamps the session handle. A bare omp-session sends them unstamped; the
  * fleet edge adds the roster workspace id as `scope` when proxying.
@@ -1755,7 +1762,7 @@ export type SessionScopedFrame =
 	// byte-bounded sequential frames (`final: false` … `final: true`) that the
 	// client accumulates until the `final` chunk completes the series.
 	| { type: "history"; messages: AgentMessage[]; final?: boolean }
-	| { type: "state"; state: WebSessionState; stats?: SessionStats }
+	| { type: "state"; state: WebSessionState; stats?: WebSessionStats }
 	| { type: "event"; event: WireSessionEvent }
 	// Live output of an in-flight bash/python call (streamId = the client's
 	// bash-item id); broadcast session-scoped so every tab stays consistent.

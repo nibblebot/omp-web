@@ -72,6 +72,8 @@ export const BOOT_SETTING_PATHS: readonly string[] = [
 	"error.notify",
 	"ask.notify",
 	"btw.inject",
+	// The sidebar usage widget's auto-refresh period follows this row.
+	"usage.refreshInterval",
 ];
 
 // What the full model reflects. It loads on first use (the sheets and the palette), not at attach,

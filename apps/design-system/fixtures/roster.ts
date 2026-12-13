@@ -778,6 +778,78 @@ export const accountUsageReports: UsageReport[] = [
 	},
 ];
 
+/**
+ * Google AI Ultra: one pooled monthly allowance per account, with each model's share of the usage so
+ * far (SDK 19.6.0 `UsageLimit.modelUsages`), the shape pi-ai's google-ai-ultra adapter emits.
+ */
+export const ultraUsageReports: UsageReport[] = [
+	{
+		provider: "google-ai-ultra",
+		fetchedAt: USAGE_NOW,
+		limits: [
+			{
+				id: "monthly",
+				label: "Monthly allowance",
+				scope: { provider: "google-ai-ultra", windowId: "monthly" },
+				window: { id: "monthly", label: "Monthly", resetsAt: USAGE_NOW + 6 * DAY },
+				amount: { unit: "percent", used: 42, limit: 100, usedFraction: 0.42 },
+				status: "ok",
+				modelUsages: [
+					{ modelId: "gemini-3-pro", usedPercentage: 62 },
+					{ modelId: "gemini-3-flash", usedPercentage: 23 },
+					{ modelId: "gemini-3-pro-image", usedPercentage: 15 },
+				],
+			},
+		],
+		metadata: { email: "joshua@example.com" },
+	},
+];
+
+/**
+ * Reports synthesized from retry-after refusals for a provider with no usage endpoint (pi-ai
+ * `blockUsageReports`): one account blocked on a model until its stated reset, and an unblocked
+ * sibling of the same pool. Their amount is a blocked/not stand-in (unit `unknown`), not a quota
+ * share, and the sibling's 0% must not read as a usable percent bar.
+ */
+export const retryAfterUsageReports: UsageReport[] = [
+	{
+		provider: "github-copilot",
+		fetchedAt: USAGE_NOW,
+		limits: [
+			{
+				id: "retry-after:claude-sonnet-4",
+				label: "claude-sonnet-4",
+				scope: { provider: "github-copilot", modelId: "claude-sonnet-4" },
+				window: { id: "retry-after", label: "Retry-after", resetsAt: USAGE_NOW + 2 * 60 * MIN },
+				amount: { usedFraction: 1, unit: "unknown" },
+				status: "exhausted",
+			},
+		],
+		notes: [
+			"From retry-after refusals: an account reads exhausted until the provider's stated reset.",
+		],
+		metadata: { email: "joshua@example.com" },
+	},
+	{
+		provider: "github-copilot",
+		fetchedAt: USAGE_NOW,
+		limits: [
+			{
+				id: "retry-after:claude-sonnet-4",
+				label: "claude-sonnet-4",
+				scope: { provider: "github-copilot", modelId: "claude-sonnet-4" },
+				window: { id: "retry-after", label: "Retry-after" },
+				amount: { usedFraction: 0, unit: "unknown" },
+				status: "ok",
+			},
+		],
+		notes: [
+			"From retry-after refusals: an account reads exhausted until the provider's stated reset.",
+		],
+		metadata: { email: "sam@example.com" },
+	},
+];
+
 /** WorktreeDeleteInfo: clean, merged, linked worktree; the dialog offers branch deletion. */
 export const worktreeInfoClean: WorktreeDeleteInfo = {
 	type: "worktree_delete_info",

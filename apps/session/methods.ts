@@ -45,6 +45,7 @@ import { listLoginProviders, signOutLogins } from "./login";
 import { parseSwitchLevel } from "./model-switch-levels";
 import { holdWebDefaults } from "./default-pins";
 import type { SessionEntry } from "./session-entry";
+import { webSessionStats } from "./session-stats";
 import {
 	dropHeldQueue,
 	holdQueuedMessages,
@@ -959,7 +960,7 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 		abortEval: async (entry) => {
 			entry.session.abortEval();
 		},
-		getSessionStats: async (entry) => entry.session.getSessionStats(),
+		getSessionStats: async (entry) => webSessionStats(entry.session),
 		// As the SDK's login pickers list them (rpc-mode.ts get_login_providers): a provider listed
 		// only from a later date shows before then only when it already holds a credential here.
 		getLoginProviders: async () => listLoginProviders(deps.authStorage),

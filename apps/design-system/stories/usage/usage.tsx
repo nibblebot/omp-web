@@ -1,8 +1,17 @@
 import { SessionStatsDialog } from "../../../web/components/usage/SessionStatsDialog";
 import { UsageLimitsDialog } from "../../../web/components/usage/UsageLimitsDialog";
 import { setState } from "../../../web/state";
-import { contextBreakdown, sessionStatsSummary } from "../../fixtures/overlays";
-import { accountUsageReports, rosterUsageReports } from "../../fixtures/roster";
+import {
+	contextBreakdown,
+	sessionStatsAccounting,
+	sessionStatsSummary,
+} from "../../fixtures/overlays";
+import {
+	accountUsageReports,
+	retryAfterUsageReports,
+	rosterUsageReports,
+	ultraUsageReports,
+} from "../../fixtures/roster";
 import { answerCalls, answerRoutes } from "../../session";
 import { defineStory } from "../../registry";
 
@@ -26,6 +35,18 @@ export default [
 				seed: () =>
 					answerCalls({
 						getSessionStats: () => sessionStatsSummary,
+						getContextBreakdown: () => contextBreakdown,
+						getToolSchemas: () => [],
+					}),
+				render: (ctx) => <SessionStatsDialog onClose={ctx.close} />,
+			},
+			{
+				name: "Usage accounting",
+				description:
+					"Server-reported AI credits with calls that missed their billing frame, Kiro's billed credits, calls without token counts, and the spend this session held when it was forked (earlier spend).",
+				seed: () =>
+					answerCalls({
+						getSessionStats: () => sessionStatsAccounting,
 						getContextBreakdown: () => contextBreakdown,
 						getToolSchemas: () => [],
 					}),
@@ -91,6 +112,30 @@ export default [
 				description:
 					"Each account headed by its subscription plan as the TUI's /usage labels it (Max 20x, Pro), and two API-key accounts with no email or account id, told apart by the stored credential they were fetched with.",
 				seed: () => answerRoutes({ "GET /ctl/usage": () => accountUsageReports }),
+				render: (ctx) => <UsageLimitsDialog onClose={ctx.close} />,
+			},
+			{
+				name: "Session AI credits",
+				description:
+					"The TUI /usage dashboard's session meter above the provider reports: server-reported AI credits, marked as a lower bound when calls missed their billing frame.",
+				seed: () => {
+					setState("stats", sessionStatsAccounting);
+					answerRoutes({ "GET /ctl/usage": () => rosterUsageReports });
+				},
+				render: (ctx) => <UsageLimitsDialog onClose={ctx.close} />,
+			},
+			{
+				name: "Google AI Ultra shares",
+				description:
+					"One pooled monthly allowance with each model's share of the usage so far, as SDK 19.6.0 reports it: a stacked share bar and a per-model legend below the allowance.",
+				seed: () => answerRoutes({ "GET /ctl/usage": () => ultraUsageReports }),
+				render: (ctx) => <UsageLimitsDialog onClose={ctx.close} />,
+			},
+			{
+				name: "Retry-after blocks",
+				description:
+					"Usage synthesized from retry-after refusals for a provider without a usage endpoint: the blocked account reads blocked until its reset and the unblocked sibling available, both without a percent bar or a dash amount.",
+				seed: () => answerRoutes({ "GET /ctl/usage": () => retryAfterUsageReports }),
 				render: (ctx) => <UsageLimitsDialog onClose={ctx.close} />,
 			},
 			{

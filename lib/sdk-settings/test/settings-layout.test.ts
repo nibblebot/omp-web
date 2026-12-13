@@ -50,6 +50,15 @@ describe("settings layout manifest", () => {
 		}
 	});
 
+	test("usage.refreshInterval is visible under Providers > Services", () => {
+		// The fleet now applies it to its auth storage, and the web sidebar's timer follows the value.
+		expect(Object.hasOwn(HIDDEN_SETTING_PATHS, "usage.refreshInterval")).toBe(false);
+		const services = model.tabs
+			.find((tab) => tab.id === "providers")
+			?.groups.find((group) => group.name === "Services");
+		expect(services?.items.map((item) => item.path)).toContain("usage.refreshInterval");
+	});
+
 	test("every manifest section exists in the host for its tab", () => {
 		for (const [tab, sections] of Object.entries(TAB_SECTION_ORDER)) {
 			const groups = new Set(

@@ -24,7 +24,6 @@ import {
 	restartSharedBrowser,
 } from "@oh-my-pi/pi-coding-agent/tools/browser/shared-daemon";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
-import type { SessionStats } from "@oh-my-pi/pi-coding-agent/session/agent-session-types";
 import { buildAvailableSlashCommands } from "@oh-my-pi/pi-coding-agent/slash-commands/available-commands";
 import { cfgTaskAgentModelOverrides } from "@oh-my-pi/pi-coding-agent/task/settings";
 import { cfgComputerEnabled } from "@oh-my-pi/pi-coding-agent/tools/settings";
@@ -34,10 +33,12 @@ import {
 	type DaemonInfo,
 	type ModelRoleCatalogEntry,
 	type WebSessionState,
+	type WebSessionStats,
 } from "#lib/wire/protocol";
 import type { SessionConfig } from "./config";
 import { planReviewWaiting } from "./review-plan";
 import type { SessionEntry } from "./session-entry";
+import { webSessionStats } from "./session-stats";
 import { activeModelPreset } from "./model-role-pin";
 import { broadcast, broadcastTo } from "./client-delivery";
 import { openDialogIds } from "./ui-context";
@@ -131,7 +132,7 @@ export interface DaemonBroker {
 	 * `stats`, when the caller already read `getSessionStats()` for the same frame, supplies the
 	 * context figure: that call computes it, so reading it again would recount the history.
 	 */
-	buildStateSnapshot(entry: SessionEntry, stats?: SessionStats): WebSessionState;
+	buildStateSnapshot(entry: SessionEntry, stats?: WebSessionStats): WebSessionState;
 	broadcastState(entry: SessionEntry, withStats?: boolean): Promise<void>;
 	broadcastAvailableCommands(entry: SessionEntry): Promise<void>;
 	/** Log tail (or head) of one roster entry's service. */
@@ -244,7 +245,7 @@ export function createDaemonBroker(deps: DaemonBrokerDeps): DaemonBroker {
 		}));
 	}
 
-	function buildStateSnapshot(entry: SessionEntry, stats?: SessionStats): WebSessionState {
+	function buildStateSnapshot(entry: SessionEntry, stats?: WebSessionStats): WebSessionState {
 		const session = entry.session;
 		const presetNames = getModelPresetNames(session.settings);
 		const taskOverride = cfgTaskAgentModelOverrides.get(session.settings).task;
@@ -300,7 +301,7 @@ export function createDaemonBroker(deps: DaemonBrokerDeps): DaemonBroker {
 	}
 
 	async function broadcastState(entry: SessionEntry, withStats = false): Promise<void> {
-		const stats = withStats ? entry.session.getSessionStats() : undefined;
+		const stats = withStats ? webSessionStats(entry.session) : undefined;
 		broadcastTo(entry.handle, { type: "state", state: buildStateSnapshot(entry, stats), stats });
 	}
 

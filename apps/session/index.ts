@@ -84,6 +84,7 @@ import { retireComposerPrediction } from "./composer-methods";
 import { createWebMethods } from "./methods";
 import { BOOT_HANDLE, type SessionEntry } from "./session-entry";
 import { createSessionChangeGate } from "./session-change-gate";
+import { webSessionStats } from "./session-stats";
 import { unwatchSkills } from "./skill-methods";
 import { loginWithCallbacks } from "./login";
 import {
@@ -337,7 +338,7 @@ function primingFrames(
 	commands: AvailableSlashCommand[] | null,
 ): Array<ServerFrame> {
 	// Read once: the stats compute the context figure the state frame carries too.
-	const stats = entry.session.getSessionStats();
+	const stats = webSessionStats(entry.session);
 	return [
 		{
 			type: "hello_ok",
@@ -1459,7 +1460,7 @@ if (config.callbackUrl !== undefined) {
 					// the fleet's recorded lastSessionFile.
 					const entry = bootEntry;
 					if (sessionControl !== null && entry !== null) {
-						const stats = entry.session.getSessionStats();
+						const stats = webSessionStats(entry.session);
 						sessionControl.publish("control", {
 							type: "state",
 							state: daemonBroker.buildStateSnapshot(entry, stats),

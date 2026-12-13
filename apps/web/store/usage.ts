@@ -9,14 +9,12 @@ import { ctlError } from "./settings";
  * fleet control plane (GET /ctl/usage), mirrored into state.usage* with
  * single-flight refresh semantics. Usage is provider-account data,
  * not session data, so it needs neither the browser socket nor an attached
- * session. The SDK caches provider /usage for ~5min upstream (with jitter),
- * so the only periodic caller is the sidebar widget, re-running
- * refreshUsageReports() USAGE_AUTO_REFRESH_MS after the last fetch settled;
+ * session. The SDK caches provider /usage for `usage.refreshInterval` (5
+ * minutes by default, off for no background polls; the fleet applies it to its
+ * auth storage), so the only periodic caller is the sidebar widget, re-running
+ * refreshUsageReports() after that interval from the last fetch settled;
  * everything else refreshes on mount or on user action and reads the mirror.
  */
-
-/** Auto-refresh period, matching the SDK's upstream usage cache. */
-export const USAGE_AUTO_REFRESH_MS = 5 * 60_000;
 
 /** localStorage key for the Phase 12 roster-sidebar usage widget toggle. */
 const USAGE_SIDEBAR_KEY = "omp.sidebarUsage";

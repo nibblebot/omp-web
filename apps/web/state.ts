@@ -13,7 +13,6 @@ import type { AdvisorItem } from "./store/slices/advisor";
 import type { AgentMessageItem } from "./store/slices/agent-message";
 import type { CustomMessageItem } from "./store/slices/custom-message";
 import type { JobNotifyItem } from "./store/slices/job-notify";
-import type { SessionStats } from "@oh-my-pi/pi-coding-agent/session/agent-session-types";
 import type { UsageReport } from "@oh-my-pi/pi-ai";
 import type { TextAttachment } from "./prompt/attachments";
 import { batch } from "solid-js";
@@ -41,6 +40,7 @@ import type {
 	ServerFrame,
 	SettingsModel,
 	WebSessionState,
+	WebSessionStats,
 	WireGithubWatch,
 	WireToolLive,
 } from "#lib/wire/protocol";
@@ -521,7 +521,7 @@ export const [state, setState] = createStore({
 	} | null,
 	// --- Server-pushed extras ---
 	availableCommands: [] as AvailableSlashCommand[],
-	stats: null as SessionStats | null,
+	stats: null as WebSessionStats | null,
 	subagents: new ReactiveMap<string, SubagentInfo>() as Map<string, SubagentInfo>,
 	// The attached session's running background jobs and their widget glances (`job_widgets` frames); see store/job-widgets.ts.
 	jobWidgets: createJobWidgetsState(),
@@ -850,7 +850,7 @@ export function loadHistory(messages: AgentMessage[]): void {
 	loadBtwNotes();
 }
 
-function applyState(s: WebSessionState, stats?: SessionStats): void {
+function applyState(s: WebSessionState, stats?: WebSessionStats): void {
 	// Open the review sheet only on the false→true edge, so a re-broadcast does not reopen a dismissed sheet.
 	// Only while the plan feature is on: its sheet is not mounted otherwise, so opening it would leave an empty modal layer.
 	const reviewOpened =
@@ -2188,7 +2188,7 @@ export {
 export { checkSession, signIn, signOut } from "./store/auth";
 export { isUserStopped } from "./store/user-stopped";
 export { refreshSettings, updateSetting } from "./store/settings";
-export { refreshUsageReports, setSidebarUsage, USAGE_AUTO_REFRESH_MS } from "./store/usage";
+export { refreshUsageReports, setSidebarUsage } from "./store/usage";
 export {
 	changeThemeLinked,
 	changeThemeMode,

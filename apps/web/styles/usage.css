@@ -193,6 +193,59 @@ button.plan-badge {
 	gap: var(--space-4);
 	font-variant-numeric: tabular-nums;
 }
+/* Per-model share of a pooled allowance (Google AI Ultra): a stacked bar plus its legend. */
+.usage-shares {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+}
+.usage-shares-bar {
+	display: flex;
+	height: 6px;
+	border-radius: var(--r-sm);
+	overflow: hidden;
+	background: var(--panel-2);
+}
+.usage-shares-seg {
+	height: 100%;
+}
+.usage-shares-seg--0 {
+	background: var(--breakdown-1);
+}
+.usage-shares-seg--1 {
+	background: var(--breakdown-2);
+}
+.usage-shares-seg--2 {
+	background: var(--breakdown-3);
+}
+.usage-shares-seg--3 {
+	background: var(--breakdown-4);
+}
+.usage-shares-seg--4 {
+	background: var(--breakdown-5);
+}
+.usage-shares-seg--5 {
+	background: var(--breakdown-6);
+}
+.usage-shares-legend {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-2) var(--space-4);
+	color: var(--muted-2);
+	font-size: var(--fs-sm);
+}
+.usage-shares-legend-item {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
+	white-space: nowrap;
+}
+.usage-shares-swatch {
+	width: 8px;
+	height: 8px;
+	border-radius: var(--r-xs);
+	flex: none;
+}
 .usage-note {
 	color: var(--muted-2);
 	font-size: var(--fs-sm);

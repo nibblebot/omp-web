@@ -479,4 +479,6 @@ export const LIVE_SETTING_TRACE: Readonly<Record<string, string>> = {
 	"searxng.endpoint": "web/search/providers/searxng.ts:400,498",
 	"secrets.enabled": "sdk.ts:5448,5000 (+cfgSystemPromptInputs listener sdk.ts:6150)",
 	"auth.unpausedProviders": "config/model-settings.ts:107; session/auth-broker-config.ts:323",
+	"usage.refreshInterval":
+		"session/auth-broker-config.ts:318,326 (fleet auth storage settings sync)",
 };

@@ -1,5 +1,6 @@
 import type { UsageLimit, UsageReport } from "@oh-my-pi/pi-ai";
 import type { UsageItem } from "@oh-my-pi/pi-coding-agent/modes/view-model/overlays/usage-row";
+import type { WebSessionStats } from "#lib/wire/protocol";
 import { formatTokens } from "./context";
 
 /**
@@ -153,6 +154,49 @@ export function formatUnitAmount(amount: { used?: number; limit?: number; unit: 
 	return amount.limit !== undefined ? `${used} / ${v(amount.limit)}${suffix}` : `${used}${suffix}`;
 }
 
+/** Server-reported AI credits over a session or a fork baseline (pi-catalog `Usage.aiu`, SDK `AiuTotals`). */
+export interface AiuLike {
+	/** Charge in nano-AI credits (1e9 nano-AIU = 1 AI credit = $0.01). */
+	nano: number;
+	/** Calls whose billing frame never arrived: the credits are a lower bound. */
+	unknownCalls: number;
+}
+
+/**
+ * AI credits at `digits` decimals, a trailing `+` when some calls reported no billing frame, as the
+ * SDK's `formatAiuCredits` prints the status line and `/session` ("1.2345+"). Its local copy keeps
+ * the runtime SDK out of the page bundle.
+ */
+export function formatAiuCredits(aiu: AiuLike, digits = 4): string {
+	return `${(aiu.nano / 1e9).toFixed(digits)}${aiu.unknownCalls > 0 ? "+" : ""}`;
+}
+
+/** Earlier spend a forked session inherited (pi-coding-agent `SessionSpend`). */
+export interface ForkSpendLike {
+	/** Dollars this session's own calls spent before the fork. */
+	own: number;
+	/** Dollars its subagent tree spent before the fork. */
+	subagents: number;
+	/** AI credits the same calls reported. */
+	aiu?: AiuLike;
+}
+
+/**
+ * A fork's earlier spend, brackets as the status line shows it: "$1.7500 · 0.5000+ cr", or the
+ * credits alone when the session inherited no dollars. Empty when there is nothing to bill.
+ */
+export function formatForkBaseline(spend: ForkSpendLike): string {
+	const held = spend.own + spend.subagents;
+	return [held ? `$${held.toFixed(4)}` : "", spend.aiu ? `${formatAiuCredits(spend.aiu)} cr` : ""]
+		.filter((part) => part !== "")
+		.join(" · ");
+}
+
+/** A billed credit amount (Kiro's `Usage.credits`), grouped with up to 4 decimals, as the SDK's `/session` prints it. */
+export function formatCreditAmount(value: number): string {
+	return value.toLocaleString("en-US", { maximumFractionDigits: 4 });
+}
+
 /**
  * Percent of a limit used, clamped to 0..100, for drawing its bar; undefined
  * when the report gives no usable ratio (an uncapped budget), which draws no
@@ -198,6 +242,30 @@ export function resolveElapsedFraction(limit: UsageLimit, nowMs: number): number
 		return undefined;
 	if (typeof resetsAt !== "number" || !Number.isFinite(resetsAt)) return undefined;
 	return Math.max(0, Math.min(1, 1 - (resetsAt - nowMs) / durationMs));
+}
+
+/** pi-ai's window id for rows synthesized from retry-after refusals (`blockUsageReports`). */
+export const RETRY_AFTER_WINDOW_ID = "retry-after";
+
+/**
+ * True for a limit synthesized from a retry-after refusal rather than a provider usage probe: its
+ * `usedFraction` (1 blocked, 0 not) is a stand-in, so it draws no quota bar or percent.
+ */
+export function isRetryAfterLimit(limit: UsageLimit): boolean {
+	return limit.window?.id === RETRY_AFTER_WINDOW_ID;
+}
+
+/**
+ * State of a retry-after row for its amount line: an account with a stated reset reads "blocked
+ * until reset", an unblocked sibling of the same report reads "available".
+ */
+export function retryAfterState(limit: UsageLimit): "blocked" | "available" {
+	return limit.window?.resetsAt === undefined ? "available" : "blocked";
+}
+
+/** One model's share of a pooled allowance: "gemini-3-pro: 62%" (the TUI's `formatModelShare`). */
+export function formatModelShare(share: { modelId: string; usedPercentage: number }): string {
+	return `${share.modelId}: ${share.usedPercentage}%`;
 }
 
 /** Brand whose logo marks a provider account in the sidebar usage panel. */
@@ -251,6 +319,25 @@ export function formatTurnStamp(ms: number, nowMs: number): string {
 
 const MINUTE_MS = 60_000;
 
+/** `usage.refreshInterval` values and the web auto-refresh period each means; `off` disables it. */
+const USAGE_REFRESH_INTERVAL_MS = {
+	"30s": 30_000,
+	"1m": 60_000,
+	"5m": 300_000,
+	off: null,
+} as const;
+
+/**
+ * Web usage auto-refresh period for a `usage.refreshInterval` value, or null when polling is off.
+ * The SDK defaults to 5 minutes, so an absent (settings not loaded yet) or unknown value keeps
+ * that period rather than stopping the timer.
+ */
+export function usageRefreshIntervalMs(value: unknown): number | null {
+	return value === "30s" || value === "1m" || value === "5m" || value === "off"
+		? USAGE_REFRESH_INTERVAL_MS[value]
+		: USAGE_REFRESH_INTERVAL_MS["5m"];
+}
+
 /**
  * Time left until a window resets, floored, two units at most: "3d 4h",
  * "1h 35m", "12m", "<1m"; "now" once the reset time has passed (the report is
@@ -301,11 +388,79 @@ export function usageAccountTitle(report: UsageReport): string {
 
 /** Hover text for one limit bar: its label, percent used, and local reset time. */
 export function usageLimitTitle(limit: UsageLimit): string {
-	const frac = resolveUsedFraction(limit);
 	const parts = [limit.label];
+	if (isRetryAfterLimit(limit)) {
+		// The row's 0/1 fraction is a blocked/not stand-in, not a quota share: name the state instead.
+		const resetsAt = limit.window?.resetsAt;
+		if (resetsAt === undefined) parts.push("available");
+		else {
+			parts.push("blocked by a retry-after refusal");
+			parts.push(`resets ${new Date(resetsAt).toLocaleString()}`);
+		}
+		return parts.join(" · ");
+	}
+	const frac = resolveUsedFraction(limit);
 	if (frac !== undefined) parts.push(`${Math.round(frac * 100)}% used`);
 	const resetsAt = limit.window?.resetsAt;
 	if (resetsAt !== undefined)
 		parts.push(`${limit.window?.resetLabel ?? "resets"} ${new Date(resetsAt).toLocaleString()}`);
 	return parts.join(" · ");
+}
+
+/**
+ * Session stats dialog's Overview key figures, in display order: totals, estimated cost,
+ * server-reported AI credits, the spend a fork inherited, context, and message counts.
+ */
+export function sessionStatsFigures(stats: WebSessionStats): Array<[string, string]> {
+	const figures: Array<[string, string]> = [
+		["total tokens", formatTokens(stats.tokens.total)],
+		["cost", `$${stats.cost.toFixed(4)}`],
+	];
+	if (stats.aiu) figures.push(["AI credits (reported)", formatAiuCredits(stats.aiu)]);
+	if (stats.forkBaseline) figures.push(["earlier spend", formatForkBaseline(stats.forkBaseline)]);
+	figures.push(
+		["context", stats.contextUsage ? `${stats.contextUsage.percent.toFixed(1)}%` : "n/a"],
+		["messages", String(stats.totalMessages)],
+		["tool calls", String(stats.toolCalls)],
+	);
+	return figures;
+}
+
+/**
+ * Session stats dialog's detail rows: message and token totals, then the meters a dollar or token
+ * total cannot show: calls whose token counts or billing frame never arrived, and Kiro's billed
+ * credits (cost, committed cost and ACU).
+ */
+export function sessionStatsDetails(stats: WebSessionStats): Array<[string, string]> {
+	const rows: Array<[string, string]> = [
+		["user / assistant", `${stats.userMessages} / ${stats.assistantMessages}`],
+		["input tokens", formatTokens(stats.tokens.input)],
+		["output tokens", formatTokens(stats.tokens.output)],
+		["reasoning tokens", formatTokens(stats.tokens.reasoning)],
+		[
+			"cache read / write",
+			`${formatTokens(stats.tokens.cacheRead)} / ${formatTokens(stats.tokens.cacheWrite)}`,
+		],
+		["premium requests", String(stats.premiumRequests)],
+	];
+	if (stats.tokensMissingCalls) {
+		rows.push(["calls without token counts", stats.tokensMissingCalls.toLocaleString("en-US")]);
+	}
+	if (stats.aiu && stats.aiu.unknownCalls > 0) {
+		rows.push(["calls without billing frame", stats.aiu.unknownCalls.toLocaleString("en-US")]);
+	}
+	if (stats.credits) {
+		rows.push(
+			["credits", formatCreditAmount(stats.credits.cost)],
+			["committed credits", formatCreditAmount(stats.credits.committedCost)],
+			["committed ACU", formatCreditAmount(stats.credits.acuCost)],
+		);
+	}
+	if (stats.contextUsage) {
+		rows.push([
+			"context used",
+			`${formatTokens(stats.contextUsage.tokens)} / ${formatTokens(stats.contextUsage.contextWindow)}`,
+		]);
+	}
+	return rows;
 }

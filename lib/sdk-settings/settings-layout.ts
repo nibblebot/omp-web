@@ -151,9 +151,6 @@ export const HIDDEN_SETTING_PATHS: Readonly<Record<string, true>> = {
 	// The backend choices come from the live session's extension runner (the TUI fills them in,
 	// modes/controllers/selector-controller.ts:867) and a change is pushed to it there (:530).
 	"todo.backend": true,
-	// Applied by the auth-storage settings sync (session/auth-broker-config.ts:318), which runs only
-	// when the SDK owns the auth storage (sdk.ts:6146); omp-session supplies its own.
-	"usage.refreshInterval": true,
 	// The TUI's event controller writes the captions (modes/controllers/event-controller.ts:2451);
 	// the web transcript draws none.
 	"display.stepSummaries": true,

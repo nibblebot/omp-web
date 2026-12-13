@@ -24,6 +24,7 @@ import type {
 	SkillDetail,
 	SkillSummary,
 	ToolBriefInfo,
+	WebSessionStats,
 } from "#lib/wire/protocol";
 
 export const T0 = Date.parse("2026-10-09T10:00:00Z");
@@ -761,6 +762,19 @@ export const sessionStatsSummary: SessionStats = {
 	premiumRequests: 0,
 	cost: 3.42,
 	contextUsage: { tokens: 84_310, contextWindow: 200_000, percent: 42.2 },
+};
+
+/**
+ * WebSessionStats: a Copilot/Kiro session whose spend is partly unknown: server-reported AI credits
+ * (some calls missed their billing frame), Kiro's billed credits, calls that reported no token
+ * counts, and the dollars and credits the session held when it was forked.
+ */
+export const sessionStatsAccounting: WebSessionStats = {
+	...sessionStatsSummary,
+	tokensMissingCalls: 3,
+	aiu: { nano: 2_345_678_900, unknownCalls: 2 },
+	credits: { cost: 12.5, committedCost: 10.25, acuCost: 2.75 },
+	forkBaseline: { own: 1.75, subagents: 0.5, aiu: { nano: 500_000_000, unknownCalls: 1 } },
 };
 
 /** ContextUsageBreakdown: SessionStatsDialog's context section, anchored to the last provider response. */

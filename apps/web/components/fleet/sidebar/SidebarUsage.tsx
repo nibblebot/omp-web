@@ -2,7 +2,8 @@ import { createEffect, For, onMount, Show, untrack, type Component } from "solid
 import type { UsageLimit, UsageReport } from "@oh-my-pi/pi-ai";
 import { createNow } from "../../../activities/clock";
 import { isPageVisible } from "../../../page-visibility";
-import { refreshUsageReports, state, USAGE_AUTO_REFRESH_MS } from "../../../state";
+import { refreshUsageReports, state } from "../../../state";
+import { settingValue } from "../../../store/settings";
 import {
 	formatTimeRemaining,
 	formatUnitAmount,
@@ -11,6 +12,8 @@ import {
 	usageAccountTitle,
 	usageBrand,
 	usageLimitTitle,
+	usageRefreshIntervalMs,
+	type UsageBrand,
 } from "../../../usage/usage";
 import { BRAND_LOGOS } from "../../ui/brand-logos";
 import { RefreshIcon } from "../../ui/icons";
@@ -83,13 +86,16 @@ const UsageBar: Component<{ limit: UsageLimit; now: number }> = (props) => {
  * (bar: that limit; logo or account: the account);
  * warning and exhausted limits tint their bar. Shares the modal's GET
  * /ctl/usage fetch through the usage store slice. While mounted it refreshes
- * USAGE_AUTO_REFRESH_MS after the last fetch settled (any caller's), on a
+ * after the `usage.refreshInterval` period (5 minutes while the setting has not
+ * loaded, never when it is off) from the last fetch settled (any caller's), on a
  * first mount that finds nothing fetched yet, and on the header button, whose
  * ring drains toward the next automatic refresh and stays empty while one is
  * in flight. A refresh over existing data keeps the bars on screen.
  */
 export const SidebarUsage: Component = () => {
 	const now = createNow(CLOCK_TICK_MS);
+	/** Auto-refresh period from the session/fleet setting; null when polling is off. */
+	const refreshMs = () => usageRefreshIntervalMs(settingValue("usage.refreshInterval"));
 	onMount(() => {
 		// Fire on mount only when no fetch has landed, failed, or is already in flight.
 		if (state.usageReports === null && !state.usageLoading && !state.usageError)
@@ -98,20 +104,24 @@ export const SidebarUsage: Component = () => {
 	// Auto-refresh only for a tab someone looks at; the clock's first tick after the tab returns finds a stale
 	// fetch and refreshes it. Nobody asked for this one, so it goes out as a background refresh.
 	createEffect(() => {
+		const period = refreshMs();
 		const at = state.usageRefreshedAt;
 		if (
+			period !== null &&
 			at !== null &&
 			!state.usageLoading &&
-			now() >= at + USAGE_AUTO_REFRESH_MS &&
+			now() >= at + period &&
 			isPageVisible()
 		)
 			untrack(() => refreshUsageReports({ background: true }));
 	});
-	/** Fraction of the countdown left: 1 just after a fetch settles, 0 while one is in flight. */
+	/** Fraction of the countdown left: 1 just after a fetch settles (and while polling is off), 0 while one is in flight. */
 	const remaining = () => {
+		const period = refreshMs();
 		const at = state.usageRefreshedAt;
+		if (period === null) return 1;
 		if (at === null || state.usageLoading) return 0;
-		return Math.max(0, Math.min(1, (at + USAGE_AUTO_REFRESH_MS - now()) / USAGE_AUTO_REFRESH_MS));
+		return Math.max(0, Math.min(1, (at + period - now()) / period));
 	};
 	/** First load has nothing to show yet, so the body says so; later loads keep the bars. */
 	const firstLoad = () => state.usageLoading && state.usageReports === null;

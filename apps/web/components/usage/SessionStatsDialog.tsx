@@ -1,8 +1,12 @@
 import { createSignal, For, onMount, Show, type Component } from "solid-js";
-import type { SessionStats } from "@oh-my-pi/pi-coding-agent/session/agent-session-types";
 import type { ContextUsageBreakdown } from "@oh-my-pi/pi-coding-agent/session/agent-session-types";
-import { TOOL_BRIEF_DESCRIPTION_CHARS, type ToolBriefInfo } from "#lib/wire/protocol";
+import {
+	TOOL_BRIEF_DESCRIPTION_CHARS,
+	type ToolBriefInfo,
+	type WebSessionStats,
+} from "#lib/wire/protocol";
 import { formatTokens } from "../../usage/context";
+import { sessionStatsDetails, sessionStatsFigures } from "../../usage/usage";
 import { call, setState, state } from "../../state";
 import { runManualCompact } from "../../store/compaction";
 import { reportError } from "../../store/toasts";
@@ -41,7 +45,7 @@ export const SessionStatsDialog: Component<{ onClose: () => void }> = (props) =>
 
 	onMount(() => {
 		void call("getSessionStats")
-			.then((stats) => setState("stats", stats as SessionStats))
+			.then((stats) => setState("stats", stats as WebSessionStats))
 			.catch(reportError);
 		// Phase 9: /context parity, per-category token breakdown.
 		void call("getContextBreakdown")
@@ -77,18 +81,7 @@ export const SessionStatsDialog: Component<{ onClose: () => void }> = (props) =>
 						{(s) => (
 							<>
 								<dl class="stats-figures">
-									<For
-										each={[
-											["total tokens", formatTokens(s().tokens.total)],
-											["cost", `$${s().cost.toFixed(4)}`],
-											[
-												"context",
-												s().contextUsage ? `${s().contextUsage!.percent.toFixed(1)}%` : "n/a",
-											],
-											["messages", String(s().totalMessages)],
-											["tool calls", String(s().toolCalls)],
-										]}
-									>
+									<For each={sessionStatsFigures(s())}>
 										{([label, value]) => (
 											<div class="stats-figure">
 												<dt>{label}</dt>
@@ -99,27 +92,7 @@ export const SessionStatsDialog: Component<{ onClose: () => void }> = (props) =>
 								</dl>
 								<table class="stats-table">
 									<tbody>
-										<For
-											each={[
-												["user / assistant", `${s().userMessages} / ${s().assistantMessages}`],
-												["input tokens", formatTokens(s().tokens.input)],
-												["output tokens", formatTokens(s().tokens.output)],
-												["reasoning tokens", formatTokens(s().tokens.reasoning)],
-												[
-													"cache read / write",
-													`${formatTokens(s().tokens.cacheRead)} / ${formatTokens(s().tokens.cacheWrite)}`,
-												],
-												["premium requests", String(s().premiumRequests)],
-												...(s().contextUsage
-													? [
-															[
-																"context used",
-																`${formatTokens(s().contextUsage!.tokens)} / ${formatTokens(s().contextUsage!.contextWindow)}`,
-															],
-														]
-													: []),
-											]}
-										>
+										<For each={sessionStatsDetails(s())}>
 											{([k, v]) => (
 												<tr>
 													<td class="stats-key">{k}</td>
