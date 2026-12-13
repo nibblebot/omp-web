@@ -551,6 +551,14 @@
 	padding-left: var(--space-5);
 	border-left: 2px solid var(--border);
 }
+/* A notice that saved a file (the /handoff --local brief): its download action, under the text. */
+.msg-notice-download {
+	margin-top: var(--space-2);
+}
+.msg-notice-download button {
+	font-size: var(--fs-sm);
+	padding: var(--space-1) var(--space-4);
+}
 .thinking-block {
 	color: var(--muted);
 	border-left: 2px solid var(--border);

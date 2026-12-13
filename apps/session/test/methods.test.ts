@@ -1087,6 +1087,7 @@ describe("READ_ONLY classification", () => {
 		deleteManagedSkill: true,
 		deleteModelPreset: true,
 		dropImages: true,
+		downloadHandoffBrief: true,
 		exportDownload: true,
 		followUp: true,
 		freshSession: true,

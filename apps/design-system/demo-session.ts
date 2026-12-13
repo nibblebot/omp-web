@@ -351,6 +351,12 @@ function sessionCalls(): CallHandlers {
 		getIntegrationMentions: () => ({ entries: screenIntegrationMentions }),
 		getPromptCacheStatus: () => promptCacheFixture("warm"),
 		getQueuedMessages: () => ({ steering: [], followUp: [] }),
+		// The saved /handoff --local brief: the fake edge answers the download route from
+		// fixtures/embeds by basename, so a visitor's Download brief button saves the sample.
+		downloadHandoffBrief: () => ({
+			path: "/tmp/omp-demo-sessions/handoff-brief.md",
+			clientFilename: "session-demo-handoff-brief.md",
+		}),
 		// A `/compact` sent with the follow-up key mid-turn: the demo has no compaction to run, so it is accepted and nothing queues.
 		queueCompaction: () => undefined,
 		setSessionName: (args) => {

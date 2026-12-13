@@ -53,6 +53,12 @@ export interface SessionEntry {
 	/** The slash command currently running; its reply notices carry it as `command` (CMD-09). */
 	activeCommand: string | null;
 	/**
+	 * Host path of the last `/handoff --local` brief this session saved. Set from the
+	 * SDK's own notice and cleared when a new transcript replaces the one it describes;
+	 * the browser downloads it through `downloadHandoffBrief`, never with its own path.
+	 */
+	handoffBriefPath?: string;
+	/**
 	 * Collab host state: the live adapter (null when not live), the start-in-flight flag,
 	 * and the reason collab last could not run (shown to clients until the next start).
 	 */

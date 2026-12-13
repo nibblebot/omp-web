@@ -26,6 +26,7 @@ import {
 	type WireAssistantMessageEvent,
 	type WireAsyncFrame,
 	type WireGithubWatch,
+	type WireNoticeDownload,
 	type WireSessionEvent,
 	type WireToolLive,
 } from "#lib/wire/protocol";
@@ -926,16 +927,25 @@ export function detachConsumer(consumer: ClientConsumer, reason: string): void {
 /**
  * Surface operator-facing text as the existing notice event frame. While a
  * slash command runs, its replies carry the command as `command` (CMD-09).
+ * A notice that saved a file adds `download`; the file is fetched through the
+ * session's `downloadHandoffBrief`, so no path rides the wire.
  */
 export function notifyEvent(
 	entry: SessionEntry,
 	message: string,
 	level: "info" | "warning" | "error" = "info",
+	download?: WireNoticeDownload,
 ): void {
 	const command = entry.activeCommand;
 	broadcastTo(entry.handle, {
 		type: "event",
-		event: { type: "notice", level, message, ...(command ? { command } : {}) },
+		event: {
+			type: "notice",
+			level,
+			message,
+			...(command ? { command } : {}),
+			...(download ? { download } : {}),
+		},
 	});
 }
 

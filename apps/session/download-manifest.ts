@@ -11,6 +11,9 @@
 // - SDK dumps: `exportToHtml`, `formatSessionAsText`, `dumpLlmRequestToTmpDir`,
 //   `dumpSessionArchiveToTmpDir` (run by the session methods; this
 //   module only authorizes + names their outputs).
+// - The `/handoff --local` brief: the SDK saved it as a session artifact
+//   (`downloadHandoffBrief` copies the path the session recorded, so the
+//   artifact the user is told to attach survives the download).
 // - Scoped lineage rules: `isAdvisorTranscriptName` (lib/session-files/
 //   export-sessions.ts) for advisor detection; the `__advisor*.jsonl` vs
 //   other-`*.jsonl`-is-subagent rule shared with the log tailer.
@@ -27,6 +30,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
 	closeSync,
+	copyFileSync,
 	fstatSync,
 	lstatSync,
 	openSync,
@@ -52,6 +56,12 @@ import type { SessionEntry } from "./session-entry";
 
 /** Additive download kinds. */
 export type DownloadKind = "html" | "html-themed" | "text" | "request" | "archive";
+
+/**
+ * Kinds `resolveDownloadPath` names: the exports the session stages, plus the
+ * `/handoff --local` brief the session itself saved (an artifact, not an export).
+ */
+export type JailedDownloadKind = DownloadKind | "handoff";
 
 /** DownloadManifestArgs DTO. */
 export interface DownloadManifestArgs {
@@ -222,12 +232,13 @@ interface KindFilename {
 	ext: string;
 }
 
-const KIND_FILENAME: Record<DownloadKind, KindFilename> = {
+const KIND_FILENAME: Record<JailedDownloadKind, KindFilename> = {
 	html: { suffix: "", ext: ".html" },
 	"html-themed": { suffix: "-themed", ext: ".html" },
 	text: { suffix: "", ext: ".txt" },
 	request: { suffix: "-llm-request", ext: ".json" },
 	archive: { suffix: "-archive", ext: ".zip" },
+	handoff: { suffix: "-handoff-brief", ext: ".md" },
 };
 
 function insideRoots(canonical: string, roots: readonly string[]): boolean {
@@ -247,7 +258,7 @@ function insideRoots(canonical: string, roots: readonly string[]): boolean {
  * unavailable (not found / not a file), forbidden (jail escape).
  */
 export function resolveDownloadPath(
-	kind: DownloadKind,
+	kind: JailedDownloadKind,
 	opts: { sessionId: string; serverPath: string; roots: readonly string[] },
 ): { serverPath: string; clientFilename: string } {
 	if (!opts.serverPath) {
@@ -347,10 +358,12 @@ export interface DownloadBulkServeDeps {
 }
 
 /**
- * Export files staged under tmpdir for one pending bulk fetch (html,
- * html-themed, text, request, archive), keyed by the canonical path the client
- * receives. This session owns those files: a fetch deletes its file once the
- * transfer ends, and leftovers are swept on the next export and at shutdown.
+ * Files staged under tmpdir for one pending bulk fetch (html, html-themed,
+ * text, request, archive, and the /handoff --local brief), keyed by the
+ * canonical path the client receives. This session owns those files: a fetch
+ * deletes its file once the transfer ends, and leftovers are swept on the next
+ * export and at shutdown. The brief is staged as a copy, so its source
+ * artifact is never deleted here.
  */
 const stagedExports = new Set<string>();
 /** Staged paths whose transfer is streaming now; sweeps leave them alone. */
@@ -650,5 +663,46 @@ export function createDownloadMethods(deps: DownloadMethodsDeps) {
 			throw err;
 		}
 	};
-	return { downloadManifest, exportDownload };
+	/**
+	 * Authorize the `/handoff --local` brief this session saved and stage a copy
+	 * for one transfer. The path comes from the session's own notice
+	 * (`entry.handoffBriefPath`), never from the browser; the source is
+	 * realpath-jailed before it is read. The staged copy is deleted after the
+	 * fetch, so the saved brief itself survives a download (it is a session
+	 * artifact `/new` tells the user to attach, not a one-shot export).
+	 */
+	const downloadHandoffBrief = async (entry: SessionEntry) => {
+		const source = entry.handoffBriefPath;
+		if (source === undefined || source === "") {
+			throw new ExportError(
+				"unavailable",
+				"No /handoff --local brief is saved in this session. Run /handoff --local first.",
+			);
+		}
+		const { sessionId } = deps.manifestDeps(entry);
+		const roots = deps.roots(entry);
+		const brief = resolveDownloadPath("handoff", { sessionId, serverPath: source, roots });
+		const staged = join(tmpdir(), `omp-handoff-${randomUUID()}.md`);
+		try {
+			copyFileSync(brief.serverPath, staged);
+		} catch {
+			throw new ExportError(
+				"unavailable",
+				"The saved /handoff --local brief is no longer readable.",
+			);
+		}
+		try {
+			const served = resolveDownloadPath("handoff", { sessionId, serverPath: staged, roots });
+			stagedExports.add(served.serverPath);
+			return { path: served.serverPath, clientFilename: served.clientFilename };
+		} catch (err) {
+			try {
+				unlinkSync(staged);
+			} catch {
+				// Already gone.
+			}
+			throw err;
+		}
+	};
+	return { downloadManifest, exportDownload, downloadHandoffBrief };
 }

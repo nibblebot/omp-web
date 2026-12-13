@@ -54,4 +54,24 @@ describe("forwarded command echo and reply (jx0b, CMD-09)", () => {
 		expect(html).not.toContain("msg-notice-reply");
 		expect(html).toContain("Fresh session; provider state reset.");
 	});
+
+	test("a saved /handoff --local brief offers its download", () => {
+		const html = render(
+			notice({
+				message:
+					"Local handoff: /home/joshua/.omp/sessions/project/sess/brief.md\nReview it, then use /new.",
+				command: "/handoff",
+				download: "handoff-brief",
+			}),
+		);
+		expect(html).toContain("msg-notice-download");
+		expect(html).toContain("Download brief");
+		// The host path stays display text; the action asks the session for the file.
+		expect(html).toContain("/home/joshua/.omp/sessions/project/sess/brief.md");
+	});
+
+	test("a notice that saved nothing has no download action", () => {
+		const html = render(notice({ message: "Handoff committed in place.", command: "/handoff" }));
+		expect(html).not.toContain("Download brief");
+	});
 });

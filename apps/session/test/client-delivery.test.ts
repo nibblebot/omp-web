@@ -10,6 +10,7 @@ import {
 	broadcast,
 	broadcastAnswer,
 	detachConsumer,
+	notifyEvent,
 	ringAfter,
 	sendPaced,
 	sendTo,
@@ -21,6 +22,7 @@ import {
 	wakeDrainWaiter,
 	type ClientConsumer,
 } from "../client-delivery";
+import type { SessionEntry } from "../session-entry";
 
 /** A socket stand-in that records what is sent and closed; `buffered` and `sendResult` are the knobs. */
 interface FakeSocket {
@@ -316,5 +318,36 @@ describe("stall rule", () => {
 		startKeepalive({ sweepMs: 100, stallMs: 150 });
 		jest.advanceTimersByTime(2000);
 		expect(idle.socket.closes).toEqual([]);
+	});
+});
+
+describe("notice frames", () => {
+	test("a notice that saved a file carries its command and download marker", () => {
+		const { socket } = attach();
+		const entry = { handle: "s1", activeCommand: "/handoff" } as unknown as SessionEntry;
+		notifyEvent(entry, "Local handoff: /tmp/brief.md\nReview it.", "info", "handoff-brief");
+		const frame = parsed(socket.sent[0]!).frame;
+		expect(frame).toMatchObject({
+			type: "event",
+			event: {
+				type: "notice",
+				level: "info",
+				command: "/handoff",
+				download: "handoff-brief",
+				message: "Local handoff: /tmp/brief.md\nReview it.",
+			},
+		});
+	});
+
+	test("an ordinary notice carries no download field", () => {
+		const { socket } = attach();
+		const entry = { handle: "s1", activeCommand: null } as unknown as SessionEntry;
+		notifyEvent(entry, "Fresh session; provider state reset.");
+		const frame = parsed(socket.sent[0]!).frame;
+		expect(frame).toMatchObject({
+			type: "event",
+			event: { type: "notice", level: "info", message: "Fresh session; provider state reset." },
+		});
+		expect(frame.type === "event" && "download" in frame.event).toBe(false);
 	});
 });

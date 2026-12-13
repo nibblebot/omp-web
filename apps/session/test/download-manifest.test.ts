@@ -475,3 +475,117 @@ describe("download_bulk read-time jails", () => {
 		expect(serve.failures[0]?.error.message).toContain("64 MiB bulk cap");
 	});
 });
+
+describe("/handoff --local brief download", () => {
+	/** A session that saved `brief`; the download takes the path from here, never from args. */
+	function briefEntry(sessionsDir: string, sessionId: string, brief?: string): SessionEntry {
+		const sessionFile = join(sessionsDir, `${sessionId}.jsonl`);
+		writeFileSync(sessionFile, "{}\n");
+		return {
+			...(brief !== undefined ? { handoffBriefPath: brief } : {}),
+			session: {},
+		} as unknown as SessionEntry;
+	}
+
+	function briefMethods(sessionsDir: string, sessionId: string, roots?: readonly string[]) {
+		return createDownloadMethods({
+			manifestDeps: () => liveInputs(sessionId, { sessionsDir }),
+			roots: () => roots ?? [sessionsDir, realpathSync(tmpdir())],
+		});
+	}
+
+	test("serves a staged copy and leaves the saved brief for /new", async () => {
+		const sessionsDir = tempDir("omp-handoff-sessions-");
+		const sessionId = "sess-handoff";
+		const artifactDir = join(sessionsDir, sessionId);
+		mkdirSync(artifactDir);
+		const brief = join(artifactDir, "brief.md");
+		const text = "# Local handoff\n\nAttach me in the new session.\n";
+		writeFileSync(brief, text);
+		const entry = briefEntry(sessionsDir, sessionId, brief);
+		const tmp = realpathSync(tmpdir());
+
+		const result = await briefMethods(sessionsDir, sessionId).downloadHandoffBrief(entry);
+		expect(result.clientFilename).toBe(`session-${sessionId}-handoff-brief.md`);
+		expect(result.path.startsWith(tmp + sep)).toBe(true);
+		expect(result.path).not.toBe(brief);
+		expect(readFileSync(result.path, "utf8")).toBe(text);
+
+		const served = bulkServe(result.path, sessionsDir, "corr-handoff");
+		await served.run([sessionsDir, tmp]);
+		expect(served.failures).toEqual([]);
+		expect(served.uploaded()).toBe(1);
+		// The transfer deletes its staged copy, never the artifact /new points at.
+		expect(existsSync(result.path)).toBe(false);
+		expect(existsSync(brief)).toBe(true);
+	});
+
+	test("a path argument from the browser is ignored; the session's brief is served", async () => {
+		const sessionsDir = tempDir("omp-handoff-args-sessions-");
+		const outsideDir = tempDir("omp-handoff-args-outside-");
+		const sessionId = "sess-args";
+		const artifactDir = join(sessionsDir, sessionId);
+		mkdirSync(artifactDir);
+		const brief = join(artifactDir, "brief.md");
+		writeFileSync(brief, "the session's brief\n");
+		const secret = join(outsideDir, "secret.md");
+		writeFileSync(secret, "not yours\n");
+		const entry = briefEntry(sessionsDir, sessionId, brief);
+		const download = briefMethods(sessionsDir, sessionId).downloadHandoffBrief as unknown as (
+			entry: SessionEntry,
+			args: unknown[],
+		) => Promise<{ path: string; clientFilename: string }>;
+
+		const result = await download(entry, [secret]);
+		expect(readFileSync(result.path, "utf8")).toBe("the session's brief\n");
+		// Shutdown deletes the staged copy only; the artifact stays for /new.
+		discardAllStagedExports();
+		expect(existsSync(result.path)).toBe(false);
+		expect(existsSync(brief)).toBe(true);
+	});
+
+	test("the jail refuses a brief outside the authorized roots", async () => {
+		const sessionsDir = tempDir("omp-handoff-jail-sessions-");
+		const outsideDir = tempDir("omp-handoff-jail-outside-");
+		const outside = join(outsideDir, "brief.md");
+		writeFileSync(outside, "escaped\n");
+		const entry = briefEntry(sessionsDir, "sess-jail", outside);
+
+		await expect(
+			briefMethods(sessionsDir, "sess-jail", [sessionsDir]).downloadHandoffBrief(entry),
+		).rejects.toMatchObject({ code: "forbidden" });
+	});
+
+	test("the jail refuses a symlinked brief that resolves outside the roots", async () => {
+		const sessionsDir = tempDir("omp-handoff-link-sessions-");
+		const outsideDir = tempDir("omp-handoff-link-outside-");
+		const sessionId = "sess-link";
+		const artifactDir = join(sessionsDir, sessionId);
+		mkdirSync(artifactDir);
+		const outside = join(outsideDir, "brief.md");
+		writeFileSync(outside, "escaped\n");
+		const link = join(artifactDir, "brief.md");
+		symlinkSync(outside, link);
+
+		await expect(
+			briefMethods(sessionsDir, sessionId, [sessionsDir]).downloadHandoffBrief(
+				briefEntry(sessionsDir, sessionId, link),
+			),
+		).rejects.toMatchObject({ code: "forbidden" });
+	});
+
+	test("a brief that disappeared and a session with no brief are typed unavailable", async () => {
+		const sessionsDir = tempDir("omp-handoff-missing-sessions-");
+		const methods = briefMethods(sessionsDir, "sess-missing");
+
+		await expect(
+			methods.downloadHandoffBrief(
+				briefEntry(sessionsDir, "sess-missing", join(sessionsDir, "gone.md")),
+			),
+		).rejects.toMatchObject({ code: "unavailable" });
+
+		await expect(
+			methods.downloadHandoffBrief(briefEntry(sessionsDir, "sess-missing")),
+		).rejects.toThrow(/Run \/handoff --local first/);
+	});
+});

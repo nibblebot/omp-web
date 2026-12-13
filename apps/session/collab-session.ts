@@ -51,6 +51,7 @@ import type { SessionConfig } from "./config";
 import type { DaemonBroker } from "./daemon-broker";
 import { installPlanReviewHandler } from "./review-plan";
 import { executeCompaction } from "./compaction-adapter";
+import { localHandoffBriefPath } from "./handoff-brief";
 import { awaitYield, compactionStillApplies } from "./queued-compaction";
 import { BOOT_HANDLE, type SessionEntry } from "./session-entry";
 import { transcriptHistoryFrames } from "./transcript-history";
@@ -312,7 +313,13 @@ export function createCollabSession(deps: CollabSessionDeps): CollabSession {
 			sessionManager: session.sessionManager,
 			settings: session.settings,
 			cwd: session.sessionManager.getCwd(),
-			output: (text) => notifyEvent(entry, text),
+			output: (text) => {
+				// `/handoff --local` prints the path it saved (the SDK's saveLocalHandoff):
+				// remember it for the download action and tell the browser what the notice is.
+				const brief = localHandoffBriefPath(text);
+				if (brief !== null) entry.handoffBriefPath = brief;
+				notifyEvent(entry, text, "info", brief !== null ? "handoff-brief" : undefined);
+			},
 			refreshCommands: () => deps.broker.broadcastAvailableCommands(entry),
 			// No plugin-state reloader is wired in the web host; re-advertising the
 			// command list is the observable part of the reload.

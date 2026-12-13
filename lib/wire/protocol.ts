@@ -1138,6 +1138,9 @@ export type WebMethodName =
 	| "downloadManifest"
 	| "dumpSessionArchive"
 	| "exportDownload"
+	// Args none; answers `{ path, clientFilename }` for the saved /handoff --local brief,
+	// staged under the download jail. The session names the file, never the browser.
+	| "downloadHandoffBrief"
 	| "getJobTree"
 	| "getJobDetail"
 	| "getPromptCacheStatus"
@@ -1799,12 +1802,36 @@ export interface WireAdvisorCatchupEnd {
 }
 
 /**
+ * A file a notice offers as a download (`downloadHandoffBrief` names it; the
+ * path stays in the session process, so a browser never sends one).
+ */
+export type WireNoticeDownload = "handoff-brief";
+
+/**
+ * `notice` as it crosses the wire: the SDK's level/message/source, the
+ * forwarded command's name when one is running (CMD-09), and the additive
+ * `download` a notice that saved a file adds.
+ */
+export interface WireNotice {
+	type: "notice";
+	level: "info" | "warning" | "error";
+	message: string;
+	/** The SDK's origin tag on its own notices; absent from the session's. */
+	source?: string;
+	/** A forwarded command's reply carries it (CMD-09); the SDK notice type lacks it. */
+	command?: string;
+	/** The session saved a file this notice names; the browser asks it for the file. */
+	download?: WireNoticeDownload;
+}
+
+/**
  * SDK session event as shipped in an `event` frame: `message_update` slimmed to
  * a delta, `tool_execution_update` to the card's appended text, `turn_end` and
  * `agent_end` without their repeated messages (`agent_pause` rides as a flagged `agent_end`),
  * and the advisor catch-up markers carrying only their advisor names.
  * Tool-result `message_start` / `message_end` events are not shipped
- * (`tool_execution_end` carries the result).
+ * (`tool_execution_end` carries the result); `notice` is the wire's own shape
+ * above.
  */
 export type WireSessionEvent =
 	| Exclude<
@@ -1817,7 +1844,8 @@ export type WireSessionEvent =
 					| "agent_end"
 					| "agent_pause"
 					| "advisor_catchup_start"
-					| "advisor_catchup_end";
+					| "advisor_catchup_end"
+					| "notice";
 			}
 	  >
 	| WireMessageUpdate
@@ -1825,7 +1853,8 @@ export type WireSessionEvent =
 	| WireTurnEnd
 	| WireAgentEnd
 	| WireAdvisorCatchupStart
-	| WireAdvisorCatchupEnd;
+	| WireAdvisorCatchupEnd
+	| WireNotice;
 
 /** One remembered-approval choice of an `approve` ui_request (mirrors the SDK's ExtensionApprovalGrant). */
 export interface UiApprovalGrant {

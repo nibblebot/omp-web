@@ -346,6 +346,24 @@ const stories: Story[] = [
 					/>
 				),
 			},
+			{
+				name: "Saved /handoff --local brief",
+				description:
+					"The SDK's saved continuation brief: the notice names the host path, and the download action asks the session for that file through the jailed download route.",
+				render: () => (
+					<NoticeCard
+						item={{
+							kind: "notice",
+							id: 56,
+							level: "info",
+							command: "/handoff",
+							download: "handoff-brief",
+							message:
+								"Local handoff: /home/joshua/.omp/sessions/-home-joshua-src-omp-web/2026-08-14T09-12-04/brief.md\nReview it, then use /new in the same workspace and attach that file. No model was called; the original session is unchanged.",
+						}}
+					/>
+				),
+			},
 		],
 	}),
 	defineStory({

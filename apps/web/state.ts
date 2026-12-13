@@ -43,6 +43,7 @@ import type {
 	WebSessionState,
 	WebSessionStats,
 	WireGithubWatch,
+	WireNoticeDownload,
 	WireToolLive,
 } from "#lib/wire/protocol";
 import {
@@ -267,7 +268,15 @@ export type ChatItem =
 	| AgentMessageItem
 	| JobNotifyItem
 	| CustomMessageItem
-	| { kind: "notice"; id: number; level: string; message: string; command?: string }
+	| {
+			kind: "notice";
+			id: number;
+			level: string;
+			message: string;
+			command?: string;
+			/** The session saved a file this notice names (`downloadHandoffBrief`); the card offers it as a download. */
+			download?: WireNoticeDownload;
+	  }
 	| BtwNoteItem;
 
 export type ToolItem = Extract<ChatItem, { kind: "tool" }>;

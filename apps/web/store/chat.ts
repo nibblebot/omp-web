@@ -1087,12 +1087,15 @@ export function applyEvent(e: WireSessionEvent): void {
 		}
 		case "notice":
 			// `command` tags a forwarded command's reply (CMD-09); the SDK notice type lacks it.
+			// `download` marks a file the session saved (the /handoff --local brief): the card
+			// offers it, and the session authorizes the file when the browser asks.
 			pushItem({
 				kind: "notice",
 				id: nextId++,
 				level: e.level,
 				message: e.message,
 				command: "command" in e && typeof e.command === "string" ? e.command : undefined,
+				download: e.download === "handoff-brief" ? "handoff-brief" : undefined,
 			});
 			if (e.level === "error") {
 				// finding #P1: an error notice firing is a status message.

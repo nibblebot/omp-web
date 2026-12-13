@@ -164,8 +164,17 @@ const PROGRESS_INTERVAL_MS = 100;
 /** Received chunks are folded into the Blob each time this many bytes pile up, so the chunk array never holds the whole file. */
 const BLOB_FOLD_BYTES = 4 * 1024 * 1024;
 
-/** Stream one fleet-proxied download to an anchor save. Never buffers whole-archive twice. */
-async function streamToAnchor(res: Response, filename: string): Promise<number> {
+/**
+ * Stream one fleet-proxied download to an anchor save. Never buffers
+ * whole-archive twice. `report` receives the running byte count when the
+ * caller tracks progress (the consent dialog's); a notice's own download
+ * passes none and saves quietly.
+ */
+async function streamToAnchor(
+	res: Response,
+	filename: string,
+	report?: (received: number) => void,
+): Promise<number> {
 	const reader = res.body?.getReader();
 	if (!reader) {
 		const blob = await res.blob();
@@ -190,10 +199,9 @@ async function streamToAnchor(res: Response, filename: string): Promise<number> 
 				pendingBytes = 0;
 			}
 			const now = performance.now();
-			if (now - lastProgressAt >= PROGRESS_INTERVAL_MS) {
+			if (report !== undefined && now - lastProgressAt >= PROGRESS_INTERVAL_MS) {
 				lastProgressAt = now;
-				if (progress()?.phase === "fetching")
-					setProgress({ phase: "fetching", receivedBytes: received });
+				report(received);
 			}
 		}
 	}
@@ -235,16 +243,28 @@ async function produceServerPath(
 	return { serverPath: out.path, clientFilename: out.clientFilename ?? "session-download" };
 }
 
-/** Fetch one fleet-proxied file and save it; verifies bytes before any success signal. */
+/** Keep the consent dialog's fetching line current while the transfer runs. */
+function reportDownloadProgress(received: number): void {
+	if (progress()?.phase === "fetching") setProgress({ phase: "fetching", receivedBytes: received });
+}
+
+/**
+ * Fetch one fleet-proxied file and save it; verifies bytes before any success
+ * signal. `track` folds the bytes into the consent dialog's progress; a
+ * notice's own download passes false and reports by toast instead.
+ */
 async function fetchProxied(
 	workspaceId: string,
 	serverPath: string,
 	filename: string,
+	track: boolean,
 ): Promise<number> {
-	if (progressAbort) progressAbort.abort();
 	const controller = new AbortController();
-	progressAbort = controller;
-	setProgress({ phase: "fetching", receivedBytes: 0 });
+	if (track) {
+		if (progressAbort) progressAbort.abort();
+		progressAbort = controller;
+		setProgress({ phase: "fetching", receivedBytes: 0 });
+	}
 	const res = await authedFetch(
 		`/ctl/sessions/${encodeURIComponent(workspaceId)}/download?path=${encodeURIComponent(serverPath)}`,
 		{ signal: controller.signal },
@@ -254,7 +274,7 @@ async function fetchProxied(
 		const code = errorCodeOf(res, bodyText);
 		throw failureWithCode(failureMessage(code, `Download failed (HTTP ${res.status}).`), code);
 	}
-	const bytes = await streamToAnchor(res, filename);
+	const bytes = await streamToAnchor(res, filename, track ? reportDownloadProgress : undefined);
 	if (bytes <= 0) throw failureWithCode("Download completed with no bytes; retry.", "retryable");
 	return bytes;
 }
@@ -275,7 +295,12 @@ async function runDownload(kind: WebDownloadKind, consent: DownloadConsent): Pro
 		}
 		setProgress({ phase: "producing" });
 		const produced = await produceServerPath(kind, consent);
-		const bytes = await fetchProxied(workspaceId, produced.serverPath, produced.clientFilename);
+		const bytes = await fetchProxied(
+			workspaceId,
+			produced.serverPath,
+			produced.clientFilename,
+			true,
+		);
 		setProgress({ phase: "done", filename: produced.clientFilename, bytes });
 	} catch (err) {
 		const code = failureCodeOf(err);
@@ -341,6 +366,25 @@ export function downloadRequest(): void {
 /** Download the main-plus-worker archive (dumpSessionArchiveToTmpDir zip). */
 export function downloadArchive(opts?: { includeAdvisor?: boolean; includeBtw?: boolean }): void {
 	void openDownloadConsent("archive", opts);
+}
+
+/**
+ * Save the brief `/handoff --local` wrote. The session names the file it saved
+ * (`downloadHandoffBrief`), so no path comes from the browser, and the bytes
+ * ride the same fleet-proxied, realpath-jailed route as every download. There
+ * is no consent dialog: the user just asked for this brief, so it saves at
+ * once and reports by toast.
+ */
+export async function downloadHandoffBrief(): Promise<void> {
+	try {
+		const out = asExportPath(await call("downloadHandoffBrief", [], 30_000));
+		if (!out) throw new Error("The session did not offer the handoff brief.");
+		const filename = out.clientFilename ?? "handoff-brief.md";
+		const bytes = await fetchProxied(workspaceIdOrThrow(), out.path, filename, false);
+		pushToast(`Saved ${filename} (${bytes} bytes).`);
+	} catch (err) {
+		pushToast(`Download failed: ${err instanceof Error ? err.message : String(err)}`);
+	}
 }
 
 /** Copy the plain-text transcript to the clipboard (deliberate permission handling). */

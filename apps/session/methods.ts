@@ -410,7 +410,12 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 		return bracketSessionChange(
 			entry,
 			kind !== "branch",
-			(result) => result.cancelled,
+			(result) => {
+				// The saved `/handoff --local` brief describes the transcript being replaced;
+				// a download action from the old one must not reach it after the swap.
+				if (!result.cancelled) entry.handoffBriefPath = undefined;
+				return result.cancelled;
+			},
 			() => swapTranscript(entry, kind, arg),
 		);
 	}
