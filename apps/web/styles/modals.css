@@ -631,6 +631,7 @@ button.picker-row.kbd-active {
 	overflow-wrap: anywhere;
 }
 .ask-bar-cancel,
+.ask-bar-decline,
 .ask-bar-nav,
 .ask-bar-next {
 	padding: var(--space-1) var(--space-3);
@@ -1374,6 +1375,7 @@ button.picker-row.kbd-active {
    44px; the crumb separator keeps a 44px-wide target. */
 @media (pointer: coarse), (max-width: 767px) {
 	.ask-bar-cancel,
+	.ask-bar-decline,
 	.ask-bar-nav,
 	.ask-bar-next,
 	.ask-tab,
@@ -1383,6 +1385,7 @@ button.picker-row.kbd-active {
 		min-height: 44px;
 	}
 	.ask-bar-cancel,
+	.ask-bar-decline,
 	.ask-bar-nav,
 	.ask-bar-next {
 		min-width: 44px;

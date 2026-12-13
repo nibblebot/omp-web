@@ -343,8 +343,9 @@ function logEnded(kind: BrowserUiCapability, id: string, err: unknown): void {
 
 /**
  * The whole ExtensionUIContext over the dialog subset in `base`: select, confirm, input,
- * editor, askDialog, formDialog, approve and notify pass through untouched (a base without
- * `formDialog` leaves the ask tool on its field-by-field fallback).
+ * editor, askDialog, formDialog, declinableFormDialog, approve and notify pass through
+ * untouched (a base without `formDialog` leaves the ask tool on its field-by-field fallback,
+ * and one without `declinableFormDialog` leaves MCP elicitations on a plain form).
  *
  * Every other hook is presentation or terminal-only. Extensions written for the SDK's terminal
  * and remote hosts call them whenever `ctx.hasUI` is true, often from un-awaited async code,
@@ -369,7 +370,15 @@ export function wrapTerminalHooks(
 	entry: SessionEntry,
 	base: Pick<
 		ExtensionUIContext,
-		"select" | "confirm" | "input" | "editor" | "askDialog" | "formDialog" | "approve" | "notify"
+		| "select"
+		| "confirm"
+		| "input"
+		| "editor"
+		| "askDialog"
+		| "formDialog"
+		| "declinableFormDialog"
+		| "approve"
+		| "notify"
 	>,
 	owner: string = TERMINAL_HOOKS_OWNER,
 ): ExtensionUIContext {
@@ -429,6 +438,7 @@ export function wrapTerminalHooks(
 		editor: base.editor,
 		askDialog: base.askDialog,
 		formDialog: base.formDialog,
+		declinableFormDialog: base.declinableFormDialog,
 		approve: base.approve,
 		notify: base.notify,
 		get theme() {

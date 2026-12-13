@@ -554,6 +554,22 @@ describe("AskForm markup", () => {
 		expect(html).not.toContain("note on Redis");
 	});
 
+	test("only a declinable form draws Decline, beside the cancel path", async () => {
+		const { params } = await load(`<form><input name="x"></form>`);
+		const plain = renderToString(() => createComponent(AskForm, { id: "ui9", params }));
+		expect(plain).not.toContain("Decline");
+
+		const html = renderToString(() =>
+			createComponent(AskForm, { id: "ui9", params: { ...params, declinable: true } }),
+		);
+		expect(html).toContain('class="ask-bar-decline');
+		expect(html).toMatch(
+			/<button[^>]*type="button"[^>]*class="ask-bar-decline[^"]*"[^>]*>Decline<\/button>/,
+		);
+		// Closing it stays a cancel: the header keeps its Cancel action.
+		expect(html).toContain("Cancel");
+	});
+
 	test("a picture that is not a data: URI is never given to an <img>", async () => {
 		const { params } = await load(`<form><input name="x"></form>`);
 		const hostile: UiFormParams = {

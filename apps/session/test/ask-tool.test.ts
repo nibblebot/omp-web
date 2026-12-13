@@ -32,6 +32,8 @@
  */
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { Settings } from "@oh-my-pi/pi-coding-agent";
+import { elicitHandler } from "@oh-my-pi/pi-coding-agent/mcp/elicitation";
+import type { MCPElicitRequest } from "@oh-my-pi/pi-coding-agent/mcp/protocol";
 import { AskTool } from "@oh-my-pi/pi-coding-agent/tools/ask";
 import { defaultFormData, formAnswers } from "@oh-my-pi/pi-coding-agent/tools/html-form/data";
 import { parseHtmlForm } from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
@@ -270,8 +272,9 @@ describe("ask tool over the session's browser UI context", () => {
 				"Checks",
 				"",
 			]);
-			// No timeout setting: no deadline on the wire.
+			// No timeout setting: no deadline on the wire, and the ask tool's form has no Decline.
 			expect(capturedForm!.deadline).toBeUndefined();
+			expect(capturedForm!.declinable).toBeUndefined();
 
 			// The SDK's text and details for the submitted form data.
 			expect(texts).toEqual([`User answers:\n${JSON.stringify(REDIS_DATA, null, 2)}`]);
@@ -386,6 +389,76 @@ describe("ask tool over the session's browser UI context", () => {
 		await withBrowserPresence({ localStream: true, callbackBrowsers: 0 }, async () => {
 			respond = () => undefined;
 			await expect(runAskTool()).rejects.toThrow(/cancelled by the user/);
+			expect(entry.pendingUiRequests.size).toBe(0);
+		});
+	});
+
+	test("declinableFormDialog marks the wire form and resolves a refusal as decline", async () => {
+		await withBrowserPresence({ localStream: true, callbackBrowsers: 0 }, async () => {
+			initSdkTuiGlobals();
+			respond = () => ({ kind: "decline" });
+			const result = await buildUiContext(entry).declinableFormDialog!(ASK_FORM_HTML);
+
+			// The browser sees an ordinary formDialog request that also offers Decline.
+			expect(methodsSeen).toEqual(["formDialog"]);
+			expect(capturedForm!.declinable).toBe(true);
+			expect(result).toBe("decline");
+			expect(entry.pendingUiRequests.size).toBe(0);
+		});
+	});
+
+	test("a declinable form closed without an answer is a cancel; the ask tool's form has no Decline", async () => {
+		await withBrowserPresence({ localStream: true, callbackBrowsers: 0 }, async () => {
+			initSdkTuiGlobals();
+			respond = () => undefined;
+			const ui = buildUiContext(entry);
+
+			expect(await ui.declinableFormDialog!(ASK_FORM_HTML)).toBe("cancel");
+			expect(capturedForm!.declinable).toBe(true);
+
+			// The ask tool's own form has no refusal outcome: no field, and no answer is read as one.
+			expect(await ui.formDialog!(ASK_FORM_HTML)).toBeUndefined();
+			expect(capturedForm!.declinable).toBeUndefined();
+			respond = () => ({ kind: "decline" });
+			expect(await ui.formDialog!(ASK_FORM_HTML)).toBeUndefined();
+			expect(entry.pendingUiRequests.size).toBe(0);
+		});
+	});
+
+	test("an MCP elicitation rides a declinable form and a Decline reaches the server", async () => {
+		/** A form-mode elicitation: a message and one titled choice the server accepts. */
+		const request: MCPElicitRequest = {
+			message: "Which **profile** should I read?",
+			requestedSchema: {
+				type: "object",
+				properties: {
+					profile: {
+						type: "string",
+						title: "Profile",
+						enum: ["dev", "prod"],
+						enumNames: ["Development", "Production"],
+					},
+				},
+				required: ["profile"],
+			},
+		};
+		await withBrowserPresence({ localStream: true, callbackBrowsers: 0 }, async () => {
+			initSdkTuiGlobals();
+			respond = () => ({ kind: "decline" });
+			const ui = buildUiContext(entry);
+			const ask = elicitHandler({ hasUI: true, ui, toolCall: undefined })!;
+
+			expect(await ask("formats", request, undefined)).toEqual({ action: "decline" });
+			expect(capturedForm!.declinable).toBe(true);
+			// The server's message and the schema's labelled choices ride the one form.
+			const fields = formFields(capturedForm!);
+			expect(fields.map((field) => [field.name, field.question])).toEqual([["profile", "Profile"]]);
+			expect(
+				capturedForm!.sections
+					.flatMap((section) => section.blocks)
+					.filter((block) => block.kind === "text")
+					.map((block) => block.spans.map((span) => span.text).join("")),
+			).toContain("formats asks:");
 			expect(entry.pendingUiRequests.size).toBe(0);
 		});
 	});

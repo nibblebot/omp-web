@@ -5,6 +5,7 @@ import type {
 	ExtensionAskDialogResult,
 	ExtensionAskDialogResultItem,
 	ExtensionFormDialogResult,
+	ExtensionFormDismissal,
 	ExtensionUIContext,
 	ExtensionUIDialogOptions,
 } from "@oh-my-pi/pi-coding-agent";
@@ -18,7 +19,7 @@ import type {
 } from "@oh-my-pi/pi-coding-agent/collab/protocol";
 import type { CollabHostAdapter } from "./collab-host";
 import { buildFormParams, formGivenFromReport, formResultFromSubmit } from "./ui-form";
-import { formFields } from "#lib/wire/ask-form";
+import { formFields, isFormDecline } from "#lib/wire/ask-form";
 import {
 	defaultFormData,
 	fieldError,
@@ -811,18 +812,26 @@ export function rejectStreamUiRequests(
  * defaults and its option notes (see {@link formGivenFromReport}), synchronously in the abort,
  * as the TUI's form does; with no report, or none that differs, it is not called. A submitted,
  * cancelled, stopped or timed-out form never calls it.
+ *
+ * With `options.declinable` (an MCP elicitation, which tells refusing from not answering) the
+ * request says so and the browser offers Decline beside Cancel; its {@link UiFormDecline}
+ * result becomes `"decline"`, a close without a choice `"cancel"`. Without it a refusal has no
+ * distinct outcome, so the ask tool's form resolves `undefined` as every dialog does.
  */
 function formDialog(
 	entry: SessionEntry,
 	html: string,
 	dialogOptions?: ExtensionUIDialogOptions,
-): Promise<ExtensionFormDialogResult | undefined> {
+	options: { declinable?: boolean } = {},
+): Promise<ExtensionFormDialogResult | ExtensionFormDismissal | undefined> {
+	const declinable = options.declinable === true;
 	const form = parseHtmlForm(html);
 	return withDialogSignal(entry, dialogOptions?.signal, async (signal) => {
 		const params = await buildFormParams(form, { cwd: entry.cwd, signal });
 		if (signal.aborted) return undefined;
 		const acceptImages = dialogOptions?.acceptImages === true;
 		if (acceptImages) params.acceptImages = true;
+		if (declinable) params.declinable = true;
 		const onAbandon = dialogOptions?.onAbandon;
 		const token = onAbandon ? crypto.randomUUID() : undefined;
 		if (token) params.reportGiven = token;
@@ -865,6 +874,7 @@ function formDialog(
 					}),
 				},
 			);
+			if (isFormDecline(answer)) return declinable ? "decline" : undefined;
 			if (answer !== undefined) return formResultFromSubmit(form, answer, { acceptImages });
 			return timedOut ? { data: defaultFormData(form), timedOut: true } : undefined;
 		} finally {
@@ -893,7 +903,13 @@ export function buildUiContext(entry: SessionEntry): ExtensionUIContext {
 			uiRequest(entry, "askDialog", { questions }, dialogOptions) as Promise<
 				ExtensionAskDialogResult | undefined
 			>,
-		formDialog: (html, dialogOptions) => formDialog(entry, html, dialogOptions),
+		formDialog: async (html, dialogOptions) => {
+			const result = await formDialog(entry, html, dialogOptions);
+			// Only a declinable form can resolve a dismissal; the ask tool's form never does.
+			return typeof result === "string" ? undefined : result;
+		},
+		declinableFormDialog: async (html, dialogOptions) =>
+			(await formDialog(entry, html, dialogOptions, { declinable: true })) ?? "cancel",
 		// The wire carries the prompt minus `compact`, which no web surface shows.
 		approve: async (prompt, dialogOptions) => {
 			const params: UiApprovalParams = {

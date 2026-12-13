@@ -114,6 +114,13 @@ export interface UiFormParams {
 	 * session that predates it never sets it, so a browser never sends it a command it does not know.
 	 */
 	reportGiven?: string;
+	/**
+	 * The form also offers Decline (an MCP elicitation's refusal, SDK 19.4.1): the browser sends
+	 * {@link UiFormDecline} instead of an answer, and the session returns `"decline"` to the
+	 * caller. Closing the form without a choice stays a cancel. Additive: a browser that
+	 * predates it draws no Decline, so the session reads its close as a cancel.
+	 */
+	declinable?: boolean;
 }
 
 /** Longest option note (UTF-16 code units, as a textarea's `maxlength` counts them). */
@@ -196,6 +203,20 @@ export type UiFormFieldAnswer = UiFormChoiceAnswer | UiFormTextAnswer;
 export interface UiFormSubmit {
 	kind: "submit";
 	answers: UiFormFieldAnswer[];
+}
+
+/**
+ * The ui_response `result` of a form whose params set `declinable`: the user refused to answer
+ * (an MCP elicitation's decline) rather than closing the form. Additive: a browser that predates
+ * the field never sends one, and a session that predates it reads it as a cancel.
+ */
+export interface UiFormDecline {
+	kind: "decline";
+}
+
+/** Whether a `formDialog` ui_response result is the user's refusal (see {@link UiFormDecline}). */
+export function isFormDecline(result: unknown): result is UiFormDecline {
+	return (result as { kind?: unknown } | null | undefined)?.kind === "decline";
 }
 
 /**

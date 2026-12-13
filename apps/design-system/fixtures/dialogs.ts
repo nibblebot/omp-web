@@ -305,6 +305,9 @@ export const askFormParams: UiFormParams = {
 /** The agent form on a request that sets `acceptImages`: option notes take pasted images. */
 export const askFormAcceptingImages: UiFormParams = { ...askFormParams, acceptImages: true };
 
+/** An MCP server's elicitation form: the header offers Decline, so refusing is told apart from closing. */
+export const askFormDeclinable: UiFormParams = { ...askFormParams, declinable: true };
+
 /** A form with a countdown: the session submits its defaults at the deadline. */
 export function askFormWithDeadline(deadline: number): UiFormParams {
 	return { ...askFormParams, deadline };

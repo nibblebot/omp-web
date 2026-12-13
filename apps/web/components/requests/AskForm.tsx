@@ -29,6 +29,7 @@ import {
 	UI_FORM_NOTE_MAX_LENGTH,
 	type UiFormBlock,
 	type UiFormChoiceField,
+	type UiFormDecline,
 	type UiFormField,
 	type UiFormParams,
 	type UiFormSpan,
@@ -604,6 +605,16 @@ export const AskForm: Component<{ id: string; params: UiFormParams }> = (props) 
 		>
 			<header class="ask-bar-head">
 				<span class="ask-bar-title">Agent asks</span>
+				<Show when={props.params.declinable}>
+					<button
+						type="button"
+						class="ask-bar-decline"
+						title="Refuse to answer: the server is told you declined"
+						onClick={() => sendUiResponse(props.id, { kind: "decline" } satisfies UiFormDecline)}
+					>
+						Decline
+					</button>
+				</Show>
 				<Show when={remaining()}>
 					<span class="ask-form-countdown">Submits defaults in {remaining()}s</span>
 				</Show>

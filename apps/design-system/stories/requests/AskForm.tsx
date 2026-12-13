@@ -2,6 +2,7 @@ import { onMount, type Component } from "solid-js";
 import { AskForm } from "../../../web/components/requests/AskForm";
 import {
 	askFormAcceptingImages,
+	askFormDeclinable,
 	askFormParams,
 	askFormWithDeadline,
 	askLongFormParams,
@@ -103,6 +104,12 @@ export default defineStory({
 			name: "With a deadline",
 			description: "The header counts down to the deadline the session set.",
 			render: () => <AskForm id="form_73" params={askFormWithDeadline(Date.now() + 90_000)} />,
+		},
+		{
+			name: "Declinable (MCP elicitation)",
+			description:
+				"An MCP server's elicitation: the header offers Decline, which tells the server the user refused to answer, while closing the form (Esc or Cancel) is still a cancel. Only a request that sets `declinable` draws it.",
+			render: () => <AskForm id="form_77" params={askFormDeclinable} />,
 		},
 		{
 			name: "Long form",
