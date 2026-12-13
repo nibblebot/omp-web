@@ -103,6 +103,7 @@ export function createHistoryBuilder(nextId: () => number = sequence()): History
 						...(meta.completedAt !== undefined ? { completedAt: meta.completedAt } : {}),
 						...(typeof msg.timestamp === "number" ? { timestamp: msg.timestamp } : {}),
 						...(meta.stopReason === "aborted" ? { interrupted: true } : {}),
+						...(typeof meta.stopReason === "string" ? { stopReason: meta.stopReason } : {}),
 						...(model !== undefined ? { model } : {}),
 						...(error !== undefined ? { error } : {}),
 					});

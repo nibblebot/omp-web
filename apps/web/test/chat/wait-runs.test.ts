@@ -22,7 +22,7 @@ import {
 const SHOWN: WaitFoldOptions = {
 	hideThinking: false,
 	proseOnlyThinking: true,
-	// The SDK default: turn facts only, which the web's usage row does not draw.
+	// The SDK default: turn facts, which draw the tally under the turn-ending reply.
 	usageItems: new Set(["turn.time", "turn.tokens", "turn.cost"]),
 	turnMeta: new Map(),
 };
@@ -236,6 +236,32 @@ describe("run boundaries", () => {
 		const turnMeta = new Map([[cold.id, { cacheMissTokens: 4000 }]]);
 		expect(groups([a, cold, b])).toEqual([[a.id, b.id]]);
 		expect(groups([a, cold, b], { ...SHOWN, turnMeta })).toEqual([[a.id], [b.id]]);
+	});
+
+	test("a turn-ending reply that draws its tally ends the run, and one with no shown fact does not", () => {
+		const [a, b] = [wait([job("x", "running")]), wait([job("x", "completed")])];
+		const ended = assistant();
+		const turnSummary = { elapsedMs: 12_400, input: 20_480, output: 1_206, cost: 0.04 };
+		const turnMeta = new Map([[ended.id, { turnSummary }]]);
+		// Without the metadata nothing draws: the run stays open.
+		expect(groups([a, ended, b])).toEqual([[a.id, b.id]]);
+		// The default items (turn time, tokens, cost) draw the line.
+		expect(groups([a, ended, b], { ...SHOWN, turnMeta })).toEqual([[a.id], [b.id]]);
+		// No turn fact selected: the summary draws nothing.
+		expect(groups([a, ended, b], { ...SHOWN, turnMeta, usageItems: new Set() })).toEqual([
+			[a.id, b.id],
+		]);
+		// Time selected with no clock: still nothing.
+		const clockless = new Map([
+			[ended.id, { turnSummary: { ...turnSummary, elapsedMs: undefined } }],
+		]);
+		expect(
+			groups([a, ended, b], {
+				...SHOWN,
+				turnMeta: clockless,
+				usageItems: new Set(["turn.time"]),
+			}),
+		).toEqual([[a.id, b.id]]);
 	});
 });
 

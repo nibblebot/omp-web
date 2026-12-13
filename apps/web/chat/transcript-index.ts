@@ -37,7 +37,7 @@ import { hiddenWhileActivitiesOpen } from "./activity-cards";
 import { originJobIds } from "./background-job";
 import { indexToolRuns, type Run } from "./tool-runs";
 import { sameTranscript } from "./transcript-window";
-import { buildTurnMeta, type TurnMeta } from "./turn-usage";
+import { buildTurnMeta, showsTurnUsage, type TurnMeta } from "./turn-usage";
 import { buildWaitRuns, type WaitFoldOptions, type WaitRun } from "./wait-runs";
 
 /** A member of a run whose card draws at the run's first call (`lead` is that call's item id): it draws nothing itself. */
@@ -178,8 +178,21 @@ function sameSlot<R extends object>(
 	return a === b || sameLead(a, b);
 }
 
-const sameMeta = (a: TurnMeta, b: TurnMeta): boolean =>
-	a.turnMs === b.turnMs && a.cacheMissTokens === b.cacheMissTokens;
+const sameMeta = (a: TurnMeta, b: TurnMeta): boolean => {
+	const x = a.turnSummary;
+	const y = b.turnSummary;
+	return (
+		a.turnMs === b.turnMs &&
+		a.cacheMissTokens === b.cacheMissTokens &&
+		(x === y ||
+			(x !== undefined &&
+				y !== undefined &&
+				x.elapsedMs === y.elapsedMs &&
+				x.input === y.input &&
+				x.output === y.output &&
+				x.cost === y.cost))
+	);
+};
 
 /** The store's proxy of a raw item (every tool item has been read through the list before this runs), or the item itself outside a store. */
 const viewOf = (tool: ToolItem): ToolItem =>
@@ -281,6 +294,7 @@ export function createTranscriptIndex(
 		const meta = buildTurnMeta(raw, {
 			turnTime: opts.usageItems.has("request.delta"),
 			cacheMiss: opts.cacheMiss,
+			turnUsage: showsTurnUsage(opts.usageItems),
 		});
 		const fold: WaitFoldOptions = {
 			hideThinking: opts.hideThinking,

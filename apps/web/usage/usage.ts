@@ -13,6 +13,10 @@ export interface UsageLike {
 	cacheRead: number;
 	cacheWrite: number;
 	totalTokens?: number;
+	/** Provider-side orchestration tokens (Codex), billed but outside the conversation buckets. */
+	orchestration?: { input?: number; output?: number; cacheRead?: number };
+	/** Billed dollars of the request; `total` is what the usage lines count. */
+	cost?: { total?: number };
 }
 
 /** Normalized per-turn usage row rendered under a settled assistant message. */
@@ -23,8 +27,12 @@ export interface UsageRow {
 	cacheWrite: number;
 	/** Time to first token in ms (AssistantMessage.ttft). */
 	ttftMs?: number;
+	/** Whole-request duration in ms (AssistantMessage.duration), when positive. */
+	durationMs?: number;
 	/** Output tokens per second (output / duration). */
 	tokensPerSec?: number;
+	/** Billed dollars of the request (usage.cost.total), when above zero. */
+	cost?: number;
 }
 
 /**
@@ -46,10 +54,23 @@ export function buildUsageRow(
 	};
 	if (typeof ttft === "number" && Number.isFinite(ttft) && ttft > 0) row.ttftMs = ttft;
 	if (typeof duration === "number" && Number.isFinite(duration) && duration > 0) {
+		row.durationMs = duration;
 		const tps = usage.output / (duration / 1000);
 		if (Number.isFinite(tps)) row.tokensPerSec = Math.round(tps);
 	}
+	const cost = usage.cost?.total;
+	if (typeof cost === "number" && Number.isFinite(cost) && cost > 0) row.cost = cost;
 	return row;
+}
+
+/** Billed prompt tokens: input, cache writes and provider orchestration input (cache reads stay apart). */
+export function billedInput(usage: UsageLike): number {
+	return usage.input + usage.cacheWrite + (usage.orchestration?.input ?? 0);
+}
+
+/** Billed output tokens, orchestration output included. */
+export function billedOutput(usage: UsageLike): number {
+	return usage.output + (usage.orchestration?.output ?? 0);
 }
 
 /** Seconds with one decimal, e.g. "3.2s". */
@@ -63,23 +84,37 @@ export function formatTokensPerSec(tps: number): string {
 }
 
 /**
+ * Billed cost of one request with the TUI's precision: four decimals under a
+ * cent, three under a dollar, else two ("$0.0042", "$0.041", "$1.25").
+ */
+export function formatRequestCost(cost: number): string {
+	if (cost < 0.01) return `$${cost.toFixed(4)}`;
+	if (cost < 1) return `$${cost.toFixed(3)}`;
+	return `$${cost.toFixed(2)}`;
+}
+
+/**
  * Compact one-line rendering of the row's `request.*` facts that `items` selects
- * (display.usage.items): "↑1.2k ↓340 · cache 5.1k/0 · ttft 0.8s · 425 tok/s" with input,
- * output, cache, ttft and rate selected. Segments with zero/absent values are dropped;
- * empty when nothing shows.
+ * (display.usage.items), in the TUI's order: "took 4.2s · ↑1.2k ↓340 · cache 5.1k/0 ·
+ * ttft 0.8s · $0.041 · 425 tok/s" with duration, input, output, cache, ttft, cost and
+ * rate selected. Segments with zero/absent values are dropped; empty when nothing shows.
  */
 export function formatUsageRow(row: UsageRow, items: ReadonlySet<UsageItem>): string {
+	const parts: string[] = [];
+	if (items.has("request.duration") && row.durationMs !== undefined)
+		parts.push(`took ${formatDurationMs(row.durationMs)}`);
 	const tokens = [
 		items.has("request.input") ? `↑${formatTokens(row.tokensIn)}` : "",
 		items.has("request.output") ? `↓${formatTokens(row.tokensOut)}` : "",
 	]
 		.filter((part) => part !== "")
 		.join(" ");
-	const parts = tokens === "" ? [] : [tokens];
+	if (tokens !== "") parts.push(tokens);
 	if (items.has("request.cache") && (row.cacheRead > 0 || row.cacheWrite > 0))
 		parts.push(`cache ${formatTokens(row.cacheRead)}/${formatTokens(row.cacheWrite)}`);
 	if (items.has("request.ttft") && row.ttftMs !== undefined)
 		parts.push(`ttft ${formatDurationMs(row.ttftMs)}`);
+	if (items.has("request.cost") && row.cost !== undefined) parts.push(formatRequestCost(row.cost));
 	if (items.has("request.rate") && row.tokensPerSec !== undefined)
 		parts.push(formatTokensPerSec(row.tokensPerSec));
 	return parts.join(" · ");

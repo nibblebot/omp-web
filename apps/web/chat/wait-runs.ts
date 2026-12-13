@@ -11,7 +11,7 @@ import type { WireJobWidgetView, WireWaitJob } from "#lib/wire/protocol";
 import type { ChatItem, ToolItem } from "../state";
 import { formatDuration } from "../subagents/format";
 import { formatThinkingForDisplay, hasDisplayableThinking } from "./thinking";
-import { usageRowText, type TurnMeta } from "./turn-usage";
+import { formatTurnUsage, usageRowText, type TurnMeta } from "./turn-usage";
 import { waitCallOf, type WaitAgent } from "./wait-details";
 
 /** The calls of one run, oldest first; the card renders at the first. */
@@ -31,7 +31,7 @@ export interface WaitFoldOptions {
 	turnMeta: ReadonlyMap<number, TurnMeta>;
 }
 
-/** Whether an assistant item draws anything: text, thinking that shows under `options`, a usage row or cache-miss marker, or an interruption footer. */
+/** Whether an assistant item draws anything: text, thinking that shows under `options`, a usage row, a cache-miss marker, a turn tally, or an interruption footer. */
 export function assistantShowsContent(
 	item: Extract<ChatItem, { kind: "assistant" }>,
 	options: WaitFoldOptions,
@@ -41,6 +41,8 @@ export function assistantShowsContent(
 	const meta = options.turnMeta.get(item.id);
 	// Whether the row draws, not its text: any clock does.
 	if (usageRowText(item, options.usageItems, meta?.turnMs, 0) !== undefined) return true;
+	// The same gate the card renders with: a tally with no selected fact draws nothing.
+	if (meta?.turnSummary && formatTurnUsage(meta.turnSummary, options.usageItems)) return true;
 	if (meta?.cacheMissTokens) return true;
 	for (const block of item.blocks) {
 		if (block.kind === "text") {

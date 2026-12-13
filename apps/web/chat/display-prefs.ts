@@ -35,7 +35,8 @@ const NO_USAGE_ITEMS: ReadonlySet<UsageItem> = new Set();
 /**
  * display.usage.items while display.usage.enabled is on, else none: the usage facts replies show
  * (the SDK's `usageItems`, modes/settings.ts). The web draws the `request.*` facts its usage row
- * has (turn-usage.ts `usageRowText`).
+ * has (turn-usage.ts `usageRowText`) and the `turn.*` facts as the tally under the reply that
+ * ends a turn (`formatTurnUsage`).
  */
 export const usageItems = (): ReadonlySet<UsageItem> => {
 	if (!flag("display.usage.enabled", true)) return NO_USAGE_ITEMS;

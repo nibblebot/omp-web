@@ -16,6 +16,7 @@ import type { ChatItem } from "../../../web/state";
 import {
 	chatAdvisorBlockerItem,
 	chatAdvisorItem,
+	chatAssistantEndsTurnItem,
 	chatAssistantErrorItem,
 	chatAssistantItem,
 	chatAssistantRecoveredItem,
@@ -36,6 +37,8 @@ import {
 	chatUserItem,
 	chatUserLongItem,
 	chatTokenUsageSettingsModel,
+	chatTurnSummary,
+	chatUsageOffSettingsModel,
 } from "../../fixtures/chat";
 import { sessionGraphPage } from "../../fixtures/dialogs";
 import { genericDoneTool } from "../../fixtures/tools";
@@ -193,15 +196,40 @@ const stories: Story[] = [
 				render: () => <AssistantCard assistant={chatAssistantRecoveredItem} thinking={false} />,
 			},
 			{
-				name: "Per-turn usage row",
+				name: "Turn usage line, default items",
 				description:
-					"With usage lines on and request items selected (time, delta, input, output, cache, TTFT, speed), the row under the answer leads with the request's completion date and time, then the prompt-to-request time and usage.",
+					"The SDK default items (turn time, tokens and cost) draw one line under the reply that ends the turn: 9.2s · 22k tok · $0.04 this turn. Hover shows the exact prompt and output counts.",
+				render: () => (
+					<AssistantCard
+						assistant={chatAssistantEndsTurnItem}
+						thinking={false}
+						meta={{ turnSummary: chatTurnSummary }}
+					/>
+				),
+			},
+			{
+				name: "All usage items",
+				description:
+					"With every item selected, the request row draws under the answer (completion stamp, prompt-to-request time, request duration, tokens, cache, TTFT, cost and speed) and the turn totals draw below it.",
 				seed: { settingsModel: chatTokenUsageSettingsModel },
 				render: () => (
 					<AssistantCard
-						assistant={chatAssistantStampedItem}
+						assistant={chatAssistantEndsTurnItem}
 						thinking={false}
-						meta={{ turnMs: 9200 }}
+						meta={{ turnMs: 9200, turnSummary: chatTurnSummary }}
+					/>
+				),
+			},
+			{
+				name: "Usage lines off",
+				description:
+					"With display.usage.enabled off, neither the request row nor the turn line draws.",
+				seed: { settingsModel: chatUsageOffSettingsModel },
+				render: () => (
+					<AssistantCard
+						assistant={chatAssistantEndsTurnItem}
+						thinking={false}
+						meta={{ turnMs: 9200, turnSummary: chatTurnSummary }}
 					/>
 				),
 			},

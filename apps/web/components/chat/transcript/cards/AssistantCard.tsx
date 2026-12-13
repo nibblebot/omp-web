@@ -10,7 +10,7 @@ import type { EmbedContext } from "../../../../chat/embed-hosts";
 import { isProseless } from "../../../../chat/tool-runs";
 import { formatThinkingForDisplay, hasDisplayableThinking } from "../../../../chat/thinking";
 import { turnErrorMetaText, turnErrorNoteText } from "../../../../chat/turn-error";
-import { usageRowText, type TurnMeta } from "../../../../chat/turn-usage";
+import { formatTurnUsage, usageRowText, type TurnMeta } from "../../../../chat/turn-usage";
 import { formatTokens } from "../../../../usage/context";
 import { openRewindPicker, runTurnAction, type TurnRef } from "../../../../store/graph";
 import { CopyButton } from "../../../ui/CopyButton";
@@ -51,6 +51,11 @@ export const AssistantCard: Component<{
 		props.turnActions && props.assistant.timestamp !== undefined
 			? { role: "assistant", at: props.assistant.timestamp }
 			: undefined;
+	// `display.usage.items` turn.* facts on the reply that ends a turn (turn-usage.ts builds the summary).
+	const turnUsage = () => {
+		const summary = props.meta?.turnSummary;
+		return summary === undefined ? undefined : formatTurnUsage(summary, usageItems());
+	};
 	const [busy, setBusy] = createSignal(false);
 	/** Run one session action at a time; failures land as an error notice. */
 	const run = (action: () => Promise<void>) => {
@@ -181,6 +186,13 @@ export const AssistantCard: Component<{
 						)}
 					</Show>
 				</div>
+				<Show when={turnUsage()}>
+					{(line) => (
+						<div class="turn-usage" title={line().title}>
+							{line().text}
+						</div>
+					)}
+				</Show>
 			</div>
 		</Show>
 	);

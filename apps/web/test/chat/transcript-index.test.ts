@@ -11,7 +11,7 @@ import * as solidStore from "solid-js/store";
 import type { ChatItem, ToolItem } from "../../state";
 import { hiddenWhileActivitiesOpen } from "../../chat/activity-cards";
 import { indexToolRuns } from "../../chat/tool-runs";
-import { buildTurnMeta } from "../../chat/turn-usage";
+import { buildTurnMeta, showsTurnUsage } from "../../chat/turn-usage";
 import { buildWaitRuns, type WaitRun } from "../../chat/wait-runs";
 import type * as IndexModule from "../../chat/transcript-index";
 
@@ -86,6 +86,7 @@ function expected(items: readonly ChatItem[], options: Options) {
 	const meta = buildTurnMeta(items, {
 		turnTime: options.usageItems.has("request.delta"),
 		cacheMiss: options.cacheMiss,
+		turnUsage: showsTurnUsage(options.usageItems),
 	});
 	const waits: ReadonlyMap<number, WaitRun> = options.toolActivityHidden
 		? new Map()
@@ -220,6 +221,7 @@ describe("createTranscriptIndex", () => {
 				{ hideActivityCards: false, toolActivityHidden: true },
 				{ toolActivityHidden: false, hideThinking: true },
 				{ usageItems: new Set() },
+				{ usageItems: new Set(["turn.tokens"]) },
 				{ hideThinking: false },
 			] as Partial<Options>[]) {
 				setOptions((was) => ({ ...was, ...change }));

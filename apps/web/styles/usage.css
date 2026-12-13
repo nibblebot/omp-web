@@ -93,6 +93,16 @@
 	margin-top: var(--space-3);
 	font-variant-numeric: tabular-nums;
 }
+/* The turn's totals under the reply that ends it (display.usage.items turn.*),
+   right-aligned like the request row it follows. */
+.turn-usage {
+	font-family: var(--font-mono);
+	text-align: right;
+	color: var(--muted-2);
+	font-size: var(--fs-micro);
+	margin-top: var(--space-1);
+	font-variant-numeric: tabular-nums;
+}
 /* The plan badge is a button only while the Plan Mode feature is on (it toggles plan mode) and keeps its warning tint on hover; the read-only span has no hover state. */
 button.plan-badge {
 	cursor: pointer;

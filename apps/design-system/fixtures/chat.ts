@@ -1,4 +1,5 @@
 import type { AcItem } from "../../web/components/chat/composer/AutocompletePopup";
+import type { TurnUsageSummary } from "../../web/chat/turn-usage";
 import type { UsageLike } from "../../web/usage/usage";
 import type { AdvisorItem } from "../../web/store/slices/advisor";
 import type { AgentMessageItem } from "../../web/store/slices/agent-message";
@@ -23,6 +24,7 @@ const usage: UsageLike = {
 	cacheRead: 15_872,
 	cacheWrite: 2_048,
 	totalTokens: 37_558,
+	cost: { total: 0.041 },
 };
 
 const screenshot: ImageArg = { type: "image", data: PIXEL_PNG, mimeType: "image/png" };
@@ -476,6 +478,20 @@ export const chatAssistantRecoveredItem: Extract<ChatItem, { kind: "assistant" }
 	},
 };
 
+/** AssistantCard: the reply that ends a turn, so the card draws the turn tally (`display.usage.items` turn.*). */
+export const chatAssistantEndsTurnItem: Extract<ChatItem, { kind: "assistant" }> = {
+	...chatAssistantStampedItem,
+	stopReason: "stop",
+};
+
+/** A finished turn's totals for AssistantCard's meta: 9.2s, 21,686 billed tokens, $0.0431. */
+export const chatTurnSummary: TurnUsageSummary = {
+	elapsedMs: 9_200,
+	input: 20_480,
+	output: 1_206,
+	cost: 0.0431,
+};
+
 /** Settings the AssistantCard usage row reads: usage lines on, with every request fact the row draws. */
 export const chatTokenUsageSettingsModel: SettingsModel = {
 	revision: 1,
@@ -509,11 +525,13 @@ export const chatTokenUsageSettingsModel: SettingsModel = {
 								"turn.cost",
 								"request.stamp",
 								"request.delta",
+								"request.duration",
 								"request.input",
 								"request.output",
 								"request.cache",
 								"request.ttft",
 								"request.rate",
+								"request.cost",
 							],
 							changed: true,
 						},
@@ -522,6 +540,21 @@ export const chatTokenUsageSettingsModel: SettingsModel = {
 			],
 		},
 	],
+};
+
+/** Settings with usage lines off: neither the request row nor the turn tally draws. */
+export const chatUsageOffSettingsModel: SettingsModel = {
+	...chatTokenUsageSettingsModel,
+	revision: 2,
+	tabs: chatTokenUsageSettingsModel.tabs.map((tab) => ({
+		...tab,
+		groups: tab.groups.map((group) => ({
+			...group,
+			items: group.items.map((item) =>
+				item.path === "display.usage.enabled" ? { ...item, value: false, changed: true } : item,
+			),
+		})),
+	})),
 };
 
 /** AssistantCard: reasoning block followed by the answer, after a settled turn. */

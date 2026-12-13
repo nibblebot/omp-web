@@ -4,9 +4,12 @@ import type { UsageItem } from "@oh-my-pi/pi-coding-agent/modes/view-model/overl
 import { usageSubscriptionPlan as sdkUsageSubscriptionPlan } from "@oh-my-pi/pi-ai/usage";
 import { claudeProfilePlan } from "@oh-my-pi/pi-ai/usage/claude";
 import {
+	billedInput,
+	billedOutput,
 	buildUsageRow,
 	formatAmount,
 	formatDurationMs,
+	formatRequestCost,
 	formatTurnStamp,
 	formatTokensPerSec,
 	formatUnitAmount,
@@ -51,6 +54,46 @@ describe("buildUsageRow", () => {
 		expect(buildUsageRow(usage(), undefined, 0)?.tokensPerSec).toBeUndefined();
 		expect(buildUsageRow(usage())?.tokensPerSec).toBeUndefined();
 	});
+
+	test("duration and billed cost copied through, zero or absent left out", () => {
+		expect(buildUsageRow(usage(), undefined, 4200)?.durationMs).toBe(4200);
+		expect(buildUsageRow(usage(), undefined, 0)?.durationMs).toBeUndefined();
+		expect(buildUsageRow({ ...usage(), cost: { total: 0.041 } })?.cost).toBe(0.041);
+		// A zero cost is not a fact (the TUI hides it too), and an old transcript has none.
+		expect(buildUsageRow({ ...usage(), cost: { total: 0 } })?.cost).toBeUndefined();
+		expect(buildUsageRow(usage())?.cost).toBeUndefined();
+	});
+});
+
+describe("billedInput and billedOutput", () => {
+	test("cache writes and orchestration tokens count as prompt and output", () => {
+		const usage = {
+			input: 100,
+			output: 50,
+			cacheRead: 900,
+			cacheWrite: 20,
+			orchestration: { input: 5, output: 3, cacheRead: 7 },
+		};
+		expect(billedInput(usage)).toBe(125);
+		expect(billedOutput(usage)).toBe(53);
+	});
+
+	test("orchestration absent leaves the conversation buckets", () => {
+		const usage = { input: 10, output: 5, cacheRead: 7, cacheWrite: 2 };
+		expect(billedInput(usage)).toBe(12);
+		expect(billedOutput(usage)).toBe(5);
+	});
+});
+
+describe("formatRequestCost", () => {
+	test("more decimals the smaller the amount, as the TUI prints it", () => {
+		expect(formatRequestCost(0.0042)).toBe("$0.0042");
+		expect(formatRequestCost(0.009999)).toBe("$0.0100");
+		expect(formatRequestCost(0.041)).toBe("$0.041");
+		expect(formatRequestCost(0.5)).toBe("$0.500");
+		expect(formatRequestCost(1.25)).toBe("$1.25");
+		expect(formatRequestCost(1234.5)).toBe("$1234.50");
+	});
 });
 
 describe("formatUsageRow", () => {
@@ -94,6 +137,23 @@ describe("formatUsageRow", () => {
 			"↑1.2k · cache 5.1k/80",
 		);
 		expect(formatUsageRow(row, new Set(["turn.tokens", "request.cost"]))).toBe("");
+	});
+
+	test("duration leads and cost follows ttft in the TUI's order", () => {
+		const row = buildUsageRow(
+			{ input: 1200, output: 340, cacheRead: 0, cacheWrite: 0, cost: { total: 0.041 } },
+			undefined,
+			4200,
+		)!;
+		expect(
+			formatUsageRow(row, new Set(["request.duration", "request.input", "request.cost"])),
+		).toBe("took 4.2s · ↑1.2k · $0.041");
+		expect(formatUsageRow(row, new Set(["request.cost"]))).toBe("$0.041");
+		expect(formatUsageRow(row, new Set(["request.duration"]))).toBe("took 4.2s");
+		// No duration or cost on the row: neither segment draws.
+		expect(
+			formatUsageRow(buildUsageRow(usage())!, new Set(["request.duration", "request.cost"])),
+		).toBe("");
 	});
 });
 

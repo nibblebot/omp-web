@@ -214,6 +214,8 @@ export type ChatItem =
 			interrupted?: boolean;
 			/** The turn ended in an error: the card shows the failure layer, message and support facts (chat/turn-error.ts). */
 			error?: TurnErrorDetail;
+			/** How the message stopped (AssistantMessage.stopReason); any value but `toolUse` ends the turn and draws its tally (chat/turn-usage.ts). */
+			stopReason?: string;
 			/** `provider/model` that answered; a change of it explains the next turn's cold cache (chat/turn-usage.ts). */
 			model?: string;
 	  }
