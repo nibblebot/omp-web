@@ -22,6 +22,21 @@ const subagent: RunJob = {
 	at: NOW,
 };
 
+/** A subagent sleeping between provider retries (SDK 19.4.7 `JobSnapshot.retry`). */
+const retrying: RunJob = {
+	job: {
+		id: "TraceRetry",
+		type: "task",
+		status: "running",
+		label: "Trace the retry path through the outbox",
+		durationMs: 94_000,
+		stage: "Reading the outbox resend logic",
+		completionPercent: 62,
+		retry: { attempt: 3, maxAttempts: 10, remainingMs: 18_000 },
+	},
+	at: NOW,
+};
+
 const evalJob: RunJob = {
 	job: {
 		id: "bg_1",
@@ -125,6 +140,17 @@ export default defineStory({
 			render: () => (
 				<div class="ds-frame">
 					<Interactive entry={subagent} />
+				</div>
+			),
+		},
+		{
+			name: "Retrying a provider request",
+			description:
+				"A running task sleeping between provider retries: the row leads with `retrying 3/10 in 18s` in the warning tone instead of its stage, so it does not read as work. Once the countdown reaches zero it says `retry 3/10 due`.",
+			seed: () => answerCalls({ getJobDetail: () => structuredClone(waitJobDetail) }),
+			render: () => (
+				<div class="ds-frame">
+					<Interactive entry={retrying} />
 				</div>
 			),
 		},

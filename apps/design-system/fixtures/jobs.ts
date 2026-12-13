@@ -55,6 +55,8 @@ function job(
 		intent?: string;
 		/** What the `widget` role wrote about a running command, while `async.widgets` is on. */
 		caption?: string;
+		/** A running task job's completion self-estimate (SDK 19.4.7). */
+		completionPercent?: number;
 		now: number;
 	},
 ): JobDto {
@@ -72,6 +74,9 @@ function job(
 			: { endTime: options.now - startedAgo + (options.ranFor ?? 5 * SECOND) }),
 		...(options.agentId === undefined ? {} : { agentId: options.agentId }),
 		ownerId,
+		...(options.completionPercent === undefined
+			? {}
+			: { completionPercent: options.completionPercent }),
 		own: ownerId === ROOT,
 	};
 }
@@ -122,6 +127,7 @@ export function jobTreeFixture(now = Date.now()): JobTreeDto {
 						job: job(JOB_IDS.explore, "task", "Explore the auth module", "running", 134 * SECOND, {
 							...opts,
 							agentId: "Explorer",
+							completionPercent: 38,
 						}),
 					},
 					children: [
@@ -261,6 +267,55 @@ export const jobDetails: Readonly<Record<string, JobDetailDto>> = {
 		pids: [47902],
 		output:
 			"$ vite --host\n  VITE v7.1.2  ready in 412 ms\n  Local:   http://localhost:5173/\n  Network: use --host to expose\n",
+		outputModified: Date.now() - 1_200,
+		streams: [
+			{
+				id: "file:1",
+				kind: "file",
+				producer: "bun run dev 2>&1 | tee .dev.log",
+				consumer: "/home/joshua/Repos/omp-web/.dev.log",
+				bytes: 18_420,
+				open: true,
+				modified: Date.now() - 1_200,
+				tail: "$ vite --host\n  VITE v7.1.2  ready in 412 ms\n  Local:   http://localhost:5173/\n[hmr] update /components/jobs/JobDetail.tsx\n",
+			},
+			{
+				id: "pipe:2",
+				kind: "pipe",
+				producer: "bun run dev",
+				consumer: "tee .dev.log",
+				bytes: 18_420,
+				open: true,
+				modified: Date.now() - 1_200,
+			},
+		],
+		trace: {
+			available: true,
+			running: true,
+			pseudo: [
+				{
+					depth: 0,
+					gutter: "active",
+					segments: [
+						{ text: "bun run dev" },
+						{ text: " 2>&1 ", tone: "operator" },
+						{ text: "| tee .dev.log" },
+					],
+				},
+			],
+			raw: [
+				{
+					depth: 0,
+					gutter: "active",
+					segments: [
+						{ text: "bun run dev" },
+						{ text: " 2>&1 ", tone: "operator" },
+						{ text: "| tee .dev.log" },
+					],
+				},
+			],
+			timeline: { length: 1, cursor: 1, elapsedNs: 842_000_000_000, durationNs: 0 },
+		},
 	},
 	[JOB_IDS.build]: {
 		command: "make build",
@@ -279,6 +334,15 @@ export const jobDetails: Readonly<Record<string, JobDetailDto>> = {
 		output: "412 pass\n0 fail\nRan 412 tests across 58 files. [73.00s]\n",
 		outputTruncated: true,
 		artifactId: "12",
+		outputModified: Date.now() - 73_000,
+		trace: {
+			available: true,
+			running: false,
+			status: 0,
+			pseudo: [{ depth: 0, segments: [{ text: "bun test" }] }],
+			raw: [{ depth: 0, segments: [{ text: "bun test" }] }],
+			timeline: { length: 1, cursor: 1, elapsedNs: 73_000_000_000, durationNs: 73_000_000_000 },
+		},
 	},
 	[JOB_IDS.tail]: {
 		command: "tail -f /var/log/app.log",

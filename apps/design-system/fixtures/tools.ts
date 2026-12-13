@@ -1788,6 +1788,62 @@ export const taskBatchStepsTool: ToolItem = tool(
 	"",
 );
 
+/** TaskToolCard: a batch call with shared context whose running agent resolved to a retry fallback and started long shell programs. */
+export const taskContextFallbackTool: ToolItem = tool(
+	"task",
+	"running",
+	{
+		context:
+			"Dead CSS cleanup for apps/web/styles. Keep the public token names; the outbox retry lives in apps/web/store/outbox.ts.",
+		tasks: [{ agent: "task", task: "Fix the outbox retry and rebuild the bundle" }],
+	},
+	"",
+);
+
+const fallbackStartedAt = Date.now() - 6 * 60_000;
+/** state.subagents patch for the fallback/commands variant: one running agent. */
+export const taskContextFallbackSubagentMap: typeof state.subagents = new Map<string, SubagentInfo>(
+	[
+		[
+			"OutboxRetry",
+			{
+				id: "OutboxRetry",
+				index: 0,
+				agent: "task",
+				description: "Fix the outbox retry",
+				status: "running",
+				lastUpdate: FIXTURE_NOW,
+				parentToolCallId: taskContextFallbackTool.toolCallId,
+				startedAt: fallbackStartedAt,
+				progress: {
+					status: "running",
+					durationMs: 6 * 60_000,
+					currentTool: "bash",
+					currentToolIntent: "Rebuild the web bundle",
+					currentToolCommands: [
+						{
+							t0: fallbackStartedAt + 1_000,
+							state: "run",
+							name: "bun",
+							label: "bun run build:web",
+						},
+						{
+							t0: fallbackStartedAt,
+							t1: fallbackStartedAt + 800,
+							state: "ok",
+							name: "rg",
+							label: "rg -n outbox apps/web",
+						},
+					],
+					resolvedModelIdentity: "anthropic/claude-sonnet-5-5",
+					resolvedThinkingLevel: "high",
+					resolvedModelIsFallback: true,
+				},
+			},
+		],
+	],
+);
+
 const sub = (
 	parent: ToolItem,
 	index: number,

@@ -1,5 +1,6 @@
 import { createMemo, For, Show, type Component } from "solid-js";
 import { effectiveStatus } from "../../../chat/background-job";
+import { sharedContextOf } from "../../../chat/task-context";
 import { taskSpawnSteps } from "../../../chat/task-steps";
 import type { ToolItem } from "../../../state";
 import { openActivities } from "../../../store/activities";
@@ -9,22 +10,6 @@ import { SubagentTree } from "../../subagents/SubagentTree";
 import { createStableSubagentOrder } from "../../../subagents/tree";
 import { Markdown } from "../../ui/Markdown";
 import { ToolCardShell } from "./ToolCardShell";
-
-/**
- * The batch call's shared `context` as Markdown. The model sometimes writes it as a
- * JSON-encoded string; decode that one layer rather than showing its escapes.
- */
-function contextSource(value: unknown): string {
-	if (typeof value !== "string") return "";
-	const source = value.trim();
-	if (!source.startsWith('"')) return source;
-	try {
-		const decoded = JSON.parse(source);
-		return typeof decoded === "string" ? decoded : source;
-	} catch {
-		return source;
-	}
-}
 
 /** task tool: the agent tree this tool call spawned (scoped by parentToolCallId), in a
  *  remembered order (createStableSubagentOrder). Rows open the agent pane; the header totals the whole fan-out.
@@ -48,9 +33,7 @@ export const TaskToolCard: Component<{ item: ToolItem }> = (props) => {
 	};
 	const order = createStableSubagentOrder();
 	const plans = createMemo(() => taskSpawnSteps(props.item.args));
-	const context = createMemo(() =>
-		contextSource((props.item.args as { context?: unknown } | null)?.context),
-	);
+	const context = createMemo(() => sharedContextOf(props.item.args));
 	// One evaluation per forest build, shared by every read below; a card whose agents did not change gets
 	// the same arrays back and updates nothing.
 	const forest = createMemo(() => order(subagentTree(props.item.toolCallId)));

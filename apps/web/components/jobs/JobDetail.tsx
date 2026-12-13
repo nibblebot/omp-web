@@ -101,7 +101,7 @@ export const JobDetail: Component<{
 				props.detail?.exitCode === undefined ? undefined : String(props.detail.exitCode),
 			],
 			[
-				"output updated",
+				"updated",
 				modified === undefined
 					? undefined
 					: `${formatDuration(Math.max(0, props.now - modified))} ago`,

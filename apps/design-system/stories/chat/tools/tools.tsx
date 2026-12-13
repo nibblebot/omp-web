@@ -79,6 +79,8 @@ import {
 	readLongTool,
 	readRunningTool,
 	taskBatchStepsTool,
+	taskContextFallbackSubagentMap,
+	taskContextFallbackTool,
 	taskDoneTool,
 	taskErrorTool,
 	taskFileTool,
@@ -675,6 +677,16 @@ const stories: Story[] = [
 					"A `tasks[]` call: each item with `steps` lists its own plan (named after the item, else Task N); the plain `task` item lists none.",
 				seed: { subagents: taskStepsSubagentMap },
 				render: () => <TaskToolCard item={taskBatchStepsTool} />,
+			},
+			{
+				name: "Batch shared context, fallback model and shell commands",
+				description:
+					"The batch call's shared context opens above the plans and agent rows. Its running row names the model as a retry fallback and shows the shell programs it started (Work Tape command labels).",
+				seed: {
+					subagents: taskContextFallbackSubagentMap,
+					settingsModel: agentSettingsModel,
+				},
+				render: () => <TaskToolCard item={taskContextFallbackTool} />,
 			},
 			{
 				name: "Before SDK 18.19.0: task file call",

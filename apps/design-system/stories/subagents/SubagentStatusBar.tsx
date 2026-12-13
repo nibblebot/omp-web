@@ -18,6 +18,25 @@ export default defineStory({
 			render: () => <SubagentStatusBar node={agentNode("FixtureBuilder")} />,
 		},
 		{
+			name: "Running on a retry fallback model",
+			description:
+				"The model segment appends ` · fallback` in the warning tone when the run switched to a retry fallback; the tooltip says so.",
+			seed: () => seedAgentTree({ display: true }),
+			render: () => (
+				<SubagentStatusBar
+					node={{
+						...agentNode("FixtureBuilder"),
+						model: {
+							id: "claude-sonnet-5-5",
+							identity: "anthropic/claude-sonnet-5-5",
+							thinking: "high",
+							fallback: true,
+						},
+					}}
+				/>
+			),
+		},
+		{
 			name: "Finished leaf",
 			description: "A completed scout: fixed elapsed time and no subtree segment.",
 			seed: () => seedAgentTree({ display: true }),

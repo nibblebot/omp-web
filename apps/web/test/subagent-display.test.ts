@@ -150,6 +150,23 @@ describe("modelView", () => {
 			thinking: undefined,
 		});
 	});
+
+	test("marks a model that is an active retry fallback", () => {
+		expect(
+			modelView({
+				resolvedModelIdentity: "openai/gpt-5",
+				resolvedThinkingLevel: "high",
+				resolvedModelIsFallback: true,
+			}),
+		).toEqual({
+			id: "gpt-5",
+			identity: "openai/gpt-5",
+			thinking: "high",
+			fallback: true,
+		});
+		// Not a fallback: nothing is added, so a plain model keeps its plain row.
+		expect(modelView({ resolvedModel: "a/b" })).not.toHaveProperty("fallback");
+	});
 });
 
 describe("liveLineOf", () => {
@@ -178,6 +195,24 @@ describe("liveLineOf", () => {
 		expect(liveLineOf({ lastIntent: "Thinking" })).toEqual({ intent: "Thinking" });
 		expect(liveLineOf({ status: "running" })).toBeUndefined();
 		expect(liveLineOf(undefined)).toBeUndefined();
+	});
+
+	test("names the shell programs the call started and keeps them through pickProgress", () => {
+		const command = { t0: 1_700_000_000_000, state: "run" as const, label: "bun run build:web" };
+		const progress = pickProgress({
+			currentTool: "bash",
+			currentToolIntent: "Build",
+			currentToolCommands: [command],
+		});
+		expect(progress?.currentToolCommands).toEqual([command]);
+		const live = liveLineOf(progress);
+		expect(live).toEqual({ tool: "bash", intent: "Build", commands: [command] });
+		expect(formatLiveLine(live!)).toBe("bash · Build · bun run build:web");
+		// A malformed command row is dropped rather than drawn as an empty program.
+		expect(
+			pickProgress({ currentToolCommands: [{ state: "run", label: "no start time" }] })
+				?.currentToolCommands,
+		).toBeUndefined();
 	});
 
 	test("formats tool and intent, skipping a missing part", () => {

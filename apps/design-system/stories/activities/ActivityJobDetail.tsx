@@ -25,6 +25,16 @@ export default defineStory({
 	},
 	variants: [
 		{
+			name: "Detail mode, redirected output and command steps",
+			description:
+				"A command that writes a redirected file and a pipe: facts include when its own output last changed, the Source picker switches the output pane between its own output and each stream, and Command steps opens the SDK's trace rendering with the running step marked.",
+			seed: () => {
+				seedActivities("detail");
+				seedJobs();
+			},
+			render: () => page(JOB_IDS.devServer),
+		},
+		{
 			name: "Detail mode, running own job",
 			description:
 				"The job fills the panel body: widget, facts, the full command, live pids and the output so far, refreshed with the shared poll. This session's own running job carries Cancel (two clicks) in the header.",

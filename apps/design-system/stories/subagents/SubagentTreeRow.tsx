@@ -39,6 +39,29 @@ export default defineStory({
 			render: () => row("FixtureBuilder", 0),
 		},
 		{
+			name: "Running on a retry fallback model",
+			description:
+				"The model line marks the row `· fallback` in the warning tone when the agent is running a retry fallback rather than its configured model (SDK `resolvedModelIsFallback`); the tooltip names it a retry fallback.",
+			seed: () => seedAgentTree({ display: true }),
+			render: () => (
+				<SubagentTreeRow
+					node={{
+						...agentNode("FixtureBuilder"),
+						model: {
+							id: "claude-sonnet-5-5",
+							identity: "anthropic/claude-sonnet-5-5",
+							thinking: "high",
+							fallback: true,
+						},
+					}}
+					level={0}
+					expanded={false}
+					onToggle={noop}
+					onOpen={noop}
+				/>
+			),
+		},
+		{
 			name: "Live line after a failed tool",
 			description:
 				"With no tool in flight the live line shows the last finished tool and its intent, in the error color when that call failed. This agent has no stage yet, but its early estimate (12%) already shows.",
