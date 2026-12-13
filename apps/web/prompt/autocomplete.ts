@@ -3,7 +3,7 @@
  * suppression, and fuzzy ranking (exact > startsWith > subsequence).
  */
 
-/** `emoji` is the `:name` shortcode token (emoji.ts), completed outside `/`, `@` and `^` tokens. `model` is a `^provider/model[:effort]` subagent tag (model-mention.ts). */
+/** `emoji` is the `:name` shortcode token (emoji.ts), completed outside `/`, `@` and `^` tokens. `model` is a `^provider/model[:effort][:speed]` subagent tag (model-mention.ts). */
 export type AcToken = {
 	mode: "slash" | "file" | "emoji" | "model";
 	query: string;

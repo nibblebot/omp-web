@@ -414,6 +414,42 @@ describe("getModelBrowser thinkingEfforts", () => {
 	});
 });
 
+describe("getModelBrowser speeds", () => {
+	test("lists the service-tier speeds each model realizes, and omits the field otherwise", async () => {
+		// Families the SDK realizes service tiers for, and a provider without one.
+		const openai = { provider: "openai", id: "gpt", contextWindow: 1, reasoning: false };
+		const google = { provider: "google", id: "gemini", contextWindow: 1, reasoning: true };
+		const anthropic = {
+			provider: "anthropic",
+			id: "opus",
+			contextWindow: 1,
+			reasoning: true,
+			api: "anthropic-messages",
+		};
+		const plain = { provider: "local", id: "llama", contextWindow: 1, reasoning: false };
+		const registry = [openai, google, anthropic, plain];
+		const entry = {
+			session: {
+				settings: Settings.isolated(),
+				scopedModels: [],
+				modelRegistry: {
+					awaitBackgroundRefresh: async () => {},
+					getAll: () => registry,
+					getAvailable: () => registry,
+				},
+			},
+		} as unknown as SessionEntry;
+		const rows = (await methodsTable().getModelBrowser!(entry, [])) as Array<{
+			speeds?: string[];
+		}>;
+		// SDK order, abbreviations resolved by the server's own service-tier classifier.
+		expect(rows[0]!.speeds).toEqual(["fast", "ultrafast", "slow", "std"]);
+		expect(rows[1]!.speeds).toEqual(["fast", "slow", "std"]);
+		expect(rows[2]!.speeds).toEqual(["fast", "std"]);
+		expect(rows[3]).not.toHaveProperty("speeds");
+	});
+});
+
 describe("switchModel with a thinking level", () => {
 	const reasoning = {
 		provider: "anthropic",

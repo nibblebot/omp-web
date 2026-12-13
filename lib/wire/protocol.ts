@@ -38,6 +38,8 @@ export type ModelBrowserEntry = Pick<Model, "provider" | "id" | "contextWindow" 
 	thinkingDefault?: string;
 	/** The model's SDK `thinking.effortMap` (an unserved effort answered as a served one); only when non-empty and the model has `thinkingEfforts`. */
 	thinkingEffortMap?: Record<string, string>;
+	/** Service-tier speeds the model runs as a `:<speed>` suffix (`:fast`, `:std`, ...), SDK order; absent when it has no service-tier family. */
+	speeds?: string[];
 	/**
 	 * Explicit level of the first role that resolves to this model, which a session-only switch
 	 * without a level applied before SDK 19.0.0. No longer sent: such a switch now keeps the

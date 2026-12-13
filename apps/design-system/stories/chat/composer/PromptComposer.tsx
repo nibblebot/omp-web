@@ -178,6 +178,22 @@ export default defineStory({
 			),
 		},
 		{
+			name: "Model mention speed suffixes",
+			description:
+				"After the model's efforts, the popup lists the service-tier speeds it runs (here gemini-3-pro: fast, slow and std). Accepting one inserts ^provider/model:speed, which sets the tagged subagent's service tier.",
+			seed: modelCatalogSeed,
+			render: () => <ComposerHarness initialText="Review this with ^google/gemini-3-pro:" lift />,
+		},
+		{
+			name: "Model mention effort and speed",
+			description:
+				"With an effort already picked, the popup offers only the model's speeds and writes both, as ^provider/model:effort:speed.",
+			seed: modelCatalogSeed,
+			render: () => (
+				<ComposerHarness initialText="Review this with ^anthropic/claude-opus-5-5:high:" lift />
+			),
+		},
+		{
 			name: "Model mention in a model scope",
 			description:
 				"The session was started with a model scope (enabledModels or --models), so ^ lists only the scoped models (here the anthropic ones), as the terminal does.",

@@ -9,6 +9,7 @@ import type { ConfiguredThinkingLevel } from "@oh-my-pi/pi-coding-agent/utils/re
 import { getAvailableThemesWithPaths, type Settings } from "@oh-my-pi/pi-coding-agent";
 import { MODEL_ROLE_IDS } from "@oh-my-pi/pi-coding-agent/config/model-roles";
 import { cfgModelRoleStorage, cfgModelTags } from "@oh-my-pi/pi-coding-agent/config/model-settings";
+import { supportedModelSpeeds } from "@oh-my-pi/pi-coding-agent/config/service-tier";
 import {
 	disabledProviderIds,
 	getModelMatchPreferences,
@@ -972,6 +973,8 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 						: "credentials";
 				// Same set the session derives for an active model, minus off/auto.
 				const thinkingEfforts = getSupportedEfforts(model);
+				// Service-tier speeds the model realizes as `:fast`/`:std` mention suffixes.
+				const speeds = supportedModelSpeeds(model);
 				return {
 					provider,
 					id,
@@ -987,6 +990,7 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 					Object.keys(model.thinking.effortMap).length > 0
 						? { thinkingEffortMap: { ...model.thinking.effortMap } as Record<string, string> }
 						: {}),
+					...(speeds.length > 0 ? { speeds: [...speeds] } : {}),
 					...(locked ? { locked } : {}),
 					...(scope.has(`${provider}/${id}`) ? { scoped: true as const } : {}),
 				};

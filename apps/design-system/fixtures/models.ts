@@ -4,18 +4,29 @@ import { openModelDialog, seedRecentModels } from "../../web/store/models";
 import { answerCalls } from "../session";
 import { modelInfos, modelRoleCatalog } from "./overlays";
 
-/** Browser rows: every fixture model with its thinking efforts, row 3 locked to show the disabled state. */
-export const browserEntries: ModelBrowserEntry[] = modelInfos.map((model, index) => ({
-	provider: model.provider,
-	id: model.id,
-	kind: model.kind,
-	contextWindow: model.contextWindow,
-	reasoning: model.reasoning,
-	thinkingEfforts: model.thinking ? [...model.thinking.efforts] : undefined,
-	// A model with its own default effort, which a switch applies only when the session has no level.
-	...(model.id === "gpt-5.2" ? { thinkingDefault: "low" } : {}),
-	...(index === 3 ? { locked: "credentials" as const } : {}),
-}));
+/** Service-tier speeds each fixture provider's family realizes, matching what a session reports. */
+const speedsByProvider: Record<string, string[]> = {
+	anthropic: ["fast", "std"],
+	openai: ["fast", "ultrafast", "slow", "std"],
+	google: ["fast", "slow", "std"],
+};
+
+/** Browser rows: every fixture model with its thinking efforts and service-tier speeds, row 3 locked to show the disabled state. */
+export const browserEntries: ModelBrowserEntry[] = modelInfos.map((model, index) => {
+	const speeds = speedsByProvider[model.provider];
+	return {
+		provider: model.provider,
+		id: model.id,
+		kind: model.kind,
+		contextWindow: model.contextWindow,
+		reasoning: model.reasoning,
+		thinkingEfforts: model.thinking ? [...model.thinking.efforts] : undefined,
+		// A model with its own default effort, which a switch applies only when the session has no level.
+		...(model.id === "gpt-5.2" ? { thinkingDefault: "low" } : {}),
+		...(speeds ? { speeds: [...speeds] } : {}),
+		...(index === 3 ? { locked: "credentials" as const } : {}),
+	};
+});
 const recentSelectors = modelInfos.slice(1, 3).map((model) => `${model.provider}/${model.id}`);
 
 /** Matches the fixture role catalog exactly, so it reads as the active preset. */
