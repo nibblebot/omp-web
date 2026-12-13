@@ -52,7 +52,7 @@ import { answerCalls } from "../../session";
 /**
  * The session behind a card's turn actions: a ready, connected session that rewinds past the
  * prompt (one turn, so the toast offers Undo), undoes it, resolves the turn for Rewind to here…
- * and Branch from here, and accepts the resent prompt of a Retry.
+ * and Fork from here, and accepts the resent prompt of a Retry.
  */
 const answerTurnActions = () => {
 	setState({ connected: true, readyAt: Date.now() });
@@ -63,11 +63,21 @@ const answerTurnActions = () => {
 			entryId: "n06",
 			previousLeafId: "n07",
 			rewoundTurns: 1,
+			moved: true,
 		}),
 		findTurnEntry: () => ({ entryId: "n06" }),
 		getSessionGraph: () => sessionGraphPage,
-		navigateTree: () => ({ revision: sessionGraphPage.revision }),
-		branch: () => ({ cancelled: false, text: chatUserItem.text }),
+		navigateTree: () => ({
+			revision: sessionGraphPage.revision,
+			previousLeafId: "n07",
+			rewoundTurns: 1,
+			moved: true,
+		}),
+		fork: () => ({
+			cancelled: false,
+			sessionFile: "/tmp/omp/sessions/omp-web/2026-10-09T10-12-40.jsonl",
+			previousSessionFile: "/tmp/omp/sessions/omp-web/2026-10-09T08-12-40.jsonl",
+		}),
 		prompt: () => undefined,
 	});
 };
@@ -119,7 +129,7 @@ const stories: Story[] = [
 			{
 				name: "Text prompt",
 				description:
-					"Hover (or long press on touch) shows Copy, Edit & resend, Retry turn, Rewind to here… and Branch from here: the prompt's message timestamp names its turn.",
+					"Hover (or long press on touch) shows Copy, Edit & resend, Retry turn, Rewind to here… and Fork from here: the prompt's message timestamp names its turn. Edit and Retry stop a running response and drop its queue before rewinding.",
 				render: () => <UserWithZoom user={chatUserItem} />,
 			},
 			{
@@ -136,7 +146,7 @@ const stories: Story[] = [
 			{
 				name: "Agent follow-up, no turn",
 				description:
-					"An agent-attributed follow-up carries no turn stamp: only Copy and Branch from here (which opens the session tree filtered by the text) show.",
+					"An agent-attributed follow-up carries no turn stamp: only Copy and Fork from here (which opens the session tree filtered by the text) show.",
 				render: () => <UserWithZoom user={chatUserFollowUpItem} />,
 			},
 			{
@@ -174,7 +184,7 @@ const stories: Story[] = [
 			{
 				name: "Turn actions",
 				description:
-					"In the session's own transcript (`turnActions`), an answer with a message timestamp offers Retry turn (resends the last prompt before it) and Rewind to here… beside Copy.",
+					"In the session's own transcript (`turnActions`), an answer with a message timestamp offers Retry turn (stops the response, resends the last prompt before it), Rewind to here… and Fork from here (a new session file) beside Copy.",
 				render: () => (
 					<AssistantCard
 						assistant={{ ...chatAssistantItem, timestamp: Date.parse("2026-10-09T09:41:30Z") }}

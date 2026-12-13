@@ -12,7 +12,7 @@ import {
 import { pushNotice, state } from "../../state";
 import { PickerRow } from "../ui/PickerRow";
 import {
-	branchFromEntry,
+	forkFromEntry,
 	loadGraph,
 	navigateToEntry,
 	reanswerAsk,
@@ -31,7 +31,7 @@ import { createDebouncer } from "../../store/search-debounce";
  * Session tree pane body, hosted by the dock (DockHost). Mirrors the
  * TUI tree selector: nodes indented by depth, the active path marked, server
  * filters, Up/Down to move, Enter to navigate, Shift+Enter to navigate with an
- * abandoned-branch summary. Navigate stays in this file; Branch copies to a
+ * abandoned-branch summary. Rewind stays in this file; Fork copies to a
  * new file. Selecting a node keeps the pane open and the transcript follows.
  */
 
@@ -294,13 +294,7 @@ export const SessionTreePanel: Component = () => {
 				}
 				setBusyId(null);
 				if (out.kind === "cancelled") return;
-				if (out.kind === "branched") return;
-				pushNotice(
-					"info",
-					out.summaryId
-						? "Navigated (same file) — abandoned branch summarized."
-						: "Navigated (same file) — previous branch preserved.",
-				);
+				// The store toasts the rewind and its Undo ("Already at this point" included).
 				refresh();
 			})
 			.catch((err) => {
@@ -313,12 +307,14 @@ export const SessionTreePanel: Component = () => {
 			});
 	};
 
-	const runBranch = (node: GraphNode): void => {
+	const runFork = (node: GraphNode): void => {
 		if (busyId()) return;
 		setBusyId(node.id);
-		void branchFromEntry(node.id)
-			.then(() => {
+		void forkFromEntry(node.id)
+			.then((out) => {
 				setBusyId(null);
+				if (out.kind === "cancelled") return;
+				// The session moved onto the new file; load its tree.
 				refresh();
 			})
 			.catch((err) => {
@@ -349,7 +345,7 @@ export const SessionTreePanel: Component = () => {
 	return (
 		<>
 			<div class="picker-group-name">
-				Navigate stays in this file (previous branch preserved). Branch copies to a NEW file.
+				Rewind stays in this file (previous branch preserved). Fork copies to a NEW file.
 			</div>
 			<Show when={askPending()}>
 				<div class="tool-collapsed-note" role="status">
@@ -449,19 +445,19 @@ export const SessionTreePanel: Component = () => {
 										<div class="graph-actions">
 											<button
 												type="button"
-												title="Same-file navigation — previous branch preserved (Enter)"
+												title="Rewind here: same-file navigation, previous branch kept (stops a running response)"
 												disabled={busyId() !== null}
 												onClick={() => runNavigate(n)}
 											>
-												{busyId() === n.id ? "Navigating…" : "Navigate here"}
+												{busyId() === n.id ? "Rewinding…" : "Rewind here"}
 											</button>
 											<button
 												type="button"
-												title="New-file branch — copies history to another session file"
+												title="Fork into a new session file holding the conversation up to this entry"
 												disabled={busyId() !== null}
-												onClick={() => runBranch(n)}
+												onClick={() => runFork(n)}
 											>
-												{busyId() === n.id ? "Branching…" : "Branch to new file"}
+												{busyId() === n.id ? "Forking…" : "Fork to new session"}
 											</button>
 										</div>
 									</div>

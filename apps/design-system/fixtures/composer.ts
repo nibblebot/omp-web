@@ -14,7 +14,7 @@ export const slashCommandItems: AcItem[] = [
 export const longSlashCommandItems: AcItem[] = [
 	...slashCommandItems,
 	{ label: "/new", detail: "Start a new session in this project", apply: "/new " },
-	{ label: "/fork", detail: "Branch the conversation from an earlier turn", apply: "/fork " },
+	{ label: "/fork", detail: "Copy the whole session into a new file", apply: "/fork" },
 	{ label: "/tree", detail: "Browse the session tree", apply: "/tree " },
 	{ label: "/settings", detail: "Open the settings panel", apply: "/settings " },
 	{ label: "/usage", detail: "Show token usage and cost", apply: "/usage " },

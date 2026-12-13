@@ -66,8 +66,17 @@ export interface AskReopen {
 }
 
 export type NavigateOutcome =
-	| { kind: "navigated"; editorText?: string; editorImages?: ImageArg[]; summaryId?: string }
-	| { kind: "branched"; text: string }
+	| {
+			kind: "navigated";
+			editorText?: string;
+			editorImages?: ImageArg[];
+			summaryId?: string;
+			previousLeafId?: string | null;
+			rewoundTurns?: number;
+			/** False when the pick landed on the leaf's current entry ("Already at this point"). */
+			moved?: boolean;
+	  }
+	| { kind: "forked"; text: string }
 	| { kind: "askReopen"; reopen: AskReopen }
 	| { kind: "cancelled" };
 
@@ -80,6 +89,9 @@ interface NavigateTreeResult {
 	summaryEntry?: { id: string };
 	reopenAsk?: AskReopen;
 	askReanswerCommitted?: boolean;
+	previousLeafId?: string | null;
+	rewoundTurns?: number;
+	moved?: boolean;
 }
 
 /**
@@ -183,10 +195,12 @@ export function childrenOf(node: GraphNode, nodes: GraphNode[]): GraphNode[] {
 }
 
 /**
- * Same-file navigation (stays in this session file; previous branch kept).
- * With `summarize`, the abandoned path is summarized at the target.
- * Ask toolResults run the full re-answer transaction when the server
- * supports it (probe -> browser ask -> complete -> resume).
+ * Same-file navigation (stays in this session file; previous branch kept, so the
+ * old path stays a branch). A pick while a turn runs stops it and drops the input
+ * queued behind it, as the TUI's rewind does. With `summarize`, the abandoned path
+ * is summarized at the target. Ask toolResults run the full re-answer transaction
+ * when the server supports it (probe -> browser ask -> complete -> resume). The
+ * toast offers Undo back to the leaf before the pick.
  */
 export async function navigateToEntry(
 	targetId: string,
@@ -198,6 +212,8 @@ export async function navigateToEntry(
 	if (pageRevision !== undefined && cachedPage && pageRevision !== cachedPage.revision) {
 		throw new Error("Branch list is stale (session changed); reloaded — please re-pick.");
 	}
+	const owner = attachedSession();
+	const draft = composerContent();
 	const probeGeneration = generation;
 	const data = (await call("navigateTree", [
 		targetId,
@@ -217,37 +233,76 @@ export async function navigateToEntry(
 	}
 	if (data.cancelled || data.aborted) return { kind: "cancelled" };
 	noteTranscriptReplaced();
+	// A switch while the call ran: the answer belongs to the session the page left.
+	if (owner !== attachedSession()) return { kind: "cancelled" };
 	if (data.editorText !== undefined || data.editorImages !== undefined) {
-		// Prior text/image draft restore: lands in the composer unsent, never auto-sent.
+		// Prior text/image draft restore: lands in the composer in place of its draft, unsent.
 		setPromptInsert({
 			text: data.editorText ?? "",
 			...(data.editorImages && data.editorImages.length > 0 ? { images: data.editorImages } : {}),
+			replace: true,
 		});
+	}
+	const rewoundTurns = data.rewoundTurns ?? 0;
+	const moved = data.moved !== false;
+	if (moved) {
+		// The target rewound past a prompt: its text replaced the composer, so an Undo
+		// brings the draft the user held before the pick back too. Any other target
+		// leaves the composer alone.
+		const restoreDraft = data.editorText !== undefined || (data.editorImages?.length ?? 0) > 0;
+		pushToast(
+			rewoundTurns > 0
+				? `Rewound ${rewoundTurns} turn${rewoundTurns === 1 ? "" : "s"}`
+				: "Rewound to selected point",
+			{
+				durationMs: REWIND_UNDO_MS,
+				action: {
+					label: "Undo",
+					run: () => {
+						undoRewind(owner, data.previousLeafId ?? null, restoreDraft ? draft : undefined).catch(
+							(err) => pushNotice("error", err instanceof Error ? err.message : String(err)),
+						);
+					},
+				},
+			},
+		);
+	} else {
+		pushToast("Already at this point");
 	}
 	return {
 		kind: "navigated",
 		editorText: data.editorText,
 		editorImages: data.editorImages,
 		summaryId: data.summaryEntry?.id,
+		previousLeafId: data.previousLeafId,
+		rewoundTurns,
+		moved,
 	};
 }
 
 /**
- * New-file branch (creates another session file; identity/lineage changes).
- * Labeled accurately at every call site: this is NOT same-file navigation.
+ * Fork at an entry (the TUI's turn Fork): the session moves onto a new file holding
+ * the conversation up to that message; the old file stays on disk. Unlike a rewind
+ * this changes the session identity, so the history resync carries the new transcript.
  */
-export async function branchFromEntry(entryId: string): Promise<NavigateOutcome> {
-	let result: { text?: string; cancelled?: boolean } | null;
-	try {
-		result = (await call("branch", [entryId])) as { text?: string; cancelled?: boolean } | null;
-	} catch (err) {
-		// Server-authoritative stale refusal: unknown IDs throw server-side.
-		throw err instanceof Error ? err : new Error(String(err));
-	}
-	if (!result || result.cancelled) return { kind: "cancelled" };
+export async function forkFromEntry(entryId: string): Promise<NavigateOutcome> {
+	const result = (await call("fork", [entryId])) as
+		| {
+				cancelled?: boolean;
+				sessionFile?: string;
+				previousSessionFile?: string;
+		  }
+		| undefined;
+	if (result?.cancelled) return { kind: "cancelled" };
 	noteTranscriptReplaced();
-	pushNotice("info", `Branched to a new session file at: ${(result.text ?? "").slice(0, 200)}`);
-	return { kind: "branched", text: result.text ?? "" };
+	const previous = result?.previousSessionFile?.split("/").pop();
+	pushNotice(
+		"info",
+		previous
+			? `Forked into a new session; ${previous} stays on disk (/resume returns to it).`
+			: "Forked into a new session; the previous session stays on disk.",
+	);
+	return { kind: "forked", text: result?.sessionFile ?? "" };
 }
 
 /**
@@ -277,22 +332,22 @@ export async function reanswerAsk(targetId: string): Promise<boolean> {
 	return true;
 }
 
-/** A card whose turn the session can resolve branches at that entry; one without (an
- * agent-attributed follow-up) opens the picker, never inferring an identity from display text
- * (even when exactly one preview matches). */
-export async function branchFromCard(opts: {
+/** A card's turn the session can fork at that entry; a card without one (an agent-attributed
+ * follow-up) opens the picker, never inferring an identity from display text (even when exactly
+ * one preview matches). */
+export async function forkFromCard(opts: {
 	turn?: TurnRef;
 	text: string;
 	imageCount: number;
 }): Promise<void> {
 	if (opts.turn) {
-		await branchFromEntry(await turnEntryId(opts.turn));
+		await forkFromEntry(await turnEntryId(opts.turn));
 		return;
 	}
 	seedTreeFilter(opts.text.slice(0, 80));
 	stashUnsent();
 	openDock("tree");
-	pushNotice("info", "This message has no entry ID — pick the exact node to branch from.");
+	pushNotice("info", "This message has no entry ID — pick the exact node to fork from.");
 }
 
 /** The attached session a rewind belongs to: its Undo acts only there. */
@@ -300,21 +355,31 @@ function attachedSession(): string {
 	return `${state.currentWorkspaceId}:${state.sessionId}`;
 }
 
-/** Why a turn action (or its Undo) cannot run now, or null. */
+/** Why a session action cannot run at all now, or null. A running turn is not one:
+ * Edit, Retry and Fork stop it (the TUI's turn actions own the transcript). */
 function turnActionRefusal(): string | null {
 	if (isSwitching()) return "The session is still loading; try again once it has.";
 	if (connectionState() !== "connected") return "Not connected; try again once it reconnects.";
 	if (isSessionChanging()) return "The session is still changing; try again in a moment.";
-	if (state.streaming) return "Wait for the current response to finish or stop it first.";
 	return null;
+}
+
+/** A rewind's Undo moves the leaf back without stopping work, so a turn sent since
+ * the rewind blocks it (the SDK's navigateTree requires an idle session). */
+function undoRefusal(): string | null {
+	return (
+		turnActionRefusal() ??
+		(state.streaming ? "Wait for the current response to finish or stop it first." : null)
+	);
 }
 
 /**
  * A transcript turn's Edit & resend (`edit`) or Retry turn (`retry`), the SDK's `runTurnAction`:
  * a same-file rewind past the turn's prompt (the user message itself, or the last prompt before
- * an answer) without a summary; the previous path stays in the tree. Edit puts the prompt in the
- * composer in place of what it held and toasts the rewind with an Undo; Retry sends the prompt
- * again at once and is refused while the composer holds an unsent draft.
+ * an answer) without a summary; the previous path stays in the tree. Stops the running response
+ * and discards the input queued behind it first. Edit puts the prompt in the composer in place of
+ * what it held and toasts the rewind with an Undo; Retry sends the prompt again at once and is
+ * refused while the composer holds an unsent draft.
  */
 export async function runTurnAction(act: "edit" | "retry", turn: TurnRef): Promise<void> {
 	const draft = composerContent();
@@ -331,7 +396,7 @@ export async function runTurnAction(act: "edit" | "retry", turn: TurnRef): Promi
 	const owner = attachedSession();
 	const result = (await call("rewindTurn", [turn])) as TurnRewindResult;
 	if (result.cancelled || result.aborted) {
-		pushToast("Navigation cancelled");
+		pushToast("Rewind cancelled");
 		return;
 	}
 	noteTranscriptReplaced();
@@ -372,17 +437,17 @@ export async function runTurnAction(act: "edit" | "retry", turn: TurnRef): Promi
 }
 
 /**
- * Undo of a turn's rewind: the leaf goes back to `leafId`, where it was (the rewind kept that
- * path in the tree, same file, no summary), and `draft`, what the composer held before the
- * rewind put the prompt there, comes back.
+ * Undo of a same-file rewind: the leaf goes back to `leafId`, where it was (the rewind kept
+ * that path in the tree, same file, no summary). `draft`, when the rewind had replaced the
+ * composer with a prompt, is what the composer held before, and comes back.
  */
-async function undoRewind(owner: string, leafId: string | null, draft: ComposerContent) {
+async function undoRewind(owner: string, leafId: string | null, draft?: ComposerContent) {
 	if (owner !== attachedSession()) {
 		pushToast("That rewind belongs to another session.");
 		return;
 	}
 	if (!leafId) return;
-	const refusal = turnActionRefusal();
+	const refusal = undoRefusal();
 	if (refusal) {
 		pushToast(refusal);
 		return;
@@ -390,15 +455,16 @@ async function undoRewind(owner: string, leafId: string | null, draft: ComposerC
 	const page = await loadGraph({ limit: 1 });
 	const data = (await call("navigateTree", [
 		leafId,
-		{ revision: page.revision },
+		// Undo never stops work: a turn sent after the rewind blocks it.
+		{ revision: page.revision, abortBusy: false },
 	])) as NavigateTreeResult;
 	if (data.cancelled || data.aborted) {
-		pushToast("Navigation cancelled");
+		pushToast("Rewind cancelled");
 		return;
 	}
 	noteTranscriptReplaced();
 	if (owner !== attachedSession()) return;
-	setPromptInsert({ ...draft, replace: true });
+	if (draft) setPromptInsert({ ...draft, replace: true });
 	pushToast("Rewind undone");
 }
 

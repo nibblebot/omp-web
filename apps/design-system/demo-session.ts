@@ -519,7 +519,7 @@ const entryIdOf = (item: TurnItem): string => `demo-${item.id}`;
  * The session tree and the turn actions over the attached transcript: its prompts and answers
  * are the tree's one branch, and a rewind or an Undo swaps the transcript the way the session's
  * history resync would. A canned turn's cards carry message timestamps, so a visitor's own
- * prompts and answers offer Edit & resend, Retry turn, Rewind to here… and Branch from here.
+ * prompts and answers offer Edit & resend, Retry turn, Rewind to here… and Fork from here.
  */
 function turnCalls(): CallHandlers {
 	/** Transcripts the visitor rewound away from, by the leaf they ended on: an Undo restores one. */
@@ -552,6 +552,7 @@ function turnCalls(): CallHandlers {
 			entryId: entryIdOf(prompt),
 			previousLeafId,
 			rewoundTurns,
+			moved: true,
 		};
 	};
 	return {
@@ -596,28 +597,42 @@ function turnCalls(): CallHandlers {
 			if (restored !== undefined) {
 				leftBehind.delete(target);
 				setState("items", restored);
-				return { revision: `demo-${state.items.length}` };
+				return { revision: `demo-${state.items.length}`, moved: true };
 			}
 			const index = state.items.findIndex((item) => turnItem(item) && entryIdOf(item) === target);
 			if (index < 0) throw new Error("Graph entry no longer exists");
 			if (state.items[index]?.kind === "user") return rewindPast(index);
 			const previousLeafId = leafId();
+			const rewoundTurns = state.items
+				.slice(index + 1)
+				.filter((item) => item.kind === "user").length;
 			if (previousLeafId !== null) leftBehind.set(previousLeafId, [...state.items]);
 			setState("items", state.items.slice(0, index + 1));
-			return { revision: `demo-${state.items.length}` };
+			// A non-user target keeps itself: picking the leaf again moves nothing.
+			return {
+				revision: `demo-${state.items.length}`,
+				previousLeafId,
+				rewoundTurns,
+				moved: previousLeafId !== target,
+			};
 		},
-		// Branch from here: the session moves onto a new file holding the conversation before the prompt.
-		branch: (args) => {
-			const index = state.items.findIndex(
-				(item) => turnItem(item) && entryIdOf(item) === String(args[0]),
-			);
-			const prompt = state.items[index];
-			if (prompt === undefined) throw new Error("Graph entry no longer exists");
+		// Fork from here: the session moves onto a new file holding the conversation up to the message.
+		fork: (args) => {
+			const entryId = typeof args[0] === "string" ? args[0] : undefined;
+			const previousSessionFile = state.sessionFile;
+			if (entryId !== undefined) {
+				const index = state.items.findIndex(
+					(item) => turnItem(item) && entryIdOf(item) === entryId,
+				);
+				if (index < 0) throw new Error("Invalid entry ID for forking");
+				setState("items", state.items.slice(0, index + 1));
+			}
+			const next = `sess_${crypto.randomUUID().slice(0, 6)}`;
 			setState({
-				sessionId: `sess_${crypto.randomUUID().slice(0, 6)}`,
-				items: state.items.slice(0, index),
+				sessionId: next,
+				sessionFile: `/home/joshua/.omp/sessions/omp-web/${next}.jsonl`,
 			});
-			return { cancelled: false, text: prompt.kind === "user" ? prompt.text : "" };
+			return { cancelled: false, sessionFile: state.sessionFile, previousSessionFile };
 		},
 	};
 }

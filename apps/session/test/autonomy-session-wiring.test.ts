@@ -7,6 +7,7 @@
  */
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { Settings } from "@oh-my-pi/pi-coding-agent";
 import type { SessionEntry } from "../session-entry";
 import { installPlanReviewHandler } from "../review-plan";
 
@@ -38,6 +39,17 @@ mock.module("@oh-my-pi/pi-coding-agent/modes/rpc/rpc-goal", () => ({
 const { createWebMethods } = await import("../methods");
 const { getAutonomyAdapter } = await import("../autonomy-adapter");
 
+/** The transcript records a stub session's branch holds (the fields the graph rows read). */
+interface StubRecord {
+	id?: string;
+	parentId?: string | null;
+	type?: string;
+	timestamp?: string;
+	customType?: string;
+	data?: unknown;
+	message?: { role?: string; content?: unknown; timestamp?: number };
+}
+
 /** Outcome of the stub's next switchSession: switched, refused by a hook, or thrown mid-run. */
 type SwitchOutcome = "switch" | "cancel" | "throw";
 
@@ -45,11 +57,12 @@ type SwitchOutcome = "switch" | "cancel" | "throw";
 function stubEntry(sessionId: string): {
 	entry: SessionEntry;
 	state: { id: string; switchOutcome: SwitchOutcome; streaming: boolean };
+	pushRecord: (record: StubRecord) => void;
 } {
 	const state = { id: sessionId, switchOutcome: "switch" as SwitchOutcome, streaming: false };
 	// Each transcript owns its own branch: a record written to one must not appear in another.
-	const branches = new Map<string, unknown[]>();
-	const branch = (): unknown[] => {
+	const branches = new Map<string, StubRecord[]>();
+	const branch = (): StubRecord[] => {
 		let records = branches.get(state.id);
 		if (!records) {
 			records = [];
@@ -58,6 +71,7 @@ function stubEntry(sessionId: string): {
 		return records;
 	};
 	const session = {
+		settings: Settings.isolated(),
 		get sessionId() {
 			return state.id;
 		},
@@ -67,16 +81,23 @@ function stubEntry(sessionId: string): {
 		sessionManager: {
 			getSessionId: () => state.id,
 			getBranch: () => branch(),
+			getEntries: () => branch(),
+			getEntry: (id: string) => branch().find((record) => record.id === id),
+			getLeafId: () => branch().at(-1)?.id ?? null,
+			getLabel: () => undefined,
+			getHeader: () => undefined,
 			appendCustomEntry: (customType: string, data: unknown) => {
 				branch().push({ type: "custom", customType, data });
 			},
 			flush: async () => {},
 		},
+		buildTranscriptSessionContext: () => ({ messages: [] }),
 		subscribe: () => () => {},
 		subscribeRunState: () => () => {},
 		get isStreaming() {
 			return state.streaming;
 		},
+		isBusyForSnapshot: false,
 		isCompacting: false,
 		isBashRunning: false,
 		isEvalRunning: false,
@@ -96,6 +117,19 @@ function stubEntry(sessionId: string): {
 		setPlanProposalHandler: () => {},
 		abort: async () => {
 			log.push("abort");
+		},
+		abortForRewind: async () => {
+			log.push("abortForRewind");
+			state.streaming = false;
+		},
+		navigateTree: async (targetId: string, options: Record<string, unknown>) => {
+			log.push(`navigateTree:${targetId}:requireIdle=${options.requireIdle === true}`);
+			return { cancelled: false, editorText: "question" };
+		},
+		fork: async (entryId?: string) => {
+			log.push(`fork:${entryId ?? "whole"}`);
+			state.id = entryId ? "s-forked-entry" : "s-forked-whole";
+			return true;
 		},
 		waitForIdle: async () => {},
 		newSession: async () => {
@@ -125,7 +159,7 @@ function stubEntry(sessionId: string): {
 		onSubagentsChange: null,
 	} as unknown as SessionEntry;
 	installPlanReviewHandler(entry);
-	return { entry, state };
+	return { entry, state, pushRecord: (record) => branch().push(record) };
 }
 
 function methodsTable() {
@@ -202,6 +236,82 @@ describe("autonomy hooks at the web rows", () => {
 			"endSessionChange:true",
 			"settled",
 		]);
+	});
+
+	test("a rewind stops the run and brackets its tree move with the goal hooks", async () => {
+		const { entry, pushRecord } = stubEntry("s-old");
+		pushRecord({
+			type: "message",
+			id: "u1",
+			parentId: null,
+			timestamp: "2026-01-01T00:00:00.000Z",
+			message: { role: "user", content: "question", timestamp: 1000 },
+		});
+		pushRecord({
+			type: "message",
+			id: "a1",
+			parentId: "u1",
+			timestamp: "2026-01-01T00:00:01.000Z",
+			message: { role: "assistant", content: [{ type: "text", text: "answer" }], timestamp: 1001 },
+		});
+		await methodsTable().rewindTurn!(entry, [{ role: "user", at: 1000 }]);
+		// The abort and navigation sit inside the bracket; a same-session change detaches no run.
+		expect(log).toEqual([
+			"beginSessionChange",
+			"abortForRewind",
+			"navigateTree:u1:requireIdle=true",
+			"endSessionChange:false",
+			"settled",
+		]);
+	});
+
+	test("a session-tree rewind is bracketed too", async () => {
+		const { entry, pushRecord } = stubEntry("s-old");
+		pushRecord({
+			type: "message",
+			id: "u1",
+			parentId: null,
+			timestamp: "2026-01-01T00:00:00.000Z",
+			message: { role: "user", content: "question", timestamp: 1000 },
+		});
+		pushRecord({
+			type: "message",
+			id: "a1",
+			parentId: "u1",
+			timestamp: "2026-01-01T00:00:01.000Z",
+			message: { role: "assistant", content: [{ type: "text", text: "answer" }], timestamp: 1001 },
+		});
+		const methods = methodsTable();
+		const page = (await methods.getSessionGraph!(entry, [{ limit: 1 }])) as { revision: string };
+		log.length = 0;
+		await methods.navigateTree!(entry, ["a1", { revision: page.revision }]);
+		expect(log).toEqual([
+			"beginSessionChange",
+			"navigateTree:a1:requireIdle=true",
+			"endSessionChange:false",
+			"settled",
+		]);
+	});
+
+	test("an entry fork brackets the new session and names the file the user left", async () => {
+		const { entry } = stubEntry("s-old");
+		const answer = await methodsTable().fork!(entry, ["u1"]);
+		expect(log).toEqual(["beginSessionChange", "fork:u1", "endSessionChange:true", "settled"]);
+		expect(answer).toEqual({
+			cancelled: false,
+			sessionFile: "/tmp/s-forked-entry.jsonl",
+			previousSessionFile: "/tmp/s-old.jsonl",
+		});
+	});
+
+	test("a whole-session fork keeps the live run and answers where the old file went", async () => {
+		const { entry } = stubEntry("s-old");
+		const answer = await methodsTable().fork!(entry, []);
+		expect(log).toEqual(["beginSessionChange", "fork:whole", "endSessionChange:false", "settled"]);
+		expect(answer).toMatchObject({
+			cancelled: false,
+			previousSessionFile: "/tmp/s-old.jsonl",
+		});
 	});
 });
 

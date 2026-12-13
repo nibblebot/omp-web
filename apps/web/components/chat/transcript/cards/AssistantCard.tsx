@@ -13,9 +13,14 @@ import { thinkingHeader } from "../../../../chat/thinking-duration";
 import { turnErrorMetaText, turnErrorNoteText } from "../../../../chat/turn-error";
 import { formatTurnUsage, usageRowText, type TurnMeta } from "../../../../chat/turn-usage";
 import { formatTokens } from "../../../../usage/context";
-import { openRewindPicker, runTurnAction, type TurnRef } from "../../../../store/graph";
+import {
+	forkFromCard,
+	openRewindPicker,
+	runTurnAction,
+	type TurnRef,
+} from "../../../../store/graph";
 import { CopyButton } from "../../../ui/CopyButton";
-import { RefreshIcon, ResetIcon } from "../../../ui/icons";
+import { BranchIcon, RefreshIcon, ResetIcon } from "../../../ui/icons";
 import { createLazyOpen } from "../../../ui/lazy-open";
 import { Markdown } from "../../../ui/Markdown";
 
@@ -30,8 +35,9 @@ export function thinkingView(text: string): string | null {
  *  interruption footer renders nothing at all, stats footer included.
  *  `display.hideThinkingBlock` omits thinking the same way. With
  *  `turnActions` (the session's own transcript), an answer with a message
- *  timestamp offers Retry turn (resends the last prompt before it) and
- *  Rewind to here… beside its copy button. */
+ *  timestamp offers Retry turn (stops the response, then resends the last
+ *  prompt before it), Rewind to here… and Fork from here (a new session file
+ *  holding the conversation up to the answer) beside its copy button. */
 export const AssistantCard: Component<{
 	assistant: Extract<ChatItem, { kind: "assistant" }>;
 	thinking: boolean;
@@ -149,7 +155,7 @@ export const AssistantCard: Component<{
 										<button
 											type="button"
 											class="msg-action-btn"
-											title="Retry turn: rewind past the prompt before this answer and send it again"
+											title="Retry turn: stop the response, rewind past the prompt before this answer and send it again"
 											aria-label="Retry turn"
 											disabled={busy()}
 											onClick={() => run(() => runTurnAction("retry", t()))}
@@ -159,12 +165,32 @@ export const AssistantCard: Component<{
 										<button
 											type="button"
 											class="msg-action-btn"
-											title="Rewind to here…: pick the point in the session tree"
+											title="Rewind to here…: open the session tree at this answer (same file; the old path stays a branch)"
 											aria-label="Rewind to here…"
 											disabled={busy()}
 											onClick={() => run(() => openRewindPicker(t()))}
 										>
 											<ResetIcon />
+										</button>
+										<button
+											type="button"
+											class="msg-action-btn"
+											title="Fork from here: copy the conversation up to this answer into a new session"
+											aria-label="Fork from here"
+											disabled={busy()}
+											onClick={() =>
+												run(() =>
+													forkFromCard({
+														turn: t(),
+														text: text()
+															.map((b) => b.text)
+															.join("\n\n"),
+														imageCount: 0,
+													}),
+												)
+											}
+										>
+											<BranchIcon />
 										</button>
 									</>
 								)}

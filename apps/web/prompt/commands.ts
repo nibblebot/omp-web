@@ -533,10 +533,11 @@ export const LOCAL_COMMANDS: Record<string, (args: string) => void> = {
 			return;
 		}
 		void call("fork")
-			.then((ok) => {
+			.then((answer) => {
 				// HISTORY_RELOAD resync replaces the transcript; this is just the outcome.
-				if (ok === false) pushNotice("error", "Fork failed.");
-				else pushNotice("info", "Forked session.");
+				const outcome = answer as { cancelled?: boolean } | undefined;
+				if (outcome?.cancelled) pushNotice("info", "Fork cancelled.");
+				else pushNotice("info", "Forked into a new session; the previous session stays on disk.");
 			})
 			.catch(showError);
 	},

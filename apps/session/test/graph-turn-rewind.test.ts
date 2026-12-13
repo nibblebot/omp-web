@@ -32,12 +32,16 @@ function setup(opts: { busy?: boolean } = {}) {
 	] as unknown as SdkEntry[];
 	const drafts: Record<string, string> = { u1: "first question", u2: "second question" };
 	let leafId: string | null = "a2";
+	let busy = opts.busy === true;
+	const log: string[] = [];
 	const navigations: Array<{ targetId: string; options: Record<string, unknown> }> = [];
 	const rebuilds: string[] = [];
 	const byId = (id: string) => entries.find((e) => e.id === id);
 	const session = {
 		sessionId: "sess-turns",
-		isBusyForSnapshot: opts.busy === true,
+		get isBusyForSnapshot() {
+			return busy;
+		},
 		sessionManager: {
 			getEntries: () => entries,
 			getEntry: byId,
@@ -53,14 +57,29 @@ function setup(opts: { busy?: boolean } = {}) {
 			getLabel: () => undefined,
 			getHeader: () => undefined,
 		},
+		abortForRewind: async () => {
+			log.push("abort");
+			busy = false;
+		},
 		navigateTree: async (targetId: string, options: Record<string, unknown>) => {
+			log.push(`navigate:${targetId}`);
 			navigations.push({ targetId, options });
+			if (options.requireIdle === true && busy)
+				throw new Error("Cannot navigate the session tree while it is busy");
 			const target = byId(targetId)!;
-			leafId = target.parentId;
+			const userRequest = target.type === "message" && target.message.role === "user";
+			// A user request lands on its parent (rewinds past itself); any other target is kept,
+			// and picking the current leaf is a no-op.
+			leafId = userRequest ? target.parentId : targetId;
 			return { cancelled: false, editorText: drafts[targetId] };
 		},
 	};
-	const entry = { handle: "s1", session } as unknown as SessionEntry;
+	const entry = {
+		handle: "s1",
+		session,
+		pausedQueue: [{ kind: "follow-up", message: { text: "queued", images: [] } }],
+		queuedCommands: { commands: [{ text: "/compact" }], paused: false },
+	} as unknown as SessionEntry;
 	const handlers = createGraphModelHandlers({
 		rebuildTranscript: async () => {
 			rebuilds.push("rebuild");
@@ -68,8 +87,9 @@ function setup(opts: { busy?: boolean } = {}) {
 		uiContext: () => {
 			throw new Error("no ask in these tests");
 		},
+		bracketChange: (_entry, _cancelled, change) => change(),
 	});
-	return { handlers, entry, navigations, rebuilds };
+	return { handlers, entry, navigations, rebuilds, log };
 }
 
 describe("transcript turn actions", () => {
@@ -98,12 +118,68 @@ describe("transcript turn actions", () => {
 		expect(last).toMatchObject({ entryId: "u2", previousLeafId: "a2", rewoundTurns: 1 });
 	});
 
-	test("a busy session refuses before anything moves", async () => {
+	test("a busy Edit & resend stops the response and drops the queued input before rewinding", async () => {
 		const t = setup({ busy: true });
-		await expect(t.handlers.rewindTurn(t.entry, { role: "user", at: 2000 })).rejects.toThrow(
-			"Cannot rewind the turn",
-		);
-		expect(t.navigations).toEqual([]);
+		const answer = await t.handlers.rewindTurn(t.entry, { role: "user", at: 2000 });
+		// The abort owns the transcript: it settles before the turn is resolved and navigated.
+		expect(t.log).toEqual(["abort", "navigate:u2"]);
+		expect(t.navigations).toEqual([
+			{ targetId: "u2", options: { summarize: false, requireIdle: true } },
+		]);
+		expect(t.entry.pausedQueue).toEqual([]);
+		expect(t.entry.queuedCommands.commands).toEqual([]);
+		expect(t.entry.queuedCommands.paused).toBe(false);
+		expect(answer).toMatchObject({ entryId: "u2", rewoundTurns: 1, moved: true });
+	});
+
+	test("an idle Edit & resend still clears held input and queued commands", async () => {
+		const t = setup();
+		await t.handlers.rewindTurn(t.entry, { role: "user", at: 2000 });
+		// abortForRewind is the TUI's own prelude for every turn action, not only a busy one.
+		expect(t.log).toEqual(["abort", "navigate:u2"]);
+		expect(t.entry.pausedQueue).toEqual([]);
+		expect(t.entry.queuedCommands.commands).toEqual([]);
+	});
+
+	test("a tree pick rewinds with an Undo point and counts the turns it drops", async () => {
+		const t = setup();
+		const page = t.handlers.getSessionGraph(t.entry, { limit: 1 });
+		const answer = await t.handlers.navigateTree(t.entry, "u1", {
+			revision: page.revision,
+		});
+		expect(t.navigations).toEqual([{ targetId: "u1", options: { requireIdle: true } }]);
+		expect(answer).toMatchObject({
+			previousLeafId: "a2",
+			rewoundTurns: 2,
+			moved: true,
+		});
+	});
+
+	test("a busy tree pick stops the response first; an Undo never does", async () => {
+		const t = setup({ busy: true });
+		const page = t.handlers.getSessionGraph(t.entry, { limit: 1 });
+		await t.handlers.navigateTree(t.entry, "a1", { revision: page.revision });
+		expect(t.log).toEqual(["abort", "navigate:a1"]);
+
+		const undo = setup({ busy: true });
+		const undoPage = undo.handlers.getSessionGraph(undo.entry, { limit: 1 });
+		await expect(
+			undo.handlers.navigateTree(undo.entry, "a1", {
+				revision: undoPage.revision,
+				abortBusy: false,
+			}),
+		).rejects.toThrow();
+		expect(undo.log).toEqual(["navigate:a1"]);
+	});
+
+	test("landing on the current entry reports no move, so the toast does not offer Undo", async () => {
+		const t = setup();
+		const page = t.handlers.getSessionGraph(t.entry, { limit: 1 });
+		const answer = await t.handlers.navigateTree(t.entry, "a2", {
+			revision: page.revision,
+		});
+		expect(answer.moved).toBe(false);
+		expect(answer.rewoundTurns).toBe(0);
 	});
 
 	test("a turn that is not on the current branch is refused", async () => {

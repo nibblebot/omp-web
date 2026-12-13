@@ -6,10 +6,9 @@ import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
 import { AskTool } from "@oh-my-pi/pi-coding-agent/tools/ask";
 import { ToolAbortError } from "@oh-my-pi/pi-coding-agent/tools/tool-errors";
 import { createHash } from "node:crypto";
-import {
-	type AgentSession,
-	type NavigateTreeResult,
-	SessionBusyError,
+import type {
+	AgentSession,
+	NavigateTreeResult,
 } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { conversationRows } from "@oh-my-pi/pi-coding-agent/modes/view-model/overlays/conversation-rows";
 import { sessionConversationTree } from "@oh-my-pi/pi-coding-agent/session/conversation-tree";
@@ -27,6 +26,7 @@ import {
 import type { Settings } from "@oh-my-pi/pi-coding-agent";
 import type { ModelPresetDetail, ModelPresetsAnswer } from "#lib/wire/protocol";
 import { activeModelPreset, applyPinnedModelPreset } from "./model-role-pin";
+import { dropHeldQueue } from "./queue-hold";
 import type { SessionEntry } from "./session-entry";
 
 function presetDetail(settings: Settings, name: string): ModelPresetDetail {
@@ -135,6 +135,11 @@ export type GraphNavigateOptions = Omit<
 	"reanswerAskResult"
 > & {
 	revision?: string;
+	/**
+	 * Stop running work and discard queued input before the navigation, as the TUI's rewind
+	 * does (default true). An Undo passes false: it moves nothing while a new turn runs.
+	 */
+	abortBusy?: boolean;
 };
 
 /** What `navigateTree` and `reanswerAsk` answer (wire shape of the SDK's NavigateTreeResult). */
@@ -146,8 +151,25 @@ export interface GraphNavigateAnswer {
 	summaryEntry?: { id: string };
 	reopenAsk?: NavigateTreeResult["reopenAsk"];
 	askReanswerCommitted?: boolean;
+	/** Where the leaf was before the navigation; an Undo navigates back to it. */
+	previousLeafId?: string | null;
+	/** User turns the navigation dropped from the active branch (the target as the TUI counts it). */
+	rewoundTurns?: number;
+	/** False when the navigation landed on the entry the leaf already had ("Already at this point"). */
+	moved?: boolean;
 	revision: string;
 }
+
+/**
+ * Runs one transcript change between the goal controller's session-change hooks, as RPC mode
+ * brackets every one (modes/rpc/rpc-mode.ts). The web passes `bracketSessionChange`, so a
+ * rewind cannot race a queued goal continuation or adopt another transcript's goal.
+ */
+export type TranscriptChangeBracket = <T>(
+	entry: SessionEntry,
+	cancelled: (result: T) => boolean,
+	change: () => Promise<T>,
+) => Promise<T>;
 
 /**
  * A transcript message a turn action names: its role and its `timestamp` (ms), the SDK's
@@ -208,6 +230,8 @@ export function createGraphModelHandlers(deps: {
 	rebuildTranscript(entry: SessionEntry): Promise<void>;
 	/** The session's browser UI context: where the re-asked form is shown. */
 	uiContext(entry: SessionEntry): ExtensionUIContext;
+	/** Bracket a transcript change with the goal controller's session-change hooks. */
+	bracketChange: TranscriptChangeBracket;
 }) {
 	/** The ask probe a re-answer may consume: the form's HTML is the session's, never the client's. */
 	const pendingAnswers = new WeakMap<
@@ -427,16 +451,53 @@ export function createGraphModelHandlers(deps: {
 			const revision = revisionOf(session);
 			if (options.revision !== revision)
 				throw new Error("Graph selection is stale; reload and re-pick");
-			if (!session.sessionManager.getEntry(targetId))
-				throw new Error("Graph entry no longer exists");
+			const target = session.sessionManager.getEntry(targetId);
+			if (!target) throw new Error("Graph entry no longer exists");
 			if ("reanswerAskResult" in options)
 				throw new Error("Ask re-answers run in the session; use reanswerAsk");
-			committedAnswers.delete(session);
-			const result = await session.navigateTree(targetId, options);
-			if (result.reopenAsk)
-				pendingAnswers.set(session, { targetId, revision, html: result.reopenAsk.html });
-			else pendingAnswers.delete(session);
-			return settleNavigation(entry, result);
+			const { revision: _revision, abortBusy = true, ...navigation } = options;
+			return deps.bracketChange(
+				entry,
+				(answer) => answer.cancelled === true || answer.aborted === true,
+				async () => {
+					// A pick stops running work and drops what was queued behind it, as the TUI's rewind
+					// does. An Undo (abortBusy false) must not kill a turn sent after the rewind, so it
+					// only requires an idle session below.
+					if (abortBusy && session.isBusyForSnapshot) {
+						await session.abortForRewind();
+						dropHeldQueue(entry);
+					}
+					const previousLeafId = session.sessionManager.getLeafId();
+					const targetIsUserRequest = isUserRequestEntry(target);
+					const branch = session.sessionManager.getBranch();
+					const at = branch.findIndex((e) => e.id === targetId);
+					// The TUI's count: a user request rewinds past itself, any other target keeps itself.
+					const rewoundTurns =
+						at < 0
+							? 0
+							: branch.slice(targetIsUserRequest ? at : at + 1).filter((e) => isUserRequestEntry(e))
+									.length;
+					committedAnswers.delete(session);
+					const result = await session.navigateTree(targetId, {
+						...navigation,
+						requireIdle: true,
+					});
+					const answer = await settleNavigation(entry, result);
+					if (result.reopenAsk)
+						pendingAnswers.set(session, {
+							targetId,
+							revision: answer.revision,
+							html: result.reopenAsk.html,
+						});
+					else pendingAnswers.delete(session);
+					return {
+						...answer,
+						previousLeafId,
+						rewoundTurns,
+						moved: session.sessionManager.getLeafId() !== previousLeafId || targetIsUserRequest,
+					};
+				},
+			);
 		},
 		/**
 		 * Second pass of an ask re-answer, after a `navigateTree` probe answered `reopenAsk`: runs the
@@ -517,31 +578,47 @@ export function createGraphModelHandlers(deps: {
 		/**
 		 * A turn's Edit & resend and Retry (the SDK's `runTurnAction`): a same-file rewind past the
 		 * turn's prompt (the user message itself, or the last prompt before an answer) without a
-		 * summary. The answer carries the prompt's draft (`editorText`, `editorImages`) and what an
-		 * Undo needs: the leaf before the rewind and how many user turns it dropped. Refused while
-		 * the session is busy, as the SDK's RPC tree navigation is.
+		 * summary. Stops the running response and discards what was queued behind it first, as the
+		 * TUI does since SDK 19.2.0; the answer carries the prompt's draft (`editorText`,
+		 * `editorImages`) and what an Undo needs: the leaf before the rewind and how many user turns
+		 * it dropped.
 		 */
 		async rewindTurn(entry: SessionEntry, turn: TurnRef): Promise<TurnRewindAnswer> {
 			const { session } = entry;
-			if (session.isBusyForSnapshot) throw new SessionBusyError("rewind the turn");
-			const { branch, index } = turnOnBranch(session, turn);
-			const at =
-				turn.role === "user"
-					? index
-					: branch.slice(0, index).findLastIndex((e) => isUserRequestEntry(e));
-			if (at < 0) throw new Error("No prompt to resend before this answer");
-			const prompt = branch[at]!;
-			const previousLeafId = session.sessionManager.getLeafId();
-			const rewoundTurns = branch.slice(at).filter((e) => isUserRequestEntry(e)).length;
-			committedAnswers.delete(session);
-			pendingAnswers.delete(session);
-			const result = await session.navigateTree(prompt.id, { summarize: false, requireIdle: true });
-			return {
-				...(await settleNavigation(entry, result)),
-				entryId: prompt.id,
-				previousLeafId,
-				rewoundTurns,
-			};
+			return deps.bracketChange(
+				entry,
+				(answer) => answer.cancelled === true || answer.aborted === true,
+				async () => {
+					// The turn action owns the transcript from here: stop the response and drop the
+					// queue it would otherwise continue with (on an idle session the abort is a no-op).
+					await session.abortForRewind();
+					dropHeldQueue(entry);
+					// Resolve the turn only after the abort settled: a prompt still unwinding is
+					// recorded as its answer lands.
+					const { branch, index } = turnOnBranch(session, turn);
+					const at =
+						turn.role === "user"
+							? index
+							: branch.slice(0, index).findLastIndex((e) => isUserRequestEntry(e));
+					if (at < 0) throw new Error("No prompt to resend before this answer");
+					const prompt = branch[at]!;
+					const previousLeafId = session.sessionManager.getLeafId();
+					const rewoundTurns = branch.slice(at).filter((e) => isUserRequestEntry(e)).length;
+					committedAnswers.delete(session);
+					pendingAnswers.delete(session);
+					const result = await session.navigateTree(prompt.id, {
+						summarize: false,
+						requireIdle: true,
+					});
+					return {
+						...(await settleNavigation(entry, result)),
+						entryId: prompt.id,
+						previousLeafId,
+						rewoundTurns,
+						moved: true,
+					};
+				},
+			);
 		},
 		getModelPresets(entry: SessionEntry): ModelPresetsAnswer {
 			const { settings } = entry.session;

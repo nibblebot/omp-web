@@ -22,7 +22,7 @@ import { imageObjectUrl, isUnresolvedImage } from "../../../../text/images";
 import { hideWireRefPreview, showWireRefPreview } from "../../../../text/wire-ref-decoration";
 import { ImageThumb } from "../../../ui/ImageThumb";
 import {
-	branchFromCard,
+	forkFromCard,
 	openRewindPicker,
 	runTurnAction,
 	type TurnRef,
@@ -211,10 +211,11 @@ const UserRichText: Component<{
  * atoms as the chips the author saw; images among them keep out of the
  * thumbnail row. A prompt with a message timestamp names its turn (the SDK's
  * `TurnMessage`; the session resolves it on the current branch, never by text
- * equality): Edit & resend and Retry turn rewind past it in the same file,
- * Rewind to here… opens the session tree on it, and branch-from-here forks a
- * new session file at it. Without one (an agent-attributed follow-up),
- * branch-from-here opens the tree picker filtered by the text. `branchable`
+ * equality): Edit & resend and Retry turn stop the running response, drop the
+ * queue and rewind past the prompt in the same file, Rewind to here… opens the
+ * session tree on it, and Fork from here copies the conversation up to the
+ * message into a new session file. Without a turn stamp (an agent-attributed
+ * follow-up) the fork opens the tree picker filtered by the text. `branchable`
  * false hides every session action (a subagent's transcript is not a
  * branchable session). `fold` opts into clamping long text (chat.css
  * `.msg-user-text-folded`) behind a Show all toggle.
@@ -280,14 +281,6 @@ export const UserCard: Component<{
 			.catch((err) => pushNotice("error", String(err instanceof Error ? err.message : err)))
 			.finally(() => setBusy(false));
 	};
-	const branchFromHere = () =>
-		run(() =>
-			branchFromCard({
-				...(turn() ? { turn: turn() } : {}),
-				text: props.user.text,
-				imageCount: images().length,
-			}),
-		);
 	return (
 		<div
 			class="msg-user"
@@ -321,7 +314,7 @@ export const UserCard: Component<{
 							<button
 								type="button"
 								class="msg-action-btn"
-								title="Edit & resend: rewind past this prompt and put it in the composer"
+								title="Edit & resend: stop the response, rewind past this prompt and put it in the composer"
 								aria-label="Edit & resend"
 								disabled={busy()}
 								onClick={() => run(() => runTurnAction("edit", t()))}
@@ -331,7 +324,7 @@ export const UserCard: Component<{
 							<button
 								type="button"
 								class="msg-action-btn"
-								title="Retry turn: rewind past this prompt and send it again"
+								title="Retry turn: stop the response, rewind past this prompt and send it again"
 								aria-label="Retry turn"
 								disabled={busy()}
 								onClick={() => run(() => runTurnAction("retry", t()))}
@@ -341,7 +334,7 @@ export const UserCard: Component<{
 							<button
 								type="button"
 								class="msg-action-btn"
-								title="Rewind to here…: pick the point in the session tree"
+								title="Rewind to here…: open the session tree at this turn (same file; the old path stays a branch)"
 								aria-label="Rewind to here…"
 								disabled={busy()}
 								onClick={() => run(() => openRewindPicker(t()))}
@@ -355,10 +348,22 @@ export const UserCard: Component<{
 					<button
 						type="button"
 						class="msg-branch-btn"
-						title={turn() ? "Branch from here (new session file)" : "Branch from here"}
-						aria-label="Branch from here"
+						title={
+							turn()
+								? "Fork from here: copy the conversation up to this message into a new session"
+								: "Fork from here"
+						}
+						aria-label="Fork from here"
 						disabled={busy() || (!props.user.text && images().length === 0)}
-						onClick={branchFromHere}
+						onClick={() =>
+							run(() =>
+								forkFromCard({
+									...(turn() ? { turn: turn() } : {}),
+									text: props.user.text,
+									imageCount: images().length,
+								}),
+							)
+						}
 					>
 						<BranchIcon />
 					</button>

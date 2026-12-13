@@ -520,6 +520,10 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 		rebuildTranscript: (entry) =>
 			broadcastHistory(entry.handle, transcriptHistoryFrames(entry.session)),
 		uiContext: buildUiContext,
+		// A same-file rewind leaves the transcript id, so the goal change detaches no run; the
+		// bracket only holds a queued continuation until the navigation (and any abort) lands.
+		bracketChange: (entry, cancelled, change) =>
+			bracketSessionChange(entry, false, cancelled, change),
 	});
 	const settingsMethods = createSettingsMethods({
 		settings: deps.settings,
@@ -718,7 +722,40 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 		// Read-only (READ_ONLY_METHODS): the entry id a transcript turn (args `[{ role, at }]`) names on the branch.
 		findTurnEntry: async (entry, a) => graph.findTurnEntry(entry, a[0] as TurnRef),
 		retry: (entry) => entry.session.retry(),
-		fork: (entry) => entry.session.fork(),
+		// `/fork` copies the session into a new file; with an entry id it holds only the
+		// conversation up to that message (the TUI's turn Fork). An entry fork is a snapshot:
+		// stop running work and drop the queue first, then move onto the new transcript. The
+		// goal hooks bracket the file switch, and the answer names the file so browsers can
+		// say where the previous one went.
+		fork: async (entry, a) => {
+			const entryId = typeof a[0] === "string" && a[0] ? (a[0] as string) : undefined;
+			const { session } = entry;
+			const previousSessionFile = session.sessionFile;
+			const cancelled = await bracketSessionChange(
+				entry,
+				entryId !== undefined,
+				(refused: boolean) => refused,
+				async () => {
+					if (entryId !== undefined && session.isBusyForSnapshot) {
+						cancelEntryUiRequests(entry);
+						await session.abortForRewind();
+						dropHeldQueue(entry);
+					}
+					const ok = await session.fork(entryId);
+					if (ok) {
+						clearSubagents(entry);
+						dropHeldQueue(entry);
+						await deps.broker.broadcastAvailableCommands(entry);
+					}
+					return !ok;
+				},
+			);
+			return {
+				cancelled,
+				sessionFile: session.sessionFile,
+				previousSessionFile,
+			};
+		},
 		// `/handoff` is the SDK's `/compact handoff` (19.0.0): a background compaction that keeps the
 		// live turn running and commits the handoff summary at its next boundary. Cancelled by abortCompaction.
 		handoff: (entry, a) => {

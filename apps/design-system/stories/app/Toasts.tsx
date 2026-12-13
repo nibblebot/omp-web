@@ -32,6 +32,21 @@ export default defineStory({
 			),
 		},
 		{
+			name: "Rewind with Undo",
+			description:
+				"A turn's Edit & resend, Retry or a session-tree pick rewinds in place and offers Undo for 10 s.",
+			seed: () =>
+				pushToast("Rewound 2 turns", {
+					durationMs: 10_000,
+					action: { label: "Undo", run: () => {} },
+				}),
+			render: () => (
+				<div class="ds-frame">
+					<Toasts />
+				</div>
+			),
+		},
+		{
 			name: "Stacked notices",
 			description: "Several toasts queued by different actions.",
 			seed: () => {

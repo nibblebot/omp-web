@@ -89,6 +89,16 @@ function setup(
 			getEntries: () => entries,
 			getEntry: (id: string) => entries.find((e) => e.id === id),
 			getLeafId: () => leafId,
+			getBranch: () => {
+				const branch: SdkEntry[] = [];
+				let cur = leafId ? entries.find((e) => e.id === leafId) : undefined;
+				while (cur) {
+					branch.unshift(cur);
+					const parent = cur.parentId;
+					cur = parent ? entries.find((e) => e.id === parent) : undefined;
+				}
+				return branch;
+			},
 			getCwd: () => process.cwd(),
 			getSessionFile: () => undefined,
 			getLabel: () => undefined,
@@ -124,6 +134,7 @@ function setup(
 			log.push("rebuild");
 		},
 		uiContext: () => uiContext,
+		bracketChange: (_entry, _cancelled, change) => change(),
 	});
 	const revision = async () => {
 		const page = handlers.getSessionGraph(entry);

@@ -1342,9 +1342,9 @@ export const lspDefinitionTool: ToolItem = tool(
 	{
 		action: "definition",
 		file: "apps/web/components/chat/transcript/cards/UserCard.tsx",
-		symbol: "branchFromCard",
+		symbol: "forkFromCard",
 	},
-	"apps/web/store/graph.ts:281:14  export async function branchFromCard(args: BranchCardArgs)",
+	"apps/web/store/graph.ts:337:14  export async function forkFromCard(opts: ForkCardArgs)",
 );
 /** LspToolCard: in-flight reference search. */
 export const lspRunningTool: ToolItem = tool(

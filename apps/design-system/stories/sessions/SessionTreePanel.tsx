@@ -19,8 +19,23 @@ export default defineStory({
 	variants: [
 		{
 			name: "Tree with fork points",
+			description:
+				"Select a node: Rewind here keeps the old path as a branch (a running response is stopped first) and toasts an Undo; Fork to new session moves the session onto a new file.",
 			seed: () => {
-				answerCalls({ getSessionGraph: () => sessionGraphPage });
+				answerCalls({
+					getSessionGraph: () => sessionGraphPage,
+					navigateTree: () => ({
+						revision: sessionGraphPage.revision,
+						previousLeafId: sessionGraphPage.leafId,
+						rewoundTurns: 1,
+						moved: true,
+					}),
+					fork: () => ({
+						cancelled: false,
+						sessionFile: "/tmp/omp/sessions/omp-web/2026-10-09T10-12-40.jsonl",
+						previousSessionFile: "/tmp/omp/sessions/omp-web/2026-10-09T08-12-40.jsonl",
+					}),
+				});
 			},
 			render: () => <SessionTreePanel />,
 		},
@@ -34,7 +49,7 @@ export default defineStory({
 		{
 			name: "Re-answering an ask",
 			description:
-				"Select the ask answer and choose Navigate here: the session probes, then asks in the composer, so the panel shows a pending note. The demo cancels the question after a few seconds.",
+				"Select the ask answer and choose Rewind here: the session probes, then asks in the composer, so the panel shows a pending note. The demo cancels the question after a few seconds.",
 			seed: () => {
 				answerCalls({
 					getSessionGraph: () => sessionGraphPageAsk,
