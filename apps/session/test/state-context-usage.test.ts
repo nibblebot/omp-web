@@ -33,7 +33,11 @@ function countingSession() {
 		isCompacting: false,
 		isBackgroundCompacting: false,
 		sessionFile: undefined,
-		sessionManager: { isSessionOnDisk: () => false, getBranch: () => [] },
+		sessionManager: {
+			isSessionOnDisk: () => false,
+			getBranch: () => [],
+			getSamplingOverrides: () => undefined,
+		},
 		sessionId: "s1",
 		sessionName: undefined,
 		autoCompactionEnabled: false,
@@ -47,7 +51,10 @@ function countingSession() {
 		getSessionStats: () => ({ contextUsage: usage() }) as unknown as SessionStats,
 		getGoalModeState: () => undefined,
 		getPlanModeState: () => undefined,
+		getPreciseModeState: () => undefined,
 		isFastModeEnabled: () => false,
+		isUltrafastModeEnabled: () => false,
+		agent: {},
 	} as unknown as AgentSession;
 	const entry = {
 		handle: "boot",

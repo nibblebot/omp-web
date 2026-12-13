@@ -1431,6 +1431,26 @@ describe("state-frame application (model-role picker state)", () => {
 		expect(state.modelRoleStorage).toBe("project");
 	});
 
+	test("precise, ultrafast and sampling mirror from a state frame; absent fields read as off", () => {
+		connect();
+		dispatch(
+			stateFrame({
+				preciseModeEnabled: true,
+				ultrafastModeEnabled: true,
+				sampling: { temperature: 0.3, topP: 0.9, overrides: { topP: 0.9 } },
+			}),
+		);
+		expect(state.preciseModeEnabled).toBe(true);
+		expect(state.ultrafastModeEnabled).toBe(true);
+		expect(state.sampling).toEqual({ temperature: 0.3, topP: 0.9, overrides: { topP: 0.9 } });
+
+		// An older session (or a later frame without the additive fields) reads as off, never stale.
+		dispatch(stateFrame());
+		expect(state.preciseModeEnabled).toBe(false);
+		expect(state.ultrafastModeEnabled).toBe(false);
+		expect(state.sampling).toBeUndefined();
+	});
+
 	test("a waiting plan review is mirrored but does not open the sheet while Plan Mode is in development", () => {
 		connect();
 		dispatch(stateFrame({ planReviewPending: true }));

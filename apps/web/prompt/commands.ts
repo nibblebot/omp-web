@@ -2,6 +2,7 @@ import type { ImageArg } from "#lib/wire/protocol";
 import { slashBusyPolicy, type SlashCommandSource } from "#lib/wire/slash-busy";
 import { requestDangerConfirm } from "./danger-confirm";
 import { goalRouteArgs } from "./goal-dispatch";
+import { preciseToggle } from "./precise";
 import { scheduleDispatch, secretsDispatch } from "./schedule-secrets-dispatch";
 import {
 	activateFeatures,
@@ -627,6 +628,7 @@ export const LOCAL_COMMANDS: Record<string, (args: string) => void> = {
 			.then(() => setState("guidedGoalInterview", true))
 			.catch(showError);
 	},
+	precise: preciseToggle,
 	// Bare `/mcp` opens the Extensions dialog on the MCP tab; arguments follow the SDK's /mcp grammar and go to the agent.
 	mcp: (args) => (args.trim() ? forwardMcp(args) : openIntegrations("mcp")),
 	// Bare `/plugins` (alias `/plugin`) opens the Extensions dialog on the Plugins tab while the

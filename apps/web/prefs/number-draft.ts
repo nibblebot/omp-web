@@ -11,13 +11,15 @@ import { inRange, parseNumberInput } from "./setting-controls";
 export function createNumberDraft(options: {
 	current: () => number | undefined;
 	range: () => SettingsRange | undefined;
+	/** Extra acceptance rule beyond the range (session sampling bounds); a refusal marks the field invalid. */
+	accepts?: (value: number) => boolean;
 	write: (value: number) => void;
 }) {
 	const text = () => {
 		const n = options.current();
 		return n === undefined ? "" : String(n);
 	};
-	const [draft, setDraftText] = createSignal("");
+	const [draft, setDraftText] = createSignal(text());
 	const [invalid, setInvalid] = createSignal(false);
 	createEffect(() => {
 		setDraftText(text());
@@ -40,7 +42,7 @@ export function createNumberDraft(options: {
 				return;
 			}
 			const range = options.range();
-			if (range && !inRange(n, range)) {
+			if ((range && !inRange(n, range)) || (options.accepts && !options.accepts(n))) {
 				setInvalid(true);
 				return;
 			}

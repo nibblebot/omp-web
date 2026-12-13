@@ -41,6 +41,7 @@ import type {
 } from "#lib/wire/protocol";
 import { READ_ONLY_METHODS, TOOL_BRIEF_DESCRIPTION_CHARS } from "#lib/wire/protocol";
 import { oversizedImageNotice } from "#lib/wire/image-limits";
+import { acceptsSamplingValue, isSamplingParameter, samplingValueError } from "#lib/wire/sampling";
 import type { CollabSession, Images } from "./collab-session";
 import { hasQueuedCompaction, removeQueuedCommand } from "./command-queue";
 import { holdsFollowUps, queuedCompactionCommand } from "./queued-compaction";
@@ -116,6 +117,7 @@ import { refreshKnownPlugins } from "./plugin-attribution";
 import { createAnnotationMethods } from "./review-annotations";
 import { createGitReviewMethods } from "./review-git";
 import { createPlanReviewMethods, exitPlanMode } from "./review-plan";
+import { buildSamplingState } from "./sampling";
 import { createTodoMethods } from "./review-todos";
 import { createJobMethods } from "./job-methods";
 import { createScheduleSecretsMethods } from "./schedule-secrets-methods";
@@ -737,11 +739,39 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 		setPlanModeState: async (entry, a) => {
 			const next = a[0] as { enabled: boolean } | undefined;
 			if (!next?.enabled) return exitPlanMode(entry);
+			// The TUI's mode gates (interactive-mode.ts #planSessionModeTransition): precise is exclusive with plan.
+			if (entry.session.getPreciseModeState()?.enabled) throw new Error("Exit precise mode first");
 			// Same path rule as the TUI (#getPlanFilePath): the session's reference path, else the SDK default.
 			entry.session.setPlanModeState({
 				enabled: true,
 				planFilePath: entry.session.getPlanReferencePath() || "local://PLAN.md",
 			});
+		},
+		// SDK 19.6.0 /precise, headless: the TUI's #enterPreciseMode/#exitPreciseMode. The SDK owns the
+		// state (turn recovery reads it); the mode journal records it as the terminal does.
+		setPreciseModeState: async (entry, a) => {
+			const { session } = entry;
+			const first = a[0];
+			const enabled =
+				typeof first === "object" && first !== null && "enabled" in first && first.enabled === true;
+			if (!enabled) {
+				if (!session.getPreciseModeState()?.enabled) return;
+				session.setPreciseModeState(undefined);
+				session.sessionManager.appendModeChange("none");
+				return;
+			}
+			if (session.getPreciseModeState()?.enabled) return;
+			if (session.getPlanModeState()?.enabled) throw new Error("Exit plan mode first");
+			const getVibe = session.getVibeModeState;
+			if (typeof getVibe === "function" && getVibe.call(session)?.enabled === true) {
+				throw new Error("Exit vibe mode first");
+			}
+			const goal = session.getGoalModeState();
+			if (goal && (goal.enabled || goal.goal.status === "paused")) {
+				throw new Error("Exit goal mode first");
+			}
+			session.setPreciseModeState({ enabled: true });
+			session.sessionManager.appendModeChange("precise");
 		},
 		// Goal runtime owns consent, budgets, and exclusion guards (goal-service).
 		goalCreate: (entry, a) => {
@@ -1022,6 +1052,26 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 			const supported = entry.session.setFastMode(a[0] as boolean);
 			await settingsMethods.publish(entry);
 			return supported;
+		},
+		// SDK 19.6.0 `/ultrafast`: its own OpenAI-family tier, not a setting. Returns whether the model realizes it;
+		// the post-mutation state broadcast carries the new tier to every tab.
+		setUltrafastMode: async (entry, a) => entry.session.setUltrafastMode(a[0] as boolean),
+		// `/sampling <parameter> <value|default>` without a transcript echo: value null clears the session override.
+		setSamplingOverride: async (entry, a) => {
+			const parameter = a[0];
+			if (!isSamplingParameter(parameter)) {
+				throw new Error(`Unknown sampling parameter: ${String(parameter)}`);
+			}
+			const raw = a[1];
+			if (raw === null || raw === undefined) {
+				await entry.session.setSamplingOverride(parameter, undefined);
+			} else {
+				if (typeof raw !== "number" || !acceptsSamplingValue(parameter, raw)) {
+					throw new Error(samplingValueError(parameter));
+				}
+				await entry.session.setSamplingOverride(parameter, raw);
+			}
+			return buildSamplingState(entry.session);
 		},
 		// Read-only rows (READ_ONLY_METHODS): context breakdown and tool schemas (skip the state broadcast).
 		getContextBreakdown: async (entry) => entry.session.getContextBreakdown(),

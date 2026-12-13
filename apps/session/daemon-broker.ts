@@ -37,6 +37,7 @@ import {
 } from "#lib/wire/protocol";
 import type { SessionConfig } from "./config";
 import { planReviewWaiting } from "./review-plan";
+import { buildSamplingState } from "./sampling";
 import type { SessionEntry } from "./session-entry";
 import { webSessionStats } from "./session-stats";
 import { activeModelPreset } from "./model-role-pin";
@@ -293,6 +294,9 @@ export function createDaemonBroker(deps: DaemonBrokerDeps): DaemonBroker {
 			planModeEnabled: session.getPlanModeState()?.enabled ?? false,
 			planReviewPending: planReviewWaiting(entry),
 			fastModeEnabled: session.isFastModeEnabled(),
+			ultrafastModeEnabled: session.isUltrafastModeEnabled(),
+			preciseModeEnabled: session.getPreciseModeState()?.enabled ?? false,
+			sampling: buildSamplingState(session),
 			// 18.1.9 turned computer use into an eval prelude gated by the
 			// session-scoped `computer.enabled` setting; there is no longer a
 			// top-level `computer` tool to query.

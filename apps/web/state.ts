@@ -540,6 +540,9 @@ export const [state, setState] = createStore({
 	planModeEnabled: false,
 	planReviewPending: false,
 	fastModeEnabled: false,
+	ultrafastModeEnabled: false,
+	preciseModeEnabled: false,
+	sampling: undefined as WebSessionState["sampling"],
 	computerToolEnabled: false,
 	// Live auto-retry countdown (auto_retry_start/auto_retry_end events).
 	retryInfo: null as {
@@ -923,6 +926,9 @@ function applyState(s: WebSessionState, stats?: WebSessionStats): void {
 		planModeEnabled: s.planModeEnabled,
 		planReviewPending: s.planReviewPending === true,
 		fastModeEnabled: s.fastModeEnabled,
+		ultrafastModeEnabled: s.ultrafastModeEnabled === true,
+		preciseModeEnabled: s.preciseModeEnabled === true,
+		sampling: s.sampling,
 		computerToolEnabled: s.computerToolEnabled,
 		// R8: state snapshots carry readyAt once the gate clears. Only apply it
 		// when present so a pre-gate snapshot can't clobber a `ready` broadcast.

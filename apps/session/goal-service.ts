@@ -45,6 +45,9 @@ function guardModeAvailability(entry: SessionEntry): void {
 	if (entry.session.getPlanModeState()?.enabled === true) {
 		throw new Error("Exit plan mode first");
 	}
+	if (entry.session.getPreciseModeState()?.enabled === true) {
+		throw new Error("Exit precise mode first");
+	}
 	const getVibe = entry.session.getVibeModeState;
 	if (typeof getVibe === "function" && getVibe.call(entry.session)?.enabled === true) {
 		throw new Error("Exit vibe mode first");

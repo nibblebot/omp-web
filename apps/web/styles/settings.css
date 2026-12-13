@@ -586,6 +586,45 @@
 .settings-text-input::placeholder {
 	color: var(--muted);
 }
+/* Session sampling overrides: a typed number with the effective value as its placeholder, plus Default. */
+.settings-sampling-field {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-3);
+	min-width: 0;
+}
+.settings-sampling-input {
+	width: 8ch;
+	padding: var(--space-2) var(--space-3);
+	border: 1px solid var(--border);
+	border-radius: var(--r-sm);
+	background: transparent;
+	color: var(--text);
+	font-family: var(--font-mono);
+	font-size: var(--fs-sm);
+	text-align: right;
+}
+.settings-sampling-input::placeholder {
+	color: var(--muted);
+}
+.settings-sampling-input[aria-invalid="true"] {
+	border-color: var(--error);
+}
+.settings-sampling-reset {
+	padding: 0;
+	background: none;
+	border: none;
+	color: var(--muted);
+	font-size: var(--fs-sm);
+	cursor: pointer;
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+@media (hover: hover) {
+	.settings-sampling-reset:hover {
+		color: var(--text);
+	}
+}
 .settings-item.stacked {
 	grid-template-columns: minmax(0, 1fr);
 }

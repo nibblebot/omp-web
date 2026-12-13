@@ -91,6 +91,9 @@ export const demoSessionState: Partial<typeof state> = {
 	autoCompactionEnabled: true,
 	autoRetryEnabled: true,
 	fastModeEnabled: false,
+	ultrafastModeEnabled: false,
+	preciseModeEnabled: false,
+	sampling: { temperature: 0.7, topP: 0.95, topK: 40, overrides: {} },
 };
 
 /** The session model a picker selector (`provider/id[:level]`) names, built on the current model. */
@@ -365,6 +368,36 @@ function sessionCalls(): CallHandlers {
 		setFastMode: (args) => {
 			setState("fastModeEnabled", args[0] === true);
 			return undefined;
+		},
+		setUltrafastMode: (args) => {
+			setState("ultrafastModeEnabled", args[0] === true);
+			return true;
+		},
+		setPreciseModeState: (args) => {
+			const first = args[0];
+			setState(
+				"preciseModeEnabled",
+				typeof first === "object" && first !== null && "enabled" in first && first.enabled === true,
+			);
+			return undefined;
+		},
+		// Session-scoped `/sampling`: the demo keeps the override map and the effective values together.
+		setSamplingOverride: (args) => {
+			const parameter = args[0];
+			if (parameter !== "temperature" && parameter !== "topP" && parameter !== "topK")
+				throw new Error(`Unknown sampling parameter: ${String(parameter)}`);
+			const value = typeof args[1] === "number" ? args[1] : undefined;
+			const current = state.sampling ?? {};
+			const overrides = { ...(current.overrides ?? {}) };
+			if (value === undefined) delete overrides[parameter];
+			else overrides[parameter] = value;
+			const next = {
+				...current,
+				...(value === undefined ? {} : { [parameter]: value }),
+				overrides,
+			};
+			setState("sampling", next);
+			return next;
 		},
 		newSession: () => {
 			const dir = state.sessionFile?.slice(0, state.sessionFile.lastIndexOf("/"));

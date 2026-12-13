@@ -103,6 +103,9 @@ async function enterDirector(entry: SessionEntry, reconnect = false): Promise<vo
 	) {
 		throw new Error("Exit goal mode before starting Vibe");
 	}
+	if (session.getPreciseModeState()?.enabled) {
+		throw new Error("Exit precise mode before starting Vibe");
+	}
 	const previousTools =
 		reconnect || context.mode === "vibe"
 			? persistedPreviousTools(entry)

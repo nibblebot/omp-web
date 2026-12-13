@@ -424,6 +424,8 @@ export interface CommandLiveSource {
 	thinkingLevel?: string | undefined;
 	planModeEnabled?: boolean;
 	fastModeEnabled?: boolean;
+	ultrafastModeEnabled?: boolean;
+	preciseModeEnabled?: boolean;
 	computerToolEnabled?: boolean;
 	queuedMessageCount?: number;
 	contextUsage?: { percent: number } | undefined;
@@ -443,8 +445,13 @@ export function commandLiveState(name: string, s: CommandLiveSource): string | u
 			return s.thinkingLevel;
 		case "plan":
 			return onOff(s.planModeEnabled);
+		case "precise":
+			return onOff(s.preciseModeEnabled);
+		// `/fast` reports the priority tier only: Ultrafast answers on its own command (`speedTierEnabled`).
 		case "fast":
-			return onOff(s.fastModeEnabled);
+			return onOff(s.fastModeEnabled && !s.ultrafastModeEnabled);
+		case "ultrafast":
+			return onOff(s.ultrafastModeEnabled);
 		case "computer":
 			return onOff(s.computerToolEnabled);
 		case "queue":

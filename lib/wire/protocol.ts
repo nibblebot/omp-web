@@ -99,6 +99,21 @@ export interface ModelRoleCatalogEntry {
 	source: "project" | "global" | "default";
 }
 
+/** Session sampling override keys, as the SDK's `SamplingParameter` names them. */
+export type SamplingParameter = "temperature" | "topP" | "topK";
+
+/**
+ * Sampling for the next request of this session: the effective values the SDK
+ * applies (`session.agent.*`) and the session-scoped overrides only. A key
+ * missing from `overrides` follows the saved setting, so a UI can offer a reset.
+ */
+export interface SamplingState {
+	temperature?: number;
+	topP?: number;
+	topK?: number;
+	overrides?: Partial<Record<SamplingParameter, number>>;
+}
+
 export interface WebSessionState {
 	sessionScope?: SessionScope;
 	capabilities?: ServerCapabilities;
@@ -166,8 +181,14 @@ export interface WebSessionState {
 	planModeEnabled: boolean;
 	/** A plan review awaits an operator decision (newest persisted review is waiting). */
 	planReviewPending?: boolean;
-	/** Priority-service flag for the active model family (isFastModeEnabled()). */
+	/** Priority-service flag for the active model family (isFastModeEnabled()); true for Ultrafast too. */
 	fastModeEnabled: boolean;
+	/** Additive: Ultrafast is the active OpenAI service tier (isUltrafastModeEnabled()). Absent on sessions that predate the field: treat as off. */
+	ultrafastModeEnabled?: boolean;
+	/** Additive: precise mode presence (getPreciseModeState()?.enabled). Absent on sessions that predate the field: treat as off. */
+	preciseModeEnabled?: boolean;
+	/** Additive: effective sampling values and this session's overrides. Absent on sessions that predate the field. */
+	sampling?: SamplingState;
 	/** Whether computer use is enabled for the session (settings.get("computer.enabled")). */
 	computerToolEnabled: boolean;
 }
@@ -957,6 +978,8 @@ export type WebMethodName =
 	// Phase 9 (17.1.8): goal/plan modes are NOT ACP-intercepted; /goal and
 	// /plan fall through to the model. Control relays via these SDK rows.
 	| "setPlanModeState"
+	// SDK 19.6.0: /precise runs headless through setPreciseModeState + appendModeChange("precise").
+	| "setPreciseModeState"
 	| "goalCreate"
 	| "goalPause"
 	| "goalResume"
@@ -972,6 +995,10 @@ export type WebMethodName =
 	| "setAutoCompaction"
 	| "setAutoRetry"
 	| "setFastMode"
+	// SDK 19.6.0: Ultrafast is its own OpenAI-family tier; sessions predating setUltrafastMode have no such call.
+	| "setUltrafastMode"
+	// Session-scoped /sampling overrides (SDK setSamplingOverride), never the saved settings.
+	| "setSamplingOverride"
 	| "getContextBreakdown"
 	| "getToolSchemas"
 	| "bash"

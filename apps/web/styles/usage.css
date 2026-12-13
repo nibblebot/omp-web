@@ -107,8 +107,13 @@
 button.plan-badge {
 	cursor: pointer;
 }
+/* Precise mode is core: its badge is always the exit control. */
+button.precise-badge {
+	cursor: pointer;
+}
 @media (hover: hover) {
-	button.plan-badge:hover {
+	button.plan-badge:hover,
+	button.precise-badge:hover {
 		background: var(--warning-bg);
 		border-color: var(--warning-border);
 	}

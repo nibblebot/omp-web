@@ -61,6 +61,13 @@ export default defineStory({
 			render: () => <SessionConfigBar />,
 		},
 		{
+			name: "Precise mode on",
+			description:
+				"Precise mode leads the row as its own badge; clicking it turns precise mode off through the session.",
+			seed: { preciseModeEnabled: true },
+			render: () => <SessionConfigBar />,
+		},
+		{
 			name: "Session still starting",
 			description: "The attached session has not reported ready; the bar shows its starting hint.",
 			seed: { readyAt: undefined },

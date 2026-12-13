@@ -4,6 +4,7 @@ import { openModelDialog } from "../../../store/models";
 import { formatTokens, getContextUsageLevel } from "../../../usage/context";
 import { presetSegmentLabel } from "../../../usage/model-roles";
 import { currentThinkingSelector } from "../../../usage/model-search";
+import { preciseToggle } from "../../../prompt/precise";
 import { isReady, isSessionChanging, setState, state } from "../../../state";
 import { ArrowDownIcon, ArrowUpIcon } from "../../ui/icons";
 import { ModelPresetPopover } from "./ModelPresetPopover";
@@ -137,6 +138,16 @@ export const SessionConfigBar: Component = () => (
 					</StatusSegment>
 				)}
 			</Show>
+		</Show>
+		{/* Precise mode is a core web capability: the badge toggles it off, as the plan badge does. */}
+		<Show when={state.preciseModeEnabled}>
+			<StatusSegment
+				class="badge precise-badge"
+				title="Precise mode on · click to exit"
+				onClick={() => preciseToggle("")}
+			>
+				Precise mode
+			</StatusSegment>
 		</Show>
 		<RetryBadge />
 		<StatusSegment
