@@ -1343,6 +1343,14 @@ export type ClientCommand =
 /** Wire-safe participant roster entry (structurally identical to pi-wire's Participant). */
 export type CollabParticipantInfo = { name: string; role: "host" | "guest"; readOnly?: boolean };
 
+/**
+ * The host's link to the relay, additive on a live status. `reconnecting`
+ * means the socket dropped and is retrying while the room and its links stay
+ * valid; `reconnected` is a short-lived notice after it came back. A host
+ * that predates the field never sends it, which reads as `connected`.
+ */
+export type CollabRelayState = "connected" | "reconnecting" | "reconnected";
+
 /** Collab host status as broadcast to web clients. */
 export type CollabWireStatus =
 	| { state: "off" }
@@ -1358,6 +1366,7 @@ export type CollabWireStatus =
 			roomId: string;
 			participants: CollabParticipantInfo[];
 			maxGuests: number;
+			relay?: CollabRelayState;
 	  }
 	| { state: "error"; error: string };
 
@@ -1867,7 +1876,9 @@ export type SessionScopedFrame =
 	// host's ui-request-end. `answeredBy` names the collab participant whose
 	// answer settled the dialog elsewhere (the host or a writable guest).
 	| { type: "ui_request_end"; id: string; answeredBy?: string }
-	// Collab host status for the attached session (start/stop/live/error/off).
+	// Collab host status for the attached session (start/stop/live/error/off); a
+	// live status carries its additive relay phase so the share sheet can warn
+	// through a transient reconnect.
 	| { type: "collab_status"; status: CollabWireStatus }
 	// The session's running background jobs, live: how many run (a subagent's task job counts with the
 	// agents, not here) and the glances of their widgets (the SDK's job widgets), the whole current set as

@@ -26,6 +26,23 @@
 	border-radius: 50%;
 	background: var(--success);
 }
+.share-live-head.share-relay-down {
+	color: var(--warning);
+}
+.share-live-dot.share-relay-down {
+	background: var(--warning);
+}
+.share-relay-note,
+.share-relay-back {
+	margin: 0;
+	font-size: var(--fs-micro);
+}
+.share-relay-note {
+	color: var(--warning);
+}
+.share-relay-back {
+	color: var(--success);
+}
 .share-optin-title {
 	margin: 0;
 	font-weight: 600;

@@ -57,6 +57,7 @@ import {
 	serializeReplicatedEvent,
 } from "@oh-my-pi/pi-coding-agent/collab/replication-shrink";
 import { TASK_SUBAGENT_PROGRESS_CHANNEL } from "@oh-my-pi/pi-coding-agent/task";
+import type { CollabRelayState } from "#lib/wire/protocol";
 
 /** Events that change the footer state guests render. */
 const STATE_TRIGGER_EVENTS: Record<string, true> = {
@@ -187,6 +188,8 @@ const SNAPSHOT_CHUNK_BYTES = 512 * 1024;
 const RESYNC_MESSAGE = "the host discarded your backlog; rejoin to resync";
 /** Retry cadence for a resync error the send queue refused (mirrors CollabHost). */
 const RESYNC_RETRY_MS = 1_000;
+/** How long the share sheet says "reconnected" after a relay drop (mirrors the SDK's transient status line). */
+const RELAY_RECONNECTED_NOTICE_MS = 5_000;
 
 /** Agent roster entry the port exposes to collab guests. */
 export interface CollabAgentRef {
@@ -282,6 +285,8 @@ export interface CollabHostStatus {
 	relayUrl: string;
 	roomId: string;
 	participants: CollabParticipant[]; // [{name: hostName, role:"host"}, ...guests {name, role:"guest", readOnly?}]
+	/** The socket's state: a transient drop keeps the room and links valid while it retries. */
+	relay: CollabRelayState;
 }
 
 /** `control` rooms mint a write token and advertise both links; `view` rooms advertise only the read link. */
@@ -309,6 +314,9 @@ export class CollabHostAdapter {
 	#sessionId = "";
 	/** True once the socket first opened; cleared on teardown. Gates `status`. */
 	#live = false;
+	#relay: CollabRelayState = "connected";
+	/** Clears the transient `reconnected` notice back to `connected`. */
+	#reconnectedTimer: Timer | null = null;
 	#unsubscribe?: () => void;
 	#busUnsubscribers: (() => void)[] = [];
 	#agentsUnsubscribe?: () => void;
@@ -360,7 +368,23 @@ export class CollabHostAdapter {
 			relayUrl: this.#relayUrl,
 			roomId: this.#roomId,
 			participants: this.participants,
+			relay: this.#relay,
 		};
+	}
+
+	/**
+	 * Track the relay socket on the status browsers render. Leaving the
+	 * transient `reconnected` notice also clears its timer, so a second drop
+	 * cannot be overwritten by the first reconnect's expiry.
+	 */
+	#setRelay(next: CollabRelayState): void {
+		if (next !== "reconnected") {
+			clearTimeout(this.#reconnectedTimer ?? undefined);
+			this.#reconnectedTimer = null;
+		}
+		if (this.#relay === next) return;
+		this.#relay = next;
+		this.#opts.onStatusChange?.(this.status);
 	}
 	/** Guests share one roster: a repeated display name gets a numeric suffix so every participant stays distinct. */
 	#uniqueGuestName(base: string, fromPeer: number): string {
@@ -567,7 +591,15 @@ export class CollabHostAdapter {
 			if (!opened) {
 				opened = true;
 				firstOpen.resolve();
+				return;
 			}
+			// A transport reconnect landed in a room the relay recreated. Say so
+			// briefly, as the SDK's host does, then settle back to connected.
+			this.#setRelay("reconnected");
+			this.#reconnectedTimer = setTimeout(() => {
+				this.#reconnectedTimer = null;
+				this.#setRelay("connected");
+			}, RELAY_RECONNECTED_NOTICE_MS);
 		};
 		socket.onRoomRecreated = () => this.#handleRoomRecreated();
 		socket.onPeerOverload = (peer) => this.#handlePeerOverload(peer);
@@ -582,8 +614,9 @@ export class CollabHostAdapter {
 				return;
 			}
 			if (willReconnect) {
-				// Transient relay drop: CollabSocket retries with backoff; keep
-				// the taps and status as-is (no TUI status line to update).
+				// Transient relay drop: CollabSocket retries with backoff; the room
+				// and its links stay valid, so guests can rejoin when it returns.
+				this.#setRelay("reconnecting");
 				console.debug(`collab host relay connection lost (${reason}), reconnecting…`);
 			} else {
 				void this.#teardown();
@@ -691,6 +724,8 @@ export class CollabHostAdapter {
 		this.#unnotified.clear();
 		clearTimeout(this.#resyncRetry ?? undefined);
 		this.#resyncRetry = null;
+		clearTimeout(this.#reconnectedTimer ?? undefined);
+		this.#reconnectedTimer = null;
 		for (const pending of this.#pendingUi.values()) pending.settle({ kind: "unavailable" });
 		this.#pendingUi.clear();
 		this.#peers.clear();

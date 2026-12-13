@@ -93,13 +93,30 @@ const RelayOptIn: Component = () => (
 
 const LivePanel: Component<{ live: LiveStatus }> = (props) => {
 	const guests = () => props.live.participants.filter((p) => p.role === "guest");
+	const relay = () => props.live.relay ?? "connected";
 	return (
 		<div class="share-live">
-			<p class="share-live-head">
-				<span class="share-live-dot" aria-hidden="true" />
-				Live · {guests().length} guest{guests().length === 1 ? "" : "s"} ·{" "}
+			<p class="share-live-head" classList={{ "share-relay-down": relay() === "reconnecting" }}>
+				<span
+					class="share-live-dot"
+					classList={{ "share-relay-down": relay() === "reconnecting" }}
+					aria-hidden="true"
+				/>
+				{relay() === "reconnecting" ? "Reconnecting" : "Live"} · {guests().length} guest
+				{guests().length === 1 ? "" : "s"} ·{" "}
 				{props.live.access === "control" ? "guests can control" : "view only"}
 			</p>
+			<Show when={relay() === "reconnecting"}>
+				<p class="share-relay-note" role="status">
+					Relay connection lost. Reconnecting; the links stay valid and guests can rejoin when it
+					returns.
+				</p>
+			</Show>
+			<Show when={relay() === "reconnected"}>
+				<p class="share-relay-back" role="status">
+					Relay reconnected.
+				</p>
+			</Show>
 			<LinkRow
 				label={props.live.access === "control" ? "Control link" : "Guest link (view only)"}
 				value={props.live.link}

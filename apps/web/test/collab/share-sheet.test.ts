@@ -83,6 +83,29 @@ describe("ShareSheet browser link", () => {
 		const html = renderSheet(live(), RELAY);
 		expect(html).toContain("Live · 1 guest");
 	});
+
+	test("a reconnecting relay replaces the live headline with a warning and keeps the links", () => {
+		const html = renderSheet(live({ relay: "reconnecting" }), RELAY);
+		expect(html).toContain("Reconnecting · 1 guest");
+		expect(html).toContain("Relay connection lost. Reconnecting");
+		expect(html).not.toContain("Live · 1 guest");
+		expect(html).toContain('aria-label="Control link"');
+		expect(html).toContain('aria-label="Participants"');
+	});
+
+	test("a reconnected relay confirms it without hiding the room", () => {
+		const html = renderSheet(live({ relay: "reconnected" }), RELAY);
+		expect(html).toContain("Relay reconnected.");
+		expect(html).toContain("Live · 1 guest");
+		expect(html).not.toContain("Relay connection lost");
+	});
+
+	test("a status from before the relay field reads as connected", () => {
+		const html = renderSheet(live(), RELAY);
+		expect(html).toContain("Live · 1 guest");
+		expect(html).not.toContain("Relay connection lost");
+		expect(html).not.toContain("Relay reconnected");
+	});
 });
 
 describe("ShareSheet relay opt-in", () => {

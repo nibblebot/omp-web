@@ -547,10 +547,29 @@ describe("CollabHostAdapter", () => {
 		expect(view.writeToken).toBeUndefined();
 
 		expect(status.participants).toEqual([{ name: "TestHost", role: "host" }]);
+		expect(status.relay).toBe("connected");
 		expect(statuses.at(-1)).toEqual(status);
 		expect(adapter.participantCount).toBe(1);
 		expect(adapter.writableGuestCount).toBe(0);
 	});
+
+	test("a transient relay drop reports reconnecting, then reconnected, then settles back to connected", async () => {
+		relay.dropHosts();
+		await waitFor(() => (statuses.some((s) => s?.relay === "reconnecting") ? true : undefined));
+		// The room and its links survive the drop; only the relay phase changes.
+		const dropped = statuses.findLast((s) => s?.relay === "reconnecting");
+		expect(dropped?.state).toBe("live");
+		expect(dropped?.link).toBe(statuses[0]?.link);
+		expect(dropped?.roomId).toBe(statuses[0]?.roomId);
+
+		await waitFor(() => (statuses.at(-1)?.relay === "reconnected" ? true : undefined), 10_000);
+		expect(adapter.status?.relay).toBe("reconnected");
+		expect(statuses).not.toContain(null);
+
+		// The confirmation is transient: the sheet returns to its plain live state.
+		await waitFor(() => (statuses.at(-1)?.relay === "connected" ? true : undefined), 10_000);
+		expect(adapter.status?.relay).toBe("connected");
+	}, 15_000);
 
 	test("guest hello → welcome (proto 3, entryCount 2) + snapshot chunks ending final:true", async () => {
 		const guest = await connectGuest(adapter.status!.link, "Alice");

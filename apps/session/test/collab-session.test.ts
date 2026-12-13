@@ -12,6 +12,7 @@ import {
 } from "@oh-my-pi/pi-coding-agent/session/messages";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import type { SessionEntry } from "../session-entry";
+import type { CollabHostStatus } from "../collab-host";
 import { createCollabSession } from "../collab-session";
 
 type Listener = (event: AgentSessionEvent) => void;
@@ -290,6 +291,66 @@ describe("collab port snapshot", () => {
 			type: "image",
 			data: "aGVsbG8=",
 			mimeType: "image/png",
+		});
+	});
+});
+
+describe("collab_status frame relay lifecycle", () => {
+	const { broker } = stubBroker();
+	const collab = createCollabSession({
+		config: { idleTimeoutMs: 0, collabMaxGuests: 4 } as never,
+		agentDir: "",
+		authStorage: {} as never,
+		modelRegistry: {} as never,
+		settings: {} as never,
+		broker,
+	});
+	const liveStatus = {
+		state: "live",
+		access: "control",
+		link: "wss://relay.example/r/room#control",
+		viewLink: "wss://relay.example/r/room#view",
+		relayUrl: "wss://relay.example",
+		roomId: "room",
+		participants: [{ name: "host", role: "host" }],
+		relay: "connected",
+	} satisfies CollabHostStatus;
+
+	test("the live frame carries reconnecting so browsers can warn, with the room intact", () => {
+		const wire = collab.toWireStatus({ ...liveStatus, relay: "reconnecting" });
+		expect(wire).toMatchObject({
+			state: "live",
+			relay: "reconnecting",
+			relayUrl: "wss://relay.example",
+			roomId: "room",
+			link: liveStatus.link,
+			maxGuests: 4,
+		});
+	});
+
+	test("the transient reconnected notice reaches the wire and connected is the settled state", () => {
+		expect(collab.toWireStatus({ ...liveStatus, relay: "reconnected" })).toMatchObject({
+			state: "live",
+			relay: "reconnected",
+		});
+		expect(collab.toWireStatus({ ...liveStatus, relay: "connected" })).toMatchObject({
+			state: "live",
+			relay: "connected",
+		});
+	});
+
+	test("off and error frames carry no relay phase", () => {
+		expect(collab.toWireStatus(null)).toEqual({ state: "off" });
+		expect(
+			collab.toWireStatus({
+				...liveStatus,
+				state: "error",
+				error: "refused",
+				relay: "reconnecting",
+			}),
+		).toEqual({
+			state: "error",
+			error: "refused",
 		});
 	});
 });

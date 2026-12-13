@@ -299,6 +299,7 @@ export function createCollabSession(deps: CollabSessionDeps): CollabSession {
 			roomId: status.roomId,
 			participants: status.participants,
 			maxGuests: deps.config.collabMaxGuests,
+			relay: status.relay,
 		};
 	}
 
