@@ -23,6 +23,7 @@ import {
 beforeEach(() => {
 	installTransportStubs();
 	setState("items", []);
+	setState("advisorCatchup", undefined);
 });
 
 afterEach(restoreBrowserGlobals);
@@ -103,11 +104,15 @@ describe("advisor sheet panel wire requests", () => {
 });
 
 describe("advisor sheet actions follow real state", () => {
-	/** Render the panel, answering each advisorGetStatus read it posts; `overview` is the case under test. */
-	async function renderPanel(overview: unknown): Promise<string> {
+	/**
+	 * Render the panel, answering each advisorGetStatus read it posts; `overview` is the case
+	 * under test and `catchup` the live wait the panel should read.
+	 */
+	async function renderPanel(overview: unknown, catchup?: { advisors: string[] }): Promise<string> {
 		connect();
 		FakeWebSocket.instances.at(-1)!.onopen?.();
 		dispatch(attached("session-a"));
+		setState("advisorCatchup", catchup);
 		installJsxShim();
 		try {
 			const html = renderToStringAsync(() =>
@@ -181,5 +186,39 @@ describe("advisor sheet actions follow real state", () => {
 		expect(html).toMatch(/>disable</);
 		expect(html).toMatch(/No model is assigned to the advisor role/);
 		expect(html).toMatch(/Assign in Models dialog/);
+	});
+
+	test("catch-up: the panel heads the wait and marks only the awaited advisor's row", async () => {
+		const html = await renderPanel(
+			{
+				configured: true,
+				active: true,
+				roleResolvable: true,
+				advisors: [
+					{ name: "architect", status: "watching", yielded: false },
+					{ name: "reviewer-gpt5", status: "idle", yielded: true },
+				],
+			},
+			{ advisors: ["architect"] },
+		);
+		expect(html).toMatch(/catching up/);
+		expect(html).toMatch(/architect is reviewing the turn/);
+		// One marker, on the architect row; the idle reviewer row stays unmarked.
+		expect(html.match(/· catching up/g)).toHaveLength(1);
+	});
+
+	test("catch-up on the roster-less default advisor names no row", async () => {
+		const html = await renderPanel(
+			{
+				configured: true,
+				active: true,
+				roleResolvable: true,
+				advisors: [{ name: "reviewer", status: "idle", yielded: true }],
+			},
+			{ advisors: [] },
+		);
+		expect(html).toMatch(/catching up/);
+		expect(html).toMatch(/the advisor is reviewing the turn/);
+		expect(html).not.toMatch(/· catching up/);
 	});
 });

@@ -54,6 +54,28 @@ export default defineStory({
 			),
 		},
 		{
+			name: "Catch-up in progress",
+			description:
+				"The primary run is parked on advisor review: the sheet names the advisor and marks its row.",
+			seed: () => seedSubagents({}, { advisorCatchup: { advisors: ["architect"] } }),
+			render: () => (
+				<div class="ds-frame ds-frame-tall">
+					<AdvisorPanel />
+				</div>
+			),
+		},
+		{
+			name: "Default advisor catch-up",
+			description:
+				"Only the roster-less default advisor is awaited, so the indicator names no advisor but still shows the wait.",
+			seed: () => seedSubagents({}, { advisorCatchup: { advisors: [] } }),
+			render: () => (
+				<div class="ds-frame ds-frame-tall">
+					<AdvisorPanel />
+				</div>
+			),
+		},
+		{
 			name: "Config probe warnings",
 			seed: () =>
 				seedSubagents({

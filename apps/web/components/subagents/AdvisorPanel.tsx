@@ -1,6 +1,6 @@
 import { createResource, createSignal, For, Match, Show, Switch, type Component } from "solid-js";
 import { openModelDialog } from "../../store/models";
-import { pushNotice } from "../../state";
+import { pushNotice, state } from "../../state";
 import {
 	getAdvisorHistory,
 	getAdvisorOverview,
@@ -31,6 +31,13 @@ export function advisorActions(status: {
 		stop: status.running,
 		noModel: !status.roleResolvable,
 	};
+}
+
+/** What the catch-up indicator says: the names when the wait is on named advisors, else the default one. */
+function catchupReviewText(advisors: readonly string[]): string {
+	if (advisors.length === 0) return "the advisor is reviewing the turn";
+	if (advisors.length === 1) return `${advisors[0]} is reviewing the turn`;
+	return `${advisors.slice(0, -1).join(", ")} and ${advisors[advisors.length - 1]} are reviewing the turn`;
 }
 
 /** Advisor is read-only: this component renders no input element by contract. */
@@ -93,6 +100,15 @@ export const AdvisorPanel: Component = () => {
 
 	return (
 		<div class="subagent-list">
+			<Show when={state.advisorCatchup}>
+				{(catchup) => (
+					<div class="goal-panel advisor-catchup" role="status">
+						<div class="goal-meta">
+							<span class="picker-label">catching up</span> {catchupReviewText(catchup().advisors)}
+						</div>
+					</div>
+				)}
+			</Show>
 			<Switch>
 				<Match when={overview.loading}>
 					<div class="tool-collapsed-note">loading advisor status…</div>
@@ -126,6 +142,9 @@ export const AdvisorPanel: Component = () => {
 										<div class="goal-meta">
 											<span class="picker-label">{entry.name}</span> {entry.status}
 											<span class="picker-detail"> · yielded: {String(entry.yielded)}</span>
+											<Show when={state.advisorCatchup?.advisors.includes(entry.name) === true}>
+												<span class="picker-detail advisor-catchup"> · catching up</span>
+											</Show>
 										</div>
 									)}
 								</For>

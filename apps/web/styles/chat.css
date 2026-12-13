@@ -1194,6 +1194,12 @@ pre {
 	text-decoration: underline;
 }
 
+/* Live advisor catch-up (`advisor_catchup_start`): the run is parked on its reviewers. */
+.advisor-catchup .picker-label,
+.picker-detail.advisor-catchup {
+	color: var(--accent);
+}
+
 /* --- Side questions (/btw notes in the transcript) --- */
 
 .btw-note {

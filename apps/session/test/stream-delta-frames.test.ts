@@ -104,6 +104,29 @@ describe("toWireEvent", () => {
 		expect(toWireEvent("s1", event)).toBe(event);
 	});
 
+	test("advisor catch-up frames carry only their names and the end is a bare marker", () => {
+		const advisors = ["architect"];
+		const start = { type: "advisor_catchup_start", advisors } as AgentSessionEvent;
+		const wireStart = toWireEvent("s1", start);
+		expect(wireStart).toEqual({ type: "advisor_catchup_start", advisors: ["architect"] });
+		// The queued frame owns its copy: the SDK's later mutation cannot rewrite it.
+		advisors.push("reviewer");
+		expect(wireStart).toEqual({ type: "advisor_catchup_start", advisors: ["architect"] });
+
+		// The default advisor is never named: an empty list still announces its wait.
+		expect(
+			toWireEvent("s1", { type: "advisor_catchup_start", advisors: [] } as AgentSessionEvent),
+		).toEqual({ type: "advisor_catchup_start", advisors: [] });
+
+		// A future SDK field must not cross the wire unread.
+		const end = {
+			type: "advisor_catchup_end",
+			advisors: ["architect"],
+			transcript: "x".repeat(4096),
+		} as unknown as AgentSessionEvent;
+		expect(toWireEvent("s1", end)).toEqual({ type: "advisor_catchup_end" });
+	});
+
 	test("bytes per reply grow linearly, not quadratically", () => {
 		const tokens = 2000;
 		let soFar = "";

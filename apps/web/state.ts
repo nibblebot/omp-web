@@ -9,7 +9,7 @@ import { loadDisplayPrefs } from "./prefs/display";
 import { currentThemeSelection, type ThemeSelection } from "./prefs/theme";
 import type { ThemesPayload } from "#lib/themes/types";
 import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
-import type { AdvisorItem } from "./store/slices/advisor";
+import type { AdvisorCatchupState, AdvisorItem } from "./store/slices/advisor";
 import type { AgentMessageItem } from "./store/slices/agent-message";
 import type { CustomMessageItem } from "./store/slices/custom-message";
 import type { JobNotifyItem } from "./store/slices/job-notify";
@@ -435,6 +435,12 @@ export const [state, setState] = createStore({
 	// the latest tool-call intent ("Reading config files…"), undefined = the
 	// default phrase. Session-scoped; cleared on turn end and transcript resets.
 	workingIntent: undefined as string | undefined,
+	// The live advisor catch-up wait (`advisor_catchup_start`, additive SDK
+	// 19.4.10): named advisors the primary run is parked on at a turn boundary.
+	// Undefined when none is open; an empty list means only the roster-less
+	// default advisor is awaited. Cleared by `advisor_catchup_end`, a terminal
+	// agent_end, and every history load or session switch.
+	advisorCatchup: undefined as AdvisorCatchupState,
 	// The run is paused with only outside work (a background job, a child agent, a
 	// peer message) able to resume it: the wire's `agent_end` with `isTerminal: false`
 	// and `awaitingAsyncWork` (apps/web/store/chat.ts). `streaming` is false meanwhile.
@@ -835,6 +841,7 @@ export function loadHistory(messages: AgentMessage[]): void {
 		liveCalls: [],
 		retryInfo: null,
 		workingIntent: undefined,
+		advisorCatchup: undefined,
 		awaitingAsyncWork: false,
 		runReported: false,
 		modelSynced: false,
@@ -1407,6 +1414,7 @@ function resetSessionView(): void {
 		// The last state frame's flag belongs to the old process; the next frame re-reads it.
 		compacting: false,
 		workingIntent: undefined,
+		advisorCatchup: undefined,
 		awaitingAsyncWork: false,
 		runReported: false,
 		modal: null,

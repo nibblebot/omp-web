@@ -42,7 +42,7 @@ import { isReady } from "./session";
 import { call } from "./transport";
 import { currentNotifyPermission } from "./notify";
 import { reportError } from "./toasts";
-import { advisorNotesOf } from "./slices/advisor";
+import { advisorNotesOf, applyAdvisorCatchup } from "./slices/advisor";
 import { collabLive, guestPromptOf } from "./slices/collab";
 import { agentMessageOf } from "./slices/agent-message";
 import { customMessageOf } from "./slices/custom-message";
@@ -718,6 +718,8 @@ export function applyEvent(e: WireSessionEvent): void {
 			setState("streaming", true);
 			setState("awaitingAsyncWork", false);
 			setState("workingIntent", undefined);
+			// A new model loop means any catch-up wait from the previous turn is over.
+			setState("advisorCatchup", undefined);
 			// A new turn supersedes any unviewed-answer flag from the previous
 			// one (the dot reads in_progress for the duration regardless).
 			setState("answerUnviewed", false);
@@ -730,6 +732,8 @@ export function applyEvent(e: WireSessionEvent): void {
 			pendingDeltas.clear();
 			setState("live", "active", false);
 			setState("workingIntent", undefined);
+			// The loop stopped, so no advisor catch-up wait can still be open.
+			setState("advisorCatchup", undefined);
 			// SDK continuations (retry, compaction, stop reminders) settle the
 			// current message without finishing the turn. Keep the composer busy
 			// until a yield. The wire sends one agent_end per stopped model loop
@@ -752,6 +756,10 @@ export function applyEvent(e: WireSessionEvent): void {
 			if (!state.chatPinned) setState("answerUnviewed", true);
 			// finding #P1: turn ended (streamed text itself is never announced).
 			announceIfReady("agent finished");
+			break;
+		case "advisor_catchup_start":
+		case "advisor_catchup_end":
+			setState("advisorCatchup", (current) => applyAdvisorCatchup(current, e));
 			break;
 		case "message_start": {
 			const msg = e.message;

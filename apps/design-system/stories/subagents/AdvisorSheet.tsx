@@ -17,5 +17,12 @@ export default defineStory({
 			seed: () => seedSubagents(),
 			render: (ctx) => <AdvisorSheet onClose={ctx.close} />,
 		},
+		{
+			name: "Sheet open, catching up",
+			description:
+				"The sheet while the primary run waits on reviewer 'architect': the catch-up indicator heads the panel and marks the row.",
+			seed: () => seedSubagents({}, { advisorCatchup: { advisors: ["architect"] } }),
+			render: (ctx) => <AdvisorSheet onClose={ctx.close} />,
+		},
 	],
 });

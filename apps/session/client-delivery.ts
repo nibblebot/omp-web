@@ -821,6 +821,12 @@ export function toWireEvent(handle: string, event: AgentSessionEvent): WireSessi
 						},
 					};
 		}
+		// Additive markers a pre-19.4.10 session never sends: only the names the
+		// advisor row marks and the bare end cross the wire.
+		case "advisor_catchup_start":
+			return { type: "advisor_catchup_start", advisors: [...event.advisors] };
+		case "advisor_catchup_end":
+			return { type: "advisor_catchup_end" };
 		default:
 			return event;
 	}

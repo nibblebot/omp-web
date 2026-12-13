@@ -1691,9 +1691,26 @@ export type WireAgentEnd = Omit<SdkWireAgentEnd, "messages"> & {
 };
 
 /**
+ * `advisor_catchup_start`: the primary run is parked at a turn boundary until its
+ * advisors catch up on review. Additive frame event: a session older than SDK
+ * 19.4.10 never sends it, so its absence is the normal idle state.
+ */
+export interface WireAdvisorCatchupStart {
+	type: "advisor_catchup_start";
+	/** Named advisors being waited on; the roster-less default advisor is not listed. */
+	advisors: string[];
+}
+
+/** `advisor_catchup_end`: the wait announced by the matching `advisor_catchup_start` ended. */
+export interface WireAdvisorCatchupEnd {
+	type: "advisor_catchup_end";
+}
+
+/**
  * SDK session event as shipped in an `event` frame: `message_update` slimmed to
  * a delta, `tool_execution_update` to the card's appended text, `turn_end` and
- * `agent_end` without their repeated messages (`agent_pause` rides as a flagged `agent_end`).
+ * `agent_end` without their repeated messages (`agent_pause` rides as a flagged `agent_end`),
+ * and the advisor catch-up markers carrying only their advisor names.
  * Tool-result `message_start` / `message_end` events are not shipped
  * (`tool_execution_end` carries the result).
  */
@@ -1701,13 +1718,22 @@ export type WireSessionEvent =
 	| Exclude<
 			AgentSessionEvent,
 			{
-				type: "message_update" | "tool_execution_update" | "turn_end" | "agent_end" | "agent_pause";
+				type:
+					| "message_update"
+					| "tool_execution_update"
+					| "turn_end"
+					| "agent_end"
+					| "agent_pause"
+					| "advisor_catchup_start"
+					| "advisor_catchup_end";
 			}
 	  >
 	| WireMessageUpdate
 	| WireToolExecutionUpdate
 	| WireTurnEnd
-	| WireAgentEnd;
+	| WireAgentEnd
+	| WireAdvisorCatchupStart
+	| WireAdvisorCatchupEnd;
 
 /** One remembered-approval choice of an `approve` ui_request (mirrors the SDK's ExtensionApprovalGrant). */
 export interface UiApprovalGrant {
