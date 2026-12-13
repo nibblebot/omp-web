@@ -22,7 +22,7 @@ export function SessionSettings() {
 			<SettingsGroup>
 				<SettingsRowLayout
 					label="Fast Mode"
-					description="Priority service tier for this session. Overrides the saved default until the session process restarts."
+					description="Priority service tier for this session. Session-only; new sessions follow the saved tier settings."
 				>
 					<SettingToggle
 						label="Fast Mode"
@@ -38,7 +38,7 @@ export function SessionSettings() {
 				</SettingsRowLayout>
 				<SettingsRowLayout
 					label="Ultrafast"
-					description="The OpenAI family's Ultrafast tier for this session, above Fast. Overrides the saved default until the session process restarts; unsupported models keep their tier."
+					description="The OpenAI family's Ultrafast tier for this session, above Fast. Session-only; unsupported models keep their tier."
 				>
 					<SettingToggle
 						label="Ultrafast"
