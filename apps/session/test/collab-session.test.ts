@@ -352,6 +352,18 @@ describe("collab port guest controls", () => {
 		]);
 	});
 
+	test("a guest's plain abort interrupts without detaching tools", async () => {
+		const aborts: unknown[] = [];
+		const port = portFor({
+			abort: async (options: unknown) => {
+				aborts.push(options);
+			},
+		});
+		await port.abort();
+		// Stop is a real stop: no detachTools, so a running bash/eval call is killed.
+		expect(aborts).toEqual([{ reason: USER_INTERRUPT_LABEL }]);
+	});
+
 	test("a guest resume runs the session's own resume", async () => {
 		let resumes = 0;
 		const port = portFor({

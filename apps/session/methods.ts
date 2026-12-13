@@ -236,6 +236,17 @@ export interface WebMethods {
 	getInFlightPython(): number;
 }
 
+/**
+ * Interrupt a streaming turn to deliver queued input now, as the SDK's
+ * `abort_and_deliver_queue` (RPC mode) and collab host do: a running bash or
+ * eval call detaches into a background job instead of being killed, because
+ * the operator is redirecting the agent, not stopping its work. Plain Stop
+ * must not pass this; it still kills a running call.
+ */
+function interruptToDeliver(entry: SessionEntry): Promise<void> {
+	return entry.session.abort({ reason: USER_INTERRUPT_LABEL, detachTools: true });
+}
+
 export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 	/**
 	 * The `@` completion rows of the session's integration mention source: the
@@ -590,12 +601,12 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 			if (!entry.queuedCommands.paused) {
 				// Front of the queue: the running turn's next stop (agent_pause or agent_end) drains it first.
 				entry.queuedCommands.commands.unshift(command);
-				if (entry.session.isStreaming) await entry.session.abort({ reason: USER_INTERRUPT_LABEL });
+				if (entry.session.isStreaming) await interruptToDeliver(entry);
 				await drainQueued(entry);
 				return;
 			}
 			// Stop paused the queue: run this one now and leave the rest for Resume queue.
-			if (entry.session.isStreaming) await entry.session.abort({ reason: USER_INTERRUPT_LABEL });
+			if (entry.session.isStreaming) await interruptToDeliver(entry);
 			const run = deps.collab.runCommandNow(entry, command);
 			if (command.compaction) {
 				// The call answers now; the compaction settles later and its resync reaches every tab.
@@ -620,7 +631,7 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 				else void deps.collab.fireAndForgetPrompt(entry, message.text, message.images);
 				return;
 			}
-			await entry.session.abort({ reason: USER_INTERRUPT_LABEL });
+			await interruptToDeliver(entry);
 			void deps.collab.fireAndForgetPrompt(entry, message.text, message.images);
 		},
 		// newSession/clearSession/freshSession/deleteSession land via the lifecycle spread below.
