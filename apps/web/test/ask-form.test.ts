@@ -44,12 +44,15 @@ import {
 	isImageDataUri,
 	isOptionChosen,
 	isOtherActive,
+	removeOtherImage,
+	removeTextImage,
 	setChecked,
 	setNote,
 	setOther,
 	toggleOption,
 	validateForm,
 	type ChoiceState,
+	type DeckState,
 	type FormState,
 } from "../prompt/ask-form";
 import { addNoteImage, imageMarker, noteImageRefusal } from "../prompt/ask-note-paste";
@@ -588,6 +591,151 @@ describe("AskForm markup", () => {
 		expect(html).not.toContain("<img");
 		expect(html).not.toContain("tracker.example");
 		expect(html).toContain("tracker");
+	});
+
+	test("draws <mark>, a Mermaid source until it draws, and a <booldeck> as a swipe deck", async () => {
+		const { params } = await load(`<form>
+  <p>Keep <mark>this</mark>.</p>
+  <pre class="mermaid">flowchart LR
+  A --> B</pre>
+  <booldeck yes="Fix" no="Ignore">
+    <card name="n_plus_one"><p>N+1 queries in /orders</p></card>
+    <card name="stale"><p>Badge lags</p></card>
+  </booldeck>
+</form>`);
+		const html = renderToString(() => createComponent(AskForm, { id: "ui9", params }));
+		expect(html).toMatch(/<mark[^>]*>this<\/mark>/);
+		// Nothing has drawn yet in this render: the source stands in.
+		expect(html).toContain("flowchart LR");
+		expect(html).toContain("ask-form-mermaid-source");
+		expect(html).toContain("ask-deck");
+		expect(html).toContain("N+1 queries in /orders");
+		expect(html).toContain("Fix");
+		expect(html).toContain("Ignore");
+		expect(html).toContain("Skip");
+		// The stand-in radio rows stay out of a browser that draws the deck.
+		expect(html).not.toContain('type="radio"');
+		expect(html).toContain("0 of 2 cards decided");
+		expect(html).toMatch(/<button[^>]*disabled[^>]*>Submit/);
+	});
+});
+
+describe("images in text fields and Other answers", () => {
+	const png = (seed: number): UiFormNoteImage => ({
+		data: new Uint8Array([seed, 1, 2, 3]).toBase64(),
+		mimeType: "image/png",
+	});
+
+	test("text images compact by appearance, ride with the submit and leave a report behind", async () => {
+		const form = parseHtmlForm(STORE_FORM);
+		const { fields } = await load(STORE_FORM);
+		const state = initialFormState(fields);
+		state[NOTES] = { text: "see [Image #2] and [Image #1]", images: [png(1), png(2)] };
+		const submit = buildSubmit(fields, state);
+		expect(submit.answers[NOTES]).toEqual({
+			kind: "text",
+			index: NOTES,
+			text: "see [Image #1] and [Image #2]",
+			images: [png(2), png(1)],
+		});
+		// The session renumbers the same way and carries the images beside the data.
+		const result = formResultFromSubmit(form, submit, { acceptImages: true });
+		expect(result.data.notes).toBe("see [Image #1] and [Image #2]");
+		expect([...result.images!][0]?.[0]).toBe("notes");
+		// A report is never an image resend.
+		expect(buildGiven(fields, state, "form-1").answers[NOTES]).toEqual({
+			kind: "text",
+			index: NOTES,
+			text: "see [Image #1] and [Image #2]",
+		});
+	});
+
+	test("Other images ride only while Other is the answer; removal takes marker and image", async () => {
+		const { fields } = await load(STORE_FORM);
+		const store = fields[STORE] as UiFormChoiceField;
+		const state = initialFormState(fields);
+		let choiceState = setOther(store, choice(state, STORE), "look [Image #1]");
+		choiceState = { ...choiceState, otherImages: [png(1)] };
+		state[STORE] = choiceState;
+		expect(buildSubmit(fields, state).answers[STORE]).toEqual({
+			kind: "choice",
+			index: STORE,
+			checked: [],
+			other: "look [Image #1]",
+			images: [png(1)],
+		});
+		const removed = removeOtherImage(choice(state, STORE), 0);
+		expect(removed.other).toBe("look ");
+		expect(removed.otherImages).toBeUndefined();
+		// Picking an option sets Other aside, and its images do not ride.
+		state[STORE] = toggleOption(store, choice(state, STORE), 1);
+		expect(buildSubmit(fields, state).answers[STORE]).toEqual({
+			kind: "choice",
+			index: STORE,
+			checked: [1],
+		});
+	});
+
+	test("removing a text image renumbers the markers above it", () => {
+		const state = initialFormState([]) as FormState;
+		state[0] = { text: "a [Image #1] b [Image #2] c [Image #3]", images: [png(1), png(2), png(3)] };
+		const next = removeTextImage(state[0] as { text: string; images?: UiFormNoteImage[] }, 1);
+		expect(next.text).toBe("a [Image #1] b  c [Image #2]");
+		expect(next.images).toEqual([png(1), png(3)]);
+	});
+
+	test("validateForm flags an answer over the per-answer image cap and the form total", async () => {
+		const { fields } = await load(STORE_FORM);
+		const state = initialFormState(fields);
+		state[NOTES] = {
+			text: "x [Image #1] [Image #2] [Image #3] [Image #4] [Image #5]",
+			images: [png(1), png(2), png(3), png(4), png(5)],
+		};
+		expect(validateForm(fields, state)[NOTES]).toBe(
+			`At most ${UI_FORM_NOTE_IMAGES_MAX} images on one answer`,
+		);
+	});
+});
+
+describe("booldeck answers", () => {
+	const DECK_FORM = `<form>
+  <p>Triage these.</p>
+  <booldeck yes="Fix" no="Ignore">
+    <card name="n_plus_one"><p>N+1 queries in /orders</p></card>
+    <card name="stale"><p>Badge lags</p></card>
+  </booldeck>
+</form>`;
+
+	test("buildSubmit sends card answers and drops the stand-in radio rows", async () => {
+		const { fields } = await load(DECK_FORM);
+		const deck: DeckState = {
+			0: { verdict: "yes", note: " now " },
+			1: { verdict: "skip", note: "" },
+		};
+		expect(buildSubmit(fields, initialFormState(fields), { cards: deck }).answers).toEqual([
+			{ kind: "card", index: 0, verdict: "yes", note: "now" },
+			{ kind: "card", index: 1, verdict: "skip" },
+		]);
+	});
+
+	test("an undecided card is left out; a note on it still rides", async () => {
+		const { fields } = await load(DECK_FORM);
+		const deck: DeckState = {
+			0: { note: "decide later" },
+			1: { verdict: "no", note: "" },
+		};
+		expect(buildSubmit(fields, initialFormState(fields), { cards: deck }).answers).toEqual([
+			{ kind: "card", index: 0, note: "decide later" },
+			{ kind: "card", index: 1, verdict: "no" },
+		]);
+	});
+
+	test("a report carries the cards decided so far", async () => {
+		const { fields } = await load(DECK_FORM);
+		const deck: DeckState = { 1: { verdict: "yes", note: "" } };
+		expect(buildGiven(fields, initialFormState(fields), "form-1", deck).answers).toEqual([
+			{ kind: "card", index: 1, verdict: "yes" },
+		]);
 	});
 });
 

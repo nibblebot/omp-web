@@ -96,5 +96,9 @@ export default defineConfig(({ command }) => ({
 		// because the target sits outside the web root.
 		outDir: join(webRoot, "..", "..", "dist"),
 		emptyOutDir: true,
+		// Mermaid's diagram engines are lazy chunks (elk alone is 1.4 MB minified) that only
+		// load when an ask form draws a diagram; the default 500 kB warning would fail the
+		// warning-free build. All other chunks stay under the default.
+		chunkSizeWarningLimit: 1600,
 	},
 }));

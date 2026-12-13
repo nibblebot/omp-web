@@ -1,14 +1,34 @@
 import { onMount, type Component } from "solid-js";
 import { AskForm } from "../../../web/components/requests/AskForm";
 import {
+	askDeckFormParams,
 	askFormAcceptingImages,
 	askFormDeclinable,
 	askFormParams,
 	askFormWithDeadline,
 	askLongFormParams,
 	askRequiredFormParams,
+	askRichFormParams,
 } from "../../fixtures/dialogs";
 import { defineStory } from "../../registry";
+
+/** A required form with a value out of range typed in: its rule is flagged, and Submit still sends. */
+const FormWithRuleBreaks: Component = () => {
+	let host!: HTMLDivElement;
+	onMount(() => {
+		setTimeout(() => {
+			const rollout = host.querySelector<HTMLInputElement>('input[type="number"]');
+			if (rollout === null) return;
+			rollout.value = "250";
+			rollout.dispatchEvent(new Event("input", { bubbles: true }));
+		}, 0);
+	});
+	return (
+		<div ref={host}>
+			<AskForm id="form_78" params={askRequiredFormParams} />
+		</div>
+	);
+};
 
 /** The agent form with the preselected option's note open and typed into, as a user would. */
 const FormWithNote: Component = () => {
@@ -64,12 +84,41 @@ const FormWithPastedImage: Component = () => {
 	);
 };
 
+/** Paste the screenshot stand-in into the first textarea and the Other answer, as a user would. */
+const FormWithFieldImages: Component = () => {
+	let host!: HTMLDivElement;
+	onMount(() => {
+		setTimeout(() => {
+			const paste = (box: HTMLTextAreaElement | HTMLInputElement | null): void => {
+				if (box === null) return;
+				box.focus();
+				const clipboardData = new DataTransfer();
+				clipboardData.items.add(
+					new File([SCREENSHOT], "screenshot.svg", { type: "image/svg+xml" }),
+				);
+				box.dispatchEvent(
+					new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+				);
+			};
+			paste(host.querySelector<HTMLTextAreaElement>(".ask-form-textarea"));
+			paste(host.querySelector<HTMLInputElement>('input[aria-label^="Other:"]'));
+		}, 0);
+	});
+	return (
+		<div ref={host}>
+			<AskForm id="form_77" params={askRichFormParams} />
+		</div>
+	);
+};
+
 /**
  * The ask tool's HTML form, drawn by the AskBar for a `formDialog` ui_request: titled
- * sections, context blocks (text, list, pre, table, pictures) and fields (radio and
- * checkbox groups with an Other answer, selects, inputs, textareas). A chosen option
- * offers a Note button, and on a request that accepts images the note takes pasted ones. The AskBar story shows it docked above the composer; these
- * variants render the form itself.
+ * sections, context blocks (text, list, pre, table, pictures, a drawn Mermaid diagram,
+ * `<mark>` highlights) and fields (radio and checkbox groups with an Other answer, selects,
+ * inputs, textareas). A chosen option offers a Note button; a request that accepts images
+ * takes pasted ones in notes, text fields and Other answers. A `<booldeck>` deck draws as a
+ * swipe deck. Rule breaks are warnings and Submit always sends. The AskBar story shows the
+ * dock above the composer; these variants render the form itself.
  */
 export default defineStory({
 	id: "requests-ask-form",
@@ -95,10 +144,34 @@ export default defineStory({
 			render: () => <FormWithPastedImage />,
 		},
 		{
+			name: "Pasting images into fields and Other",
+			description:
+				"A request that accepts images: a paste into a text field or a choice's Other answer adds an [Image #N, WxH] marker at the cursor and a thumbnail. The submit carries the images beside the answer with the markers renumbered by appearance; deleting a marker drops its image.",
+			render: () => <FormWithFieldImages />,
+		},
+		{
+			name: "Highlights and a drawn diagram",
+			description:
+				'<mark> text draws highlighted, and a <pre class="mermaid"> diagram is drawn by Mermaid as a sanitized SVG image; the source shows until it draws or when it cannot.',
+			render: () => <AskForm id="form_79" params={askRichFormParams} />,
+		},
+		{
+			name: "Rule breaks are warnings",
+			description:
+				"The rollout is over its maximum: the field is flagged, a warning counts the broken answers, and Submit still sends them (SDK 19.2.0). A fresh form flags nothing until a field is touched.",
+			render: () => <FormWithRuleBreaks />,
+		},
+		{
 			name: "Required and out-of-range fields",
 			description:
-				"Submit validates with the SDK's field rules: a missing version, an unchecked required group and a rollout over its maximum.",
+				"The SDK's field rules flag a missing version, an unchecked required group and a rollout over its maximum. None of them blocks Submit.",
 			render: () => <AskForm id="form_72" params={askRequiredFormParams} />,
+		},
+		{
+			name: "Swipe deck",
+			description:
+				"A <booldeck> deck: the top card's content, its Yes/No sides and Skip, a note, a pip per card to revisit it and a Back step. Swiping a card right, left or up decides it; every card decided shows the tally, and Submit sends the verdicts and notes.",
+			render: () => <AskForm id="form_80" params={askDeckFormParams} />,
 		},
 		{
 			name: "With a deadline",

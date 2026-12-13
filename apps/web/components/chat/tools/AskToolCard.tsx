@@ -4,6 +4,7 @@ import {
 	askDetails,
 	askFormPrompts,
 	askHtml,
+	askStreamedHtml,
 	formAnswerViews,
 	noteLabel,
 	questionViews,
@@ -32,7 +33,9 @@ const OptionMarker: Component<{ multi: boolean; selected: boolean }> = (props) =
 /** ask tool, in both shapes of the call.
  *  Form (`{ html }`): once answered, each field's question with its answer and
  *  any notes on its chosen options, a timed-out submission marked; before that
- *  (waiting, cancelled) what the form asks, read as text from its HTML.
+ *  (waiting, cancelled) what the form asks, read as text from its HTML. While the
+ *  model is still writing the call (a `pending` card), the questions it has written
+ *  so far show as they stream in.
  *  Questions (transcripts from before SDK 18.18.3): every question with the
  *  options it offered; once answered, the chosen options are marked and any
  *  custom response or note is shown. */
@@ -44,7 +47,8 @@ export const AskToolCard: Component<{ item: ToolItem }> = (props) => {
 	const formAnswers = () => formAnswerViews(details());
 	const prompts = createMemo(() => {
 		const html = askHtml(props.item.args);
-		return html === undefined || formAnswers().length > 0 ? [] : askFormPrompts(html);
+		if (html === undefined || formAnswers().length > 0) return [];
+		return askFormPrompts(props.item.pending === true ? askStreamedHtml(html) : html);
 	});
 	// Structured details replace the model-facing result text; without them
 	// (waiting, dismissed, or an error) the raw output is the only record.
@@ -52,6 +56,11 @@ export const AskToolCard: Component<{ item: ToolItem }> = (props) => {
 		answers().length > 0 || formAnswers().length > 0 || details()?.chatRedirect === true;
 	return (
 		<ToolCardShell item={props.item} name="ask" status={props.item.status} class="ask-tool">
+			<Show when={props.item.pending === true && prompts().length === 0}>
+				<div class="ask-tool-item ask-tool-status" aria-busy="true">
+					Writing the form…
+				</div>
+			</Show>
 			<For each={prompts()}>
 				{(prompt) => (
 					<section class="ask-tool-item">

@@ -353,6 +353,90 @@ export const askRequiredFormParams: UiFormParams = {
 	hidden: [],
 };
 
+/** A `<booldeck>` deck as the session sends it: each card's content, then its stand-in radio group marked with the deck position. */
+export const askDeckFormParams: UiFormParams = {
+	sections: [
+		{
+			title: [],
+			blocks: [text([span("Triage these before the sprint.")])],
+		},
+		{
+			title: [],
+			blocks: [
+				text([span("N+1 queries in "), span("/orders", "code")]),
+				text([span("The list endpoint loads every order again.")]),
+				field(
+					choiceField(
+						0,
+						"n_plus_one",
+						"N+1 queries in /orders",
+						[formOption("true", "Fix"), formOption("false", "Ignore"), formOption("", "Skip")],
+						{ card: { index: 0, yes: "Fix", no: "Ignore" } },
+					),
+				),
+			],
+		},
+		{
+			title: [],
+			blocks: [
+				text([span("Badge lags after logout")]),
+				{ kind: "mermaid", source: "flowchart LR\n  Logout --> Badge\n  Badge --> Stale" },
+				field(
+					choiceField(
+						1,
+						"stale_badge",
+						"Badge lags after logout",
+						[formOption("true", "Fix"), formOption("false", "Ignore"), formOption("", "Skip")],
+						{ card: { index: 1, yes: "Fix", no: "Ignore" } },
+					),
+				),
+			],
+		},
+		{
+			title: [],
+			blocks: [
+				text([span("Flaky login test")]),
+				text([span("Fails about once in twenty runs.")]),
+				field(
+					choiceField(
+						2,
+						"flaky",
+						"Flaky login test",
+						[formOption("true", "Fix"), formOption("false", "Ignore"), formOption("", "Skip")],
+						{ card: { index: 2, yes: "Fix", no: "Ignore" } },
+					),
+				),
+			],
+		},
+	],
+	hidden: [],
+};
+
+/** A form with `<mark>` context, a Mermaid diagram and images accepted in free-text answers. */
+export const askRichFormParams: UiFormParams = {
+	...askFormParams,
+	sections: [
+		{
+			title: [],
+			blocks: [
+				text([
+					span("Keep "),
+					span("the stored sessions", "mark"),
+					span(" when upgrading: "),
+					span("$ omp session list", "code"),
+					span("."),
+				]),
+				{
+					kind: "mermaid",
+					source: "flowchart LR\n  Browser --> Session\n  Session --> Store",
+				},
+			],
+		},
+		...askFormParams.sections,
+	],
+	acceptImages: true,
+};
+
 /** Many sections and fields: the form body scrolls while the title and Submit stay in view. */
 export const askLongFormParams: UiFormParams = (() => {
 	const topics = [

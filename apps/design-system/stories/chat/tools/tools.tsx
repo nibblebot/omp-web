@@ -26,6 +26,7 @@ import {
 	askFormErrorTool,
 	askFormNotesTool,
 	askFormRunningTool,
+	askFormStreamingTool,
 	askFormTimedOutTool,
 	askNoteOptionTool,
 	askDoneTool,
@@ -374,6 +375,12 @@ const stories: Story[] = [
 				description:
 					"The call carries an HTML form; until it is answered the card lists the questions read from that HTML as plain text.",
 				render: () => <AskToolCard item={askFormRunningTool} />,
+			},
+			{
+				name: "Form, still being written",
+				description:
+					"The model is still writing the call: the card draws from the capped html head on the wire and lists the questions it has written so far, before the form opens.",
+				render: () => <AskToolCard item={askFormStreamingTool} />,
 			},
 			{
 				name: "Form, answered",

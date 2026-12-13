@@ -463,10 +463,11 @@ describe("ask tool over the session's browser UI context", () => {
 		});
 	});
 
-	test("an answer the form's rules reject fails the tool call instead of submitting bad data", async () => {
+	test("an answer that breaks the form's rules is submitted as entered, never refused", async () => {
 		await withBrowserPresence({ localStream: true, callbackBrowsers: 0 }, async () => {
 			respond = () => ({ kind: "submit", answers: [{ kind: "text", index: 2, text: "500" }] });
-			await expect(runAskTool()).rejects.toThrow(/Days.*at most 90/);
+			const { details } = await runAskTool();
+			expect(details?.answers.find((answer) => answer.name === "days")?.answer).toBe("500");
 			expect(entry.pendingUiRequests.size).toBe(0);
 		});
 	});

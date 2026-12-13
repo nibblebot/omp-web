@@ -273,6 +273,230 @@ fieldset.ask-form-section {
 	}
 }
 
+/* Inline highlight the SDK parses from <mark>. */
+.ask-form-text mark,
+.ask-form-heading mark,
+.ask-form-list mark,
+.ask-form-table mark,
+.ask-form-option-text mark,
+.ask-form-note-option mark,
+.ask-form-note-draft mark {
+	border-radius: var(--r-xs);
+	background: var(--warning-bg);
+	color: inherit;
+	padding: 0 var(--space-1);
+}
+
+/* A drawn Mermaid diagram arrives as an SVG image; the source shows until it draws. */
+.ask-form-mermaid {
+	max-width: 100%;
+	max-height: 30dvh;
+	object-fit: contain;
+	align-self: flex-start;
+}
+
+/* Free-text answers that take images: the box, its thumbnails and a paste refusal. */
+.ask-form-text-field {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+	min-width: 0;
+}
+.ask-form-other {
+	flex-wrap: wrap;
+}
+.ask-form-other > .ask-form-input {
+	flex: 1;
+	min-width: 0;
+}
+.ask-form-other > .ask-form-note-images,
+.ask-form-other > .ask-form-error {
+	flex-basis: 100%;
+}
+
+/* Warnings never block Submit (SDK 19.2.0); the answer is sent as entered. */
+.ask-form-warnings,
+.ask-form-deck-hint {
+	margin-right: auto;
+	color: var(--warning);
+	font-size: var(--fs-sm);
+	text-align: left;
+}
+
+/* Swipe deck: the top card, its side buttons, note, pips and tally. */
+.ask-deck {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-4);
+	min-width: 0;
+	outline: none;
+}
+.ask-deck-stack {
+	position: relative;
+	padding-bottom: var(--space-3);
+}
+.ask-deck-underlay {
+	position: absolute;
+	inset: var(--space-4) var(--space-4) 0;
+	border: 1px solid var(--border);
+	border-radius: var(--r-lg);
+	background: var(--panel);
+	opacity: 0.55;
+	transform: translateY(calc(-1 * var(--space-2))) scale(0.985);
+}
+.ask-deck-card {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3);
+	padding: var(--space-5);
+	border: 1px solid var(--border);
+	border-radius: var(--r-lg);
+	background: var(--bg-deep);
+	cursor: grab;
+	touch-action: pan-y;
+	transition:
+		transform var(--dur-move-base) var(--ease-out),
+		opacity var(--dur-fast) var(--ease-out);
+}
+.ask-deck-card--dragging {
+	cursor: grabbing;
+	transition: none;
+}
+.ask-deck-card--yes {
+	transform: translateX(120%) rotate(8deg);
+	opacity: 0;
+}
+.ask-deck-card--no {
+	transform: translateX(-120%) rotate(-8deg);
+	opacity: 0;
+}
+.ask-deck-card--skip {
+	transform: translateY(-14%) scale(0.96);
+	opacity: 0;
+}
+.ask-deck-card-body {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3);
+	min-width: 0;
+}
+.ask-deck-meta {
+	display: flex;
+	align-items: center;
+	gap: var(--space-3);
+}
+.ask-deck-meta .ask-form-countdown {
+	flex: 1;
+}
+.ask-deck-note,
+.ask-deck-back,
+.ask-deck-note-done,
+.ask-deck-button {
+	padding: var(--space-2) var(--space-4);
+	border: 1px solid var(--border);
+	border-radius: var(--r-sm);
+	background: transparent;
+	color: var(--text);
+	font: inherit;
+	font-size: var(--fs-sm);
+	cursor: pointer;
+}
+.ask-deck-note {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
+	color: var(--muted-2);
+}
+.ask-deck-note:hover,
+.ask-deck-note:focus-visible,
+.ask-deck-note[aria-expanded="true"] {
+	color: var(--text);
+}
+.ask-deck-note-editor {
+	display: flex;
+	gap: var(--space-3);
+	align-items: center;
+}
+.ask-deck-note-editor > .ask-form-input {
+	flex: 1;
+}
+.ask-deck-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-3);
+	justify-content: center;
+}
+.ask-deck-button {
+	min-width: 72px;
+}
+.ask-deck-button:disabled {
+	color: var(--muted-2);
+	cursor: default;
+}
+.ask-deck-button--yes {
+	border-color: var(--accent-border);
+	color: var(--accent);
+}
+.ask-deck-button--no {
+	border-color: var(--error-border);
+	color: var(--error-text);
+}
+.ask-deck-button--skip {
+	color: var(--muted-2);
+}
+.ask-deck-pips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-2);
+	justify-content: center;
+}
+.ask-deck-pip {
+	width: 24px;
+	height: 24px;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	background: transparent;
+	color: var(--muted-2);
+	font-size: var(--fs-sm);
+	line-height: 1;
+	cursor: pointer;
+}
+.ask-deck-pip--yes {
+	color: var(--accent);
+}
+.ask-deck-pip--no {
+	color: var(--error-text);
+}
+.ask-deck-pip--skip {
+	color: var(--muted-3);
+}
+.ask-deck-pip--current {
+	outline: 2px solid var(--accent-border);
+	outline-offset: 2px;
+}
+.ask-deck-done {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: var(--space-3);
+	padding: var(--space-5);
+	border: 1px solid var(--border);
+	border-radius: var(--r-lg);
+	background: var(--bg-deep);
+	text-align: center;
+}
+.ask-deck-tally {
+	color: var(--muted-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.ask-deck-card {
+		transition: none;
+	}
+}
+
 /* Touch or narrow window: 44px targets and 16px text so a focused field never zooms the page. */
 @media (pointer: coarse), (max-width: 767px) {
 	.ask-form-input {
@@ -282,12 +506,18 @@ fieldset.ask-form-section {
 	.ask-form-textarea {
 		min-height: 88px;
 	}
-	.ask-form-note-toggle {
+	.ask-form-note-toggle,
+	.ask-deck-button,
+	.ask-deck-note {
 		min-width: 44px;
 		min-height: 44px;
 	}
 	.ask-form-option {
 		min-height: 44px;
 		align-items: center;
+	}
+	.ask-deck-pip {
+		width: 44px;
+		height: 44px;
 	}
 }

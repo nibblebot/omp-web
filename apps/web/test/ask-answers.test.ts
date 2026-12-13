@@ -13,6 +13,7 @@ import {
 	askDetails,
 	askFormPrompts,
 	askHtml,
+	askStreamedHtml,
 	formAnswerViews,
 	noteLabel,
 	questionViews,
@@ -295,5 +296,12 @@ describe("ask form prompts", () => {
 
 	test("repeated text is listed once", () => {
 		expect(askFormPrompts("<form><p>Same?</p><p>Same?</p></form>", parse)).toEqual(["Same?"]);
+	});
+
+	test("a streaming form is trimmed to its last whole tag before its questions are read", () => {
+		expect(askStreamedHtml("<form><p>Store</p><label")).toBe("<form><p>Store</p>");
+		// A trailing entity still being written goes too.
+		expect(askStreamedHtml("<form><p>Store &am")).toBe("<form><p>Store ");
+		expect(askStreamedHtml("<form><p>Store</p></form>")).toBe("<form><p>Store</p></form>");
 	});
 });

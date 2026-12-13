@@ -10,8 +10,8 @@
  * JSON-safe. Additive wire: a new ui_request method, no protocol constant moves.
  */
 
-/** Inline emphasis a span keeps (`<code>`, `<strong>`/`<b>`, `<em>`/`<i>`). */
-export type UiFormSpanStyle = "code" | "strong" | "em";
+/** Inline emphasis a span keeps (`<code>`, `<strong>`/`<b>`, `<em>`/`<i>`, `<mark>`). */
+export type UiFormSpanStyle = "code" | "strong" | "em" | "mark";
 
 /** A run of inline text; `"\n"` inside `text` is a hard line break. */
 export interface UiFormSpan {
@@ -47,6 +47,24 @@ export interface UiFormChoiceField extends UiFormFieldBase {
 	/** The UI adds a free-text "Other" answer. */
 	other: boolean;
 	options: UiFormOption[];
+	/**
+	 * A `<booldeck>` card, which this field stands in for: the field is the card's
+	 * Yes/No/Skip radio group (sides from `yes`/`no`), and its section holds the card's
+	 * content, whose first text block is its question. A browser that draws decks shows
+	 * every card of the form as a swipe deck instead of these rows; one that predates
+	 * this marker draws the rows as before. Additive.
+	 */
+	card?: UiFormCard;
+}
+
+/** A `<booldeck>` card as the browser draws it: its place in the deck and the labels of its sides. */
+export interface UiFormCard {
+	/** Position among the form's cards, in deck order. */
+	index: number;
+	/** What swiping right means; the deck's armless default is "Yes". */
+	yes: string;
+	/** What swiping left means; the deck's armless default is "No". */
+	no: string;
 }
 
 /** A single-line `<input>` or a `<textarea>`. */
@@ -79,6 +97,11 @@ export type UiFormBlock =
 	 * an image; its alt text stands in as a `text` block.
 	 */
 	| { kind: "image"; src: string; alt: string }
+	/**
+	 * A Mermaid diagram (`<pre class="mermaid">`), drawn from its source by the browser.
+	 * A browser that cannot draw it shows the source as preformatted text. Additive.
+	 */
+	| { kind: "mermaid"; source: string }
 	| { kind: "field"; field: UiFormField };
 
 /** A `<fieldset>` (titled by its `<legend>`) or loose content between fieldsets (untitled). */
@@ -99,9 +122,10 @@ export interface UiFormParams {
 	 */
 	deadline?: number;
 	/**
-	 * The form takes pasted images in option notes (the SDK's `acceptImages` dialog option).
-	 * Absent or false: the browser offers no image paste and the session refuses an answer
-	 * that carries images. Additive: a browser that predates it never offers the paste.
+	 * The form takes pasted images in free-text answers: option notes, text fields and a
+	 * choice field's Other answer (the SDK's `acceptImages` dialog option). Absent or false:
+	 * the browser offers no image paste and the session refuses an answer that carries
+	 * images. Additive: a browser that predates it never offers the paste.
 	 */
 	acceptImages?: boolean;
 	/**
@@ -184,6 +208,13 @@ export interface UiFormChoiceAnswer {
 	 * sends one.
 	 */
 	notes?: UiFormOptionNote[];
+	/**
+	 * Pasted images of the Other answer, `images[N-1]` for marker N in {@link other}, only
+	 * on a form that set `acceptImages` and only while the Other text counts as the answer.
+	 * The session drops those whose marker is gone and renumbers the rest by appearance.
+	 * Additive.
+	 */
+	images?: UiFormNoteImage[];
 }
 
 /** A text field's raw text (the session coerces numbers). */
@@ -191,9 +222,34 @@ export interface UiFormTextAnswer {
 	kind: "text";
 	index: number;
 	text: string;
+	/**
+	 * Pasted images of the text, `images[N-1]` for marker N in {@link text}; only on a form
+	 * that set `acceptImages`. The session drops those whose marker is gone and renumbers
+	 * the rest by appearance. Additive.
+	 */
+	images?: UiFormNoteImage[];
 }
 
-export type UiFormFieldAnswer = UiFormChoiceAnswer | UiFormTextAnswer;
+/**
+ * A `<booldeck>` card's answer, sent by a browser that draws the form as a swipe deck:
+ * its verdict and the note saved on the card. A browser that draws the card's stand-in
+ * radio rows sends a {@link UiFormChoiceAnswer} for the same index instead, which the
+ * session accepts the same way. Additive.
+ */
+export interface UiFormCardAnswer {
+	kind: "card";
+	/** The card's field index (its stand-in radio group). */
+	index: number;
+	/** The side the card was swiped to, or `skip`; absent when a report leaves it undecided. */
+	verdict?: "yes" | "no" | "skip";
+	/**
+	 * The note saved on the card, at most {@link UI_FORM_NOTE_MAX_LENGTH} characters; it
+	 * rides under whatever verdict the card gets, `Skip` included.
+	 */
+	note?: string;
+}
+
+export type UiFormFieldAnswer = UiFormChoiceAnswer | UiFormTextAnswer | UiFormCardAnswer;
 
 /**
  * The ui_response `result` of a `formDialog` request. A cancel is a ui_response with

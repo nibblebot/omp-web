@@ -146,7 +146,7 @@ describe("buildFormParams", () => {
 		expect(texts).toEqual(expect.arrayContaining(["big", "three"]));
 	});
 
-	test("a Mermaid diagram shows its source; <mark> text reads plain", async () => {
+	test("a Mermaid diagram rides as its source and <mark> as its own span style", async () => {
 		const html = `<form>
   <p>The <mark>hot</mark> path</p>
   <pre class="mermaid">flowchart LR
@@ -156,16 +156,17 @@ describe("buildFormParams", () => {
 </form>`;
 		const params = await buildFormParams(parseHtmlForm(html), { cwd: process.cwd(), signal });
 		const blocks = params.sections.flatMap((s) => s.blocks);
-		expect(blocks).toContainEqual({ kind: "pre", text: "flowchart LR\n  A --> B" });
+		expect(blocks).toContainEqual({ kind: "mermaid", source: "flowchart LR\n  A --> B" });
 		const text = blocks.find((b) => b.kind === "text");
-		expect(text?.kind === "text" && spansTitle(text.spans)).toBe("The hot path");
+		expect(text?.kind === "text" && text.spans).toEqual([
+			{ text: "The " },
+			{ text: "hot", style: "mark" },
+			{ text: " path" },
+		]);
 		const go = blocks.find((b) => b.kind === "field");
 		expect(
-			go?.kind === "field" &&
-				go.field.kind === "choice" &&
-				go.field.options.map((o) => spansTitle(o.label)),
-		).toEqual(["Ship it", "Wait"]);
-		expect(JSON.stringify(params)).not.toContain('"mark"');
+			go?.kind === "field" && go.field.kind === "choice" && go.field.options.map((o) => o.label),
+		).toEqual([[{ text: "Ship", style: "mark" }, { text: " it" }], [{ text: "Wait" }]]);
 	});
 });
 
@@ -242,22 +243,24 @@ describe("formResultFromSubmit: data", () => {
 		expect(data).not.toHaveProperty("p");
 	});
 
-	test("fields fail the SDK's rules: number bounds, required groups, patterns", () => {
-		expect(() => dataOf(form, submit({ kind: "text", index: 2, text: "500" }))).toThrow(
-			/Days.*at most 90/,
-		);
-		expect(() => dataOf(form, submit({ kind: "text", index: 2, text: "abc" }))).toThrow(
-			/Enter a number/,
-		);
+	test("rule breaks are flags only: the answers submit as entered", () => {
+		// Out-of-range numbers, a bad pattern and an empty required group all ride the answer.
+		expect(dataOf(form, submit({ kind: "text", index: 2, text: "500" }))).toMatchObject({
+			days: 500,
+		});
+		expect(dataOf(form, submit({ kind: "text", index: 2, text: "abc" }))).toMatchObject({
+			days: "abc",
+		});
 		const required = parseHtmlForm(`<form>
   <label><input type="checkbox" name="c" value="a" required> a</label>
   <label><input type="checkbox" name="c" value="b"> b</label>
   <input name="code" pattern="[A-Z]{3}" value="ABC">
 </form>`);
-		expect(() => dataOf(required, submit({ kind: "choice", index: 0, checked: [] }))).toThrow(
-			/Select at least one/,
-		);
-		expect(() =>
+		expect(dataOf(required, submit({ kind: "choice", index: 0, checked: [] }))).toEqual({
+			c: [],
+			code: "ABC",
+		});
+		expect(
 			dataOf(
 				required,
 				submit(
@@ -265,8 +268,7 @@ describe("formResultFromSubmit: data", () => {
 					{ kind: "text", index: 1, text: "abcd" },
 				),
 			),
-		).toThrow(/Must match/);
-		expect(dataOf(required, submit({ kind: "choice", index: 0, checked: [1] })).c).toEqual(["b"]);
+		).toEqual({ c: ["b"], code: "abcd" });
 	});
 
 	test("an unnamed unanswered control submits nothing and is not checked", () => {
@@ -725,6 +727,10 @@ describe("<booldeck> cards", () => {
 		expect(
 			fields.every((f) => f.kind === "choice" && !f.multi && !f.select && !f.other && !f.required),
 		).toBe(true);
+		expect(fields.map((f) => (f.kind === "choice" ? f.card : undefined))).toEqual([
+			{ index: 0, yes: "Fix", no: "Ignore" },
+			{ index: 1, yes: "Fix", no: "Keep" },
+		]);
 	});
 
 	test("a side submits true or false; Skip and no answer leave the card out", () => {
@@ -774,6 +780,49 @@ describe("<booldeck> cards", () => {
 		});
 	});
 
+	test("a deck answer carries the verdict and a note, Skip included, as the SDK's deck result", () => {
+		expect(
+			formResultFromSubmit(
+				deck,
+				submit(
+					{ kind: "card", index: 0, verdict: "yes", note: " this sprint " },
+					{ kind: "card", index: 1, verdict: "skip", note: "unsure" },
+				),
+			),
+		).toEqual({
+			data: { n_plus_one: true },
+			notes: [
+				{
+					name: "n_plus_one",
+					question: "N+1 queries in /orders",
+					option: "Fix",
+					value: true,
+					text: "this sprint",
+				},
+				{ name: "stale", question: "Badge lags", option: "Skip", text: "unsure" },
+			],
+		});
+		// A note on an undecided card rides under Skip, and a bad verdict or a card answer on
+		// a plain field is malformed.
+		expect(
+			formResultFromSubmit(deck, submit({ kind: "card", index: 1, note: "decide later" })),
+		).toEqual({
+			data: {},
+			notes: [{ name: "stale", question: "Badge lags", option: "Skip", text: "decide later" }],
+		});
+		for (const bad of [
+			submit({ kind: "card", index: 0, verdict: "maybe" }),
+			submit({ kind: "card", index: 0, note: 7 }),
+			submit({ kind: "card", index: 2 }),
+		]) {
+			expect(() => formResultFromSubmit(deck, bad)).toThrow(InvalidFormAnswerError);
+		}
+		const plain = parseHtmlForm(`<form><input type="radio" name="a" value="x"></form>`);
+		expect(() =>
+			formResultFromSubmit(plain, submit({ kind: "card", index: 0, verdict: "yes" })),
+		).toThrow(InvalidFormAnswerError);
+	});
+
 	test("a report gives the cards answered so far", () => {
 		expect(formGivenFromReport(deck, given({ kind: "choice", index: 1, checked: [0] }))).toEqual({
 			data: { stale: true },
@@ -782,5 +831,78 @@ describe("<booldeck> cards", () => {
 		expect(
 			formGivenFromReport(deck, given({ kind: "choice", index: 0, checked: [2] })),
 		).toBeUndefined();
+	});
+});
+
+describe("formResultFromSubmit: free-text images", () => {
+	const form = parseHtmlForm(FORM);
+	const accept = { acceptImages: true };
+	const image = (seed: number) => ({
+		data: new Uint8Array([seed, 1, 2, 3, 4, 5]).toBase64(),
+		mimeType: "image/png",
+	});
+	const content = (seed: number) => ({ type: "image" as const, ...image(seed) });
+
+	test("text field images ride as FormImages with markers renumbered by appearance", () => {
+		const result = formResultFromSubmit(
+			form,
+			submit({
+				kind: "text",
+				index: 3,
+				text: "see [Image #2] and [Image #1]",
+				images: [image(1), image(2)],
+			}),
+			accept,
+		);
+		expect(result.data.notes).toBe("see [Image #1] and [Image #2]");
+		expect(result.images).toBeInstanceOf(Map);
+		expect([...result.images!]).toEqual([["notes", [content(2), content(1)]]]);
+	});
+
+	test("Other images ride only while the Other text is the answer", () => {
+		const other = formResultFromSubmit(
+			form,
+			submit({
+				kind: "choice",
+				index: 0,
+				checked: [],
+				other: "look [Image #1]",
+				images: [image(1)],
+			}),
+			accept,
+		);
+		expect(other.data.store).toBe("look [Image #1]");
+		expect([...other.images!]).toEqual([["store", [content(1)]]]);
+		// A picked option with no Other text: the images do not ride.
+		expect(
+			formResultFromSubmit(
+				form,
+				submit({ kind: "choice", index: 0, checked: [1], images: [image(1)] }),
+				accept,
+			),
+		).toMatchObject({
+			data: { store: "redis" },
+		});
+	});
+
+	test("images are refused unless the form accepts them; bad payloads reject", () => {
+		expect(() =>
+			formResultFromSubmit(
+				form,
+				submit({ kind: "text", index: 3, text: "[Image #1]", images: [image(1)] }),
+			),
+		).toThrow(/does not take images/);
+		expect(() =>
+			formResultFromSubmit(
+				form,
+				submit({
+					kind: "text",
+					index: 3,
+					text: "x",
+					images: [{ data: "@@", mimeType: "image/png" }],
+				}),
+				accept,
+			),
+		).toThrow(InvalidFormAnswerError);
 	});
 });

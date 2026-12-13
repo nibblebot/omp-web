@@ -257,7 +257,7 @@ export type ChatItem =
 			watch?: WireGithubWatch;
 			/** The background job a returned bash/eval/task call stays parked on (chat/background-job.ts); absent for every other call. */
 			background?: BackgroundJob;
-			/** A bash call the model is still writing, or has finished writing and the loop has not started: `args.command` is the head the wire carried so far, and `tool_execution_start` makes the card the real one in place. */
+			/** A bash or ask call the model is still writing, or has finished writing and the loop has not started: `args.command`/`args.html` is the head the wire carried so far, and `tool_execution_start` makes the card the real one in place. */
 			pending?: true;
 	  }
 	| BashItem

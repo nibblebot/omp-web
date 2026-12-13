@@ -13,7 +13,14 @@ import type {
 	WireToolLive,
 } from "#lib/wire/protocol";
 import { extractText, scanImages } from "#lib/wire/tool-result";
-import { bashCallBlocks, commandOf, pendingBashItem, runnableCalls } from "../chat/pending-call";
+import {
+	argumentOf,
+	commandOf,
+	pendingCallItem,
+	runnableCalls,
+	streamedCallBlocks,
+	type StreamedField,
+} from "../chat/pending-call";
 import { answeringModel, promptTimestamp } from "../chat/turn-usage";
 import { abortedTools, toolResultStatus } from "../chat/tool-interrupt";
 import { noteCallElapsed } from "../chat/tool-concise";
@@ -679,36 +686,41 @@ function extractWorkingIntent(
 	return undefined;
 }
 
-/** The bash call each content index of the message being written holds (a delta addresses its block by index). */
-const liveCallAt = new Map<number, string>();
+/** The streamed call each content index of the message being written holds (a delta addresses its block by index). */
+const liveCallAt = new Map<number, { toolCallId: string; field: StreamedField }>();
 
-/** Seed the live message's pending bash cards: a late joiner's primed message holds the calls written so far. */
+/** Seed the live message's pending cards: a late joiner's primed message holds the calls written so far. */
 function liveCallsOf(content: AssistantContent): ToolItem[] {
 	liveCallAt.clear();
-	return bashCallBlocks(content).map((call) => {
-		liveCallAt.set(call.contentIndex, call.toolCallId);
-		return pendingBashItem(nextId++, call.toolCallId, call.command);
+	return streamedCallBlocks(content).map((call) => {
+		liveCallAt.set(call.contentIndex, { toolCallId: call.toolCallId, field: call.field });
+		return pendingCallItem(nextId++, call.toolCallId, call.name, call.field, call.head);
 	});
 }
 
-/** A bash call's `command` head arrived (appended, or replacing what the card shows) on the card of its content block. */
-function applyLiveCommand(contentIndex: number, command: string, append: boolean): void {
-	const toolCallId = liveCallAt.get(contentIndex);
-	if (toolCallId === undefined) return;
-	const at = state.liveCalls.findIndex((card) => card.toolCallId === toolCallId);
+/** A streamed call's argument head arrived (appended, or replacing what the card shows) on the card of its content block. */
+function applyLiveArgument(
+	contentIndex: number,
+	field: StreamedField,
+	value: string,
+	append: boolean,
+): void {
+	const tracked = liveCallAt.get(contentIndex);
+	if (tracked === undefined || tracked.field !== field) return;
+	const at = state.liveCalls.findIndex((card) => card.toolCallId === tracked.toolCallId);
 	if (at < 0) return;
 	setState(
 		"liveCalls",
 		at,
 		produce((card) => {
-			const args = card.args as { command: string };
-			args.command = append ? commandOf(args) + command : command;
+			const args = card.args as Record<string, string>;
+			args[field] = append ? argumentOf(args, field) + value : value;
 		}),
 	);
 }
 
 /**
- * A settled assistant message hands its leading pending bash cards to the transcript, right after its
+ * A settled assistant message hands its leading streamed pending cards to the transcript, right after its
  * own card, as the same objects the call's start will fill in (`runnableCalls`); the others leave, and
  * their calls draw a card when they start.
  */
@@ -825,22 +837,33 @@ export function applyEvent(e: WireSessionEvent): void {
 					scheduleFlush();
 					break;
 				}
-				case "toolcall_start":
-					// A bash call's card draws while its arguments are still being written; any other
-					// call's card draws at tool_execution_start with its full args.
+				case "toolcall_start": {
+					// A streamed call's card (bash's command, ask's html) draws while its arguments
+					// are still being written; any other call's card draws at tool_execution_start
+					// with its full args.
+					const field: StreamedField | undefined =
+						ev.name === "bash" ? "command" : ev.name === "ask" ? "html" : undefined;
 					if (
-						ev.name === "bash" &&
+						field !== undefined &&
+						ev.name !== undefined &&
 						ev.id !== undefined &&
 						!state.liveCalls.some((c) => c.toolCallId === ev.id)
 					) {
-						liveCallAt.set(ev.contentIndex, ev.id);
-						setState("liveCalls", state.liveCalls.length, pendingBashItem(nextId++, ev.id, ""));
+						liveCallAt.set(ev.contentIndex, { toolCallId: ev.id, field });
+						setState(
+							"liveCalls",
+							state.liveCalls.length,
+							pendingCallItem(nextId++, ev.id, ev.name, field, ""),
+						);
 					}
 					break;
+				}
 				case "toolcall_delta":
 				case "toolcall_end":
 					if (ev.command !== undefined)
-						applyLiveCommand(ev.contentIndex, ev.command, ev.append === true);
+						applyLiveArgument(ev.contentIndex, "command", ev.command, ev.append === true);
+					if (ev.html !== undefined)
+						applyLiveArgument(ev.contentIndex, "html", ev.html, ev.append === true);
 					break;
 				default:
 					// done/error: commit happens on message_end.

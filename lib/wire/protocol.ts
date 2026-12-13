@@ -1523,11 +1523,11 @@ export interface SubagentProgressFrame {
  *
  * Tool calls add two things the web draws a card from while the model is still
  * writing the arguments: `toolcall_start` names the call (`id`, `name`), and a
- * bash call's `toolcall_delta`/`toolcall_end` carry its partial `command` as the
- * text appended since the call's previous frame (a replacement snapshot, with
- * no `append`, when the command changed any other way). Only the first
- * {@link STREAMING_COMMAND_CAP} characters of the command ride the wire, at most one
- * delta per {@link STREAMING_COMMAND_INTERVAL_MS}; `toolcall_end` flushes the rest
+ * bash or ask call's `toolcall_delta`/`toolcall_end` carry its partial argument head
+ * (`command` for bash, `html` for ask) as the text appended since the call's previous
+ * frame (a replacement snapshot, with no `append`, when the head changed any other
+ * way). Only the first {@link STREAMING_COMMAND_CAP} characters ride the wire, at most
+ * one delta per {@link STREAMING_COMMAND_INTERVAL_MS}; `toolcall_end` flushes the rest
  * of that head. No other tool's arguments are sent: they can be file-sized and the
  * full args arrive on `tool_execution_start`.
  */
@@ -1539,6 +1539,7 @@ export type WireAssistantMessageEvent =
 			type: "toolcall_delta" | "toolcall_end";
 			contentIndex: number;
 			command?: string;
+			html?: string;
 			append?: true;
 	  }
 	| {

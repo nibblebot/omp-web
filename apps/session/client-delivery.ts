@@ -464,29 +464,36 @@ export function streamingToolCall(entry: SessionEntry, toolCallId: string): Tool
 	return undefined;
 }
 
-/** The head of a bash call's command as the wire last carried it, and when (see `WireAssistantMessageEvent`). */
-interface StreamedCommand {
+/** The argument a partially written call streams, and the wire field that carries it. */
+const STREAMED_ARGUMENT: Readonly<Record<string, "command" | "html">> = {
+	bash: "command",
+	ask: "html",
+};
+
+/** The head of a streamed call's argument as the wire last carried it, and when (see `WireAssistantMessageEvent`). */
+interface StreamedHead {
+	field: "command" | "html";
 	sent: string;
 	at: number;
 }
 
-/** Bash calls whose arguments the model is writing, per session handle, keyed by toolCallId; cleared at the call's `toolcall_end`, the message's end and the run's end. */
-const streamedCommands = new Map<string, Map<string, StreamedCommand>>();
+/** Tool calls whose arguments the model is writing, per session handle, keyed by toolCallId; cleared at the call's `toolcall_end`, the message's end and the run's end. */
+const streamedHeads = new Map<string, Map<string, StreamedHead>>();
 
-/** The `command` of a tool call's arguments (partial JSON while streaming), or "" when it has none yet. */
-function callCommand(call: ToolCall | undefined): string {
-	const command =
+/** One argument string of a tool call's arguments (partial JSON while streaming), or "" when it has none yet. */
+function callArgument(call: ToolCall | undefined, field: string): string {
+	const value =
 		typeof call?.arguments === "object" && call.arguments !== null
-			? Reflect.get(call.arguments, "command")
+			? Reflect.get(call.arguments, field)
 			: undefined;
-	return typeof command === "string" ? command : "";
+	return typeof value === "string" ? value : "";
 }
 
 /**
  * The wire form of a `toolcall_start`/`toolcall_delta`/`toolcall_end` sub-event. A start names its call;
- * a bash call's delta and end carry its command head as an append (or a snapshot when it did not
- * only grow), a delta no oftener than {@link STREAMING_COMMAND_INTERVAL_MS} and an end always when
- * the head moved. Null for a delta throttled away or with nothing new.
+ * a streamed call's (bash's command, ask's html) delta and end carry its argument head as an append (or
+ * a snapshot when it did not only grow), a delta no oftener than {@link STREAMING_COMMAND_INTERVAL_MS}
+ * and an end always when the head moved. Null for a delta throttled away or with nothing new.
  */
 function toolCallSubEvent(
 	handle: string,
@@ -498,10 +505,11 @@ function toolCallSubEvent(
 	const call: ToolCall | undefined =
 		sub.type === "toolcall_end" ? sub.toolCall : toolCallAt(sub.partial, sub.contentIndex);
 	if (sub.type === "toolcall_start") {
-		if (call?.name === "bash") {
-			let calls = streamedCommands.get(handle);
-			if (calls === undefined) streamedCommands.set(handle, (calls = new Map()));
-			calls.set(call.id, { sent: "", at: 0 });
+		const field = call === undefined ? undefined : STREAMED_ARGUMENT[call.name];
+		if (call !== undefined && field !== undefined) {
+			let calls = streamedHeads.get(handle);
+			if (calls === undefined) streamedHeads.set(handle, (calls = new Map()));
+			calls.set(call.id, { field, sent: "", at: 0 });
 		}
 		return {
 			type: "toolcall_start",
@@ -509,27 +517,26 @@ function toolCallSubEvent(
 			...(call !== undefined ? { id: call.id, name: call.name } : {}),
 		};
 	}
-	const tracked = call === undefined ? undefined : streamedCommands.get(handle)?.get(call.id);
-	if (sub.type === "toolcall_end" && call !== undefined)
-		streamedCommands.get(handle)?.delete(call.id);
+	const tracked = call === undefined ? undefined : streamedHeads.get(handle)?.get(call.id);
+	if (sub.type === "toolcall_end" && call !== undefined) streamedHeads.get(handle)?.delete(call.id);
 	if (tracked === undefined) return { type: sub.type, contentIndex: sub.contentIndex };
 	const now = Date.now();
 	if (sub.type === "toolcall_delta" && now - tracked.at < STREAMING_COMMAND_INTERVAL_MS)
 		return null;
-	let head = callCommand(call).slice(0, STREAMING_COMMAND_CAP);
+	let head = callArgument(call, tracked.field).slice(0, STREAMING_COMMAND_CAP);
 	// The SDK's partial-JSON parse reads a cut escape (`\n` cut after its backslash) as a literal
 	// backslash that the next token replaces; a delta leaves it off so appends stay appends.
 	if (sub.type === "toolcall_delta" && head.endsWith("\\")) head = head.slice(0, -1);
 	if (head === tracked.sent)
 		return sub.type === "toolcall_end" ? { type: sub.type, contentIndex: sub.contentIndex } : null;
 	const appended = head.startsWith(tracked.sent);
-	const command = appended ? head.slice(tracked.sent.length) : head;
+	const argument = appended ? head.slice(tracked.sent.length) : head;
 	tracked.sent = head;
 	tracked.at = now;
 	return {
 		type: sub.type,
 		contentIndex: sub.contentIndex,
-		command,
+		[tracked.field]: argument,
 		...(appended ? { append: true as const } : {}),
 	};
 }
@@ -582,19 +589,19 @@ export function runningShellTrace(handle: string, toolCallId: string): unknown {
 }
 
 /**
- * The in-progress assistant message as a late joiner is primed with it. A bash call still being
- * written carries the command head the stream has sent so far, not the SDK's newer partial: the
+ * The in-progress assistant message as a late joiner is primed with it. A streamed call still being
+ * written carries the argument head the stream has sent so far, not the SDK's newer partial: the
  * call's next frame is an append to that head.
  */
 function primedMessage(handle: string, message: AssistantMessage): AssistantMessage {
-	const calls = streamedCommands.get(handle);
+	const calls = streamedHeads.get(handle);
 	if (calls === undefined || calls.size === 0) return message;
 	return {
 		...message,
 		content: message.content.map((block) => {
 			const tracked = block.type === "toolCall" ? calls.get(block.id) : undefined;
 			return block.type === "toolCall" && tracked !== undefined
-				? { ...block, arguments: { command: tracked.sent } }
+				? { ...block, arguments: { [tracked.field]: tracked.sent } }
 				: block;
 		}),
 	};
@@ -812,7 +819,7 @@ export function toWireEvent(handle: string, event: AgentSessionEvent): WireSessi
 		case "message_start":
 		case "message_end":
 			if (event.type === "message_end" && event.message.role === "assistant")
-				streamedCommands.delete(handle);
+				streamedHeads.delete(handle);
 			return event.message.role === "toolResult" ? null : event;
 		case "tool_execution_update":
 			return toolUpdateFrame(handle, event);
@@ -827,7 +834,7 @@ export function toWireEvent(handle: string, event: AgentSessionEvent): WireSessi
 		case "agent_pause":
 		case "agent_end": {
 			runningTools.delete(handle);
-			streamedCommands.delete(handle);
+			streamedHeads.delete(handle);
 			// encodeLoopEnd maps both variants to a flagged `agent_end`.
 			const { messages, ...rest } = encodeLoopEnd(event) as SdkWireAgentEnd;
 			const last = messages.findLast((m): m is AssistantMessage => m.role === "assistant");

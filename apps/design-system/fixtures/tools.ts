@@ -368,6 +368,23 @@ const askFormArgs = {
 };
 /** AskToolCard: a form posed, waiting for the user's answers (the questions are read from its HTML). */
 export const askFormRunningTool: ToolItem = tool("ask", "running", askFormArgs, "");
+
+/** AskToolCard: a form the model is still writing: only the capped html head's questions have arrived. */
+export const askFormStreamingTool: ToolItem = {
+	...tool(
+		"ask",
+		"running",
+		{
+			html: `<form>
+  <fieldset>
+    <legend>Which database should the outbox use?</legend>
+    <label><input type="radio" name="db" value="sqlite" checked> SQLite</label>
+    <label><input type="radio" name="db" value="postgres"> PostgreSQL</label>`,
+		},
+		"",
+	),
+	pending: true,
+};
 /** AskToolCard: form answered: a radio, a checkbox group (answer text lists the labels), a number and free text. */
 export const askFormDoneTool: ToolItem = {
 	...tool(

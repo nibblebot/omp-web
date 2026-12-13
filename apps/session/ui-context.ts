@@ -783,14 +783,15 @@ export function rejectStreamUiRequests(
  * The ask tool's HTML form, whole (MCP elicitation forms ride it too). The session parses it
  * (the SDK's `parseHtmlForm`) and sends the structured form with its pictures resolved to
  * `data:` URIs and a `<booldeck>` deck's cards as radio groups of their sides and Skip (see
- * {@link buildFormParams}); the browser (or a collab guest walking it field by field, cards
+ * the browser (or a collab guest walking it field by field, cards
  * included, as the SDK's own guest walk does) answers with {@link UiFormSubmit}, which becomes
  * the SDK's form data plus the browser's notes on chosen options (a guest's walk has none,
  * like the SDK's field-by-field hosts). With `dialogOptions.acceptImages` the request says so
- * (`acceptImages`) and a note may carry pasted images, which come back as `OptionNote.images`
- * with `[Image #N, WxH]` markers in its text; the browser takes no images in free-text answers
- * (the SDK's `images` result), only in notes. Cancel is `undefined`. An invalid answer rejects
- * (see {@link formResultFromSubmit}). `dialogOptions.timeout` is a fixed deadline from the
+ * (`acceptImages`) and a note, a text field or a choice's Other answer may carry pasted
+ * images, which come back as `OptionNote.images` and `HtmlFormResult.images` with
+ * `[Image #N, WxH]` markers in the text. Cancel is `undefined`. A malformed answer rejects
+ * (see {@link formResultFromSubmit}); one that only breaks the form's rules is submitted as
+ * entered, since the SDK flags rule breaks as warnings and never blocks Submit. `dialogOptions.timeout` is a fixed deadline from the
  * moment the form is shown: at it the form's defaults submit with `timedOut`, `onTimeout`
  * fires and the web dialog ends (typing does not postpone it, unlike the TUI's inactivity
  * reset). That submission has no notes: the TUI's timeout sends its working values and

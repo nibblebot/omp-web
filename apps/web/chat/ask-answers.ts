@@ -274,6 +274,17 @@ function collectPrompts(node: FormDomNode, out: string[]): void {
 }
 
 /**
+ * The form HTML written so far: `html` up to its last whole tag, since a tag or entity
+ * still streaming in would read as text (the SDK TUI's `streamedHtml`). A partial form's
+ * questions are previewed with this; nothing of it is inserted into the page.
+ */
+export function askStreamedHtml(html: string): string {
+	const open = html.lastIndexOf("<");
+	const whole = open > html.lastIndexOf(">") ? html.slice(0, open) : html;
+	return whole.replace(/&#?\w*$/, "");
+}
+
+/**
  * What a form asks, for a call without an answer: its legends, headings, paragraphs and
  * labels of text controls, one line each (at most 12, 160 characters each). A form with none
  * of those falls back to its plain text. The html is the model's and untrusted: it is parsed

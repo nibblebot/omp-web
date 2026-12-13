@@ -220,6 +220,43 @@ describe("a bash call being written", () => {
 		expect(commandOfLive()).toBe("echo one two");
 	});
 
+	test("an ask call draws a pending card from its streamed html head", () => {
+		ev({ type: "message_start", message: { role: "assistant", content: [] } });
+		sub({ type: "toolcall_start", contentIndex: 0, id: "a1", name: "ask" });
+		expect(state.liveCalls).toHaveLength(1);
+		expect(state.liveCalls[0]).toMatchObject({
+			toolCallId: "a1",
+			name: "ask",
+			pending: true,
+			args: { html: "" },
+		});
+		sub({ type: "toolcall_delta", contentIndex: 0, html: "<form><p>Store", append: true });
+		sub({ type: "toolcall_delta", contentIndex: 0, html: "</p></form>", append: true });
+		expect((state.liveCalls[0]?.args as { html?: string }).html).toBe("<form><p>Store</p></form>");
+		ev({
+			type: "message_end",
+			message: {
+				role: "assistant",
+				content: [
+					{
+						type: "toolCall",
+						id: "a1",
+						name: "ask",
+						arguments: { html: "<form><p>Store</p></form>" },
+					},
+				],
+				stopReason: "toolUse",
+			},
+		});
+		// The card moves into the transcript with the call's full arguments, before it starts.
+		expect(toolItems()).toHaveLength(1);
+		expect(toolItems()[0]).toMatchObject({
+			toolCallId: "a1",
+			pending: true,
+			args: { html: "<form><p>Store</p></form>" },
+		});
+	});
+
 	test("a call started before its message ended draws one card", () => {
 		ev({ type: "message_start", message: { role: "assistant", content: [] } });
 		sub({ type: "toolcall_start", contentIndex: 0, id: "c1", name: "bash" });

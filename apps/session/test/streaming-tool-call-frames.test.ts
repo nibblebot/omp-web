@@ -124,6 +124,33 @@ describe("toolcall sub-events", () => {
 		});
 	});
 
+	test("an ask call streams its html head, capped and appended, like a bash command", () => {
+		const h = "t3a";
+		frame(h, sub("toolcall_start", call("a3", "ask", {})));
+		expect(frame(h, sub("toolcall_delta", call("a3", "ask", { html: "<form><p>Sto" })))).toEqual({
+			type: "toolcall_delta",
+			contentIndex: 1,
+			html: "<form><p>Sto",
+			append: true,
+		});
+		setSystemTime(new Date(START + STREAMING_COMMAND_INTERVAL_MS));
+		expect(
+			frame(h, sub("toolcall_delta", call("a3", "ask", { html: "<form><p>Store</p></form>" }))),
+		).toEqual({
+			type: "toolcall_delta",
+			contentIndex: 1,
+			html: "re</p></form>",
+			append: true,
+		});
+		// Only the capped head rides; the rest never ships.
+		const long = `<form>${"x".repeat(STREAMING_COMMAND_CAP * 2)}`;
+		frame(h, sub("toolcall_start", call("a4", "ask", {})));
+		const first = frame(h, sub("toolcall_delta", call("a4", "ask", { html: long }))) as {
+			html: string;
+		};
+		expect(first.html).toHaveLength(STREAMING_COMMAND_CAP);
+	});
+
 	test("a command that did not only grow goes out as a snapshot", () => {
 		const h = "t4";
 		frame(h, sub("toolcall_start", call("c4", "bash", {})));
@@ -232,6 +259,28 @@ describe("late joiners", () => {
 			type: "toolcall_delta",
 			contentIndex: 1,
 			command: " two three",
+			append: true,
+		});
+	});
+
+	test("an ask call is primed with its html head, and the next append lines up", () => {
+		const entry = { handle: "t7a" } as SessionEntry;
+		const start = sub("toolcall_start", call("a7", "ask", {}));
+		trackStreamingAssistant(entry, start);
+		toWireEvent(entry.handle, start);
+		const delta = sub("toolcall_delta", call("a7", "ask", { html: "<form><p>Store" }));
+		trackStreamingAssistant(entry, delta);
+		toWireEvent(entry.handle, delta);
+		const [primed] = streamingPrimeFrames(entry);
+		const content = (primed.event as { message: AssistantMessage }).message.content;
+		expect(content[1]).toMatchObject({ id: "a7", arguments: { html: "<form><p>Store" } });
+		setSystemTime(new Date(START + STREAMING_COMMAND_INTERVAL_MS + 10));
+		const next = sub("toolcall_delta", call("a7", "ask", { html: "<form><p>Store</p></form>" }));
+		trackStreamingAssistant(entry, next);
+		expect(frame(entry.handle, next)).toEqual({
+			type: "toolcall_delta",
+			contentIndex: 1,
+			html: "</p></form>",
 			append: true,
 		});
 	});
