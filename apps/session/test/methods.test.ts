@@ -1062,6 +1062,7 @@ describe("READ_ONLY classification", () => {
 		goalPause: true,
 		goalReplace: true,
 		goalResume: true,
+		guidedGoal: true,
 		login: true,
 		loopCancel: true,
 		loopPause: true,

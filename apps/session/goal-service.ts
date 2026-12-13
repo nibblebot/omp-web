@@ -4,6 +4,8 @@
 // No side effects at import time. Errors are plain Errors naming at most the
 // agent id (never session-file paths).
 
+import { AgentBusyError } from "@oh-my-pi/pi-agent-core";
+import { renderGuidedGoalInterview } from "@oh-my-pi/pi-coding-agent/goals/guided-interview";
 import { describeLoopCondition } from "@oh-my-pi/pi-coding-agent/modes/loop-condition";
 import { describeLoopLimit, parseLoopArgs } from "@oh-my-pi/pi-coding-agent/modes/loop-limit";
 import type { SessionEntry } from "./session-entry";
@@ -36,12 +38,10 @@ export function validateTokenBudget(budget: unknown): number | undefined {
 	return budget as number;
 }
 
-function guardModeExclusion(entry: SessionEntry): void {
+/** Refuse goal flows while the setting is off or an exclusive conversational mode is on. */
+function guardModeAvailability(entry: SessionEntry): void {
 	if (!cfgGoalEnabled.get(entry.session.settings))
 		throw new Error("Goal mode is disabled (goal.enabled)");
-	const loop = getAutonomyAdapter(entry).snapshot();
-	if (loop.status === "running" || loop.status === "paused")
-		throw new Error("Cancel the current loop before starting a goal");
 	if (entry.session.getPlanModeState()?.enabled === true) {
 		throw new Error("Exit plan mode first");
 	}
@@ -49,6 +49,17 @@ function guardModeExclusion(entry: SessionEntry): void {
 	if (typeof getVibe === "function" && getVibe.call(entry.session)?.enabled === true) {
 		throw new Error("Exit vibe mode first");
 	}
+	const getPrecise = entry.session.getPreciseModeState;
+	if (typeof getPrecise === "function" && getPrecise.call(entry.session)?.enabled === true) {
+		throw new Error("Exit precise mode first");
+	}
+}
+
+function guardModeExclusion(entry: SessionEntry): void {
+	guardModeAvailability(entry);
+	const loop = getAutonomyAdapter(entry).snapshot();
+	if (loop.status === "running" || loop.status === "paused")
+		throw new Error("Cancel the current loop before starting a goal");
 }
 
 // The SDK headless controller owns tool-set entry/exit and continuation policy.
@@ -111,6 +122,64 @@ export async function dropGoal(entry: SessionEntry): Promise<unknown> {
 	const adapter = getAutonomyAdapter(entry);
 	await adapter.ready;
 	return (await adapter.goal.handle({ op: "drop" })).state;
+}
+
+/** How the hidden `/guided-goal` kickoff reached the agent: a new turn, or queued behind the running one. */
+export type GuidedGoalDelivery = "prompt" | "followUp";
+
+export interface GuidedGoalStart {
+	delivery: GuidedGoalDelivery;
+}
+
+export interface GuidedGoalHooks {
+	/**
+	 * A failure after the kickoff was admitted. The interview turn runs detached
+	 * (as the browser's prompt relay does), so a late failure must not disappear.
+	 */
+	onLateError?: (error: unknown) => void;
+}
+
+/**
+ * Start the SDK's `/guided-goal` interview headlessly: render its hidden developer
+ * message, expose the `goal` tool the interview ends with, and send the kickoff as
+ * a synthetic prompt (or a synthetic follow-up behind a running turn). The agent
+ * then asks its questions in normal conversation and finishes with `goal create`,
+ * which enters goal mode through the runtime the goal rows already drive.
+ */
+export async function startGuidedGoal(
+	entry: SessionEntry,
+	initial?: string,
+	hooks?: GuidedGoalHooks,
+): Promise<GuidedGoalStart> {
+	guardModeAvailability(entry);
+	const state = entry.session.getGoalModeState();
+	if (state?.enabled === true)
+		throw new Error(
+			"Goal mode is already active. Use /goal to manage it, or /goal drop to start over.",
+		);
+	if (state?.goal.status === "paused")
+		throw new Error("Resume the current goal first, or drop it before starting a guided goal.");
+	const { session } = entry;
+	// The default roster has no `goal` tool before a goal exists; the SDK's own command
+	// enables it so the interview can finish with `goal create` (which takes it over).
+	const enabled = session.getEnabledToolNames();
+	if (!enabled.includes("goal"))
+		await session.setActiveToolsByName([...new Set([...enabled, "goal"])]);
+	const kickoff = renderGuidedGoalInterview(initial);
+	const synthetic = { synthetic: true } as const;
+	const delivery: GuidedGoalDelivery = session.isStreaming ? "followUp" : "prompt";
+	const run =
+		delivery === "followUp"
+			? session.followUp(kickoff, undefined, synthetic)
+			: session.prompt(kickoff, synthetic).then(
+					() => undefined,
+					async (error: unknown) => {
+						if (!(error instanceof AgentBusyError)) throw error;
+						await session.followUp(kickoff, undefined, synthetic);
+					},
+				);
+	void run.catch((error: unknown) => hooks?.onLateError?.(error));
+	return { delivery };
 }
 
 export type LoopPreview = { ok: true; summary: string } | { ok: false; error: string };

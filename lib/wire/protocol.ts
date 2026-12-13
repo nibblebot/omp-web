@@ -944,6 +944,9 @@ export type WebMethodName =
 	| "goalPause"
 	| "goalResume"
 	| "goalDrop"
+	// `/guided-goal [rough objective]`: send the SDK's hidden interview kickoff as a
+	// synthetic developer prompt; the agent interviews in chat and ends with goal mode.
+	| "guidedGoal"
 	| "formatSessionAsText"
 	| "setModelRole"
 	| "clearModelRole"

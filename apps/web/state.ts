@@ -866,6 +866,8 @@ export function loadHistory(messages: AgentMessage[]): void {
 		awaitingAsyncWork: false,
 		runReported: false,
 		modelSynced: false,
+		// A reloaded transcript cannot know an interview was running; its next turn re-arms it.
+		guidedGoalInterview: false,
 		// A history frame of the OLD session landing while a switch to another
 		// session is pending must not end that switch's wait.
 		...(state.transcriptTarget === null || state.transcriptTarget === state.currentWorkspaceId

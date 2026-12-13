@@ -81,6 +81,7 @@ import {
 	resumeGoal,
 	resumeLoop,
 	setBudget,
+	startGuidedGoal,
 	startLoop,
 } from "./goal-service";
 import {
@@ -304,6 +305,8 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 		predictNextMessage: true,
 		// Sends the side answer's steering prompt as a user message (steer or new turn).
 		btwInject: true,
+		// `/guided-goal` starts a turn with the SDK's hidden interview kickoff.
+		guidedGoal: true,
 	};
 
 	// Calls that replace the transcript; every tab resyncs, not just the requester.
@@ -696,6 +699,12 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 				typeof a[0] === "object" && a[0] !== null ? (a[0] as { consent?: boolean }) : undefined,
 			),
 		goalDrop: (entry) => dropGoal(entry),
+		// `/guided-goal`: the SDK's hidden interview kickoff as a synthetic developer prompt.
+		// The turn runs detached like the prompt relay, so a late failure is a session error.
+		guidedGoal: async (entry, a) =>
+			startGuidedGoal(entry, typeof a[0] === "string" ? a[0] : undefined, {
+				onLateError: (error) => broadcast({ type: "error", error: String(error) }),
+			}),
 		formatSessionAsText: async (entry) => entry.session.formatSessionAsText(),
 
 		// Model-roles picker (TUI model-hub parity). All three are mutations:

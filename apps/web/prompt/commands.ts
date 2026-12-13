@@ -576,6 +576,13 @@ export const LOCAL_COMMANDS: Record<string, (args: string) => void> = {
 	quit: () => pushNotice("info", "Close this browser tab; the session persists."),
 	btw: btwRoute,
 	goal: goalRouteArgs,
+	// `/guided-goal [rough objective]`: the session starts the SDK's hidden interview
+	// turn; the agent asks its questions in the transcript and ends with goal mode.
+	"guided-goal": (args) => {
+		void call("guidedGoal", [args])
+			.then(() => setState("guidedGoalInterview", true))
+			.catch(showError);
+	},
 	// Bare `/mcp` opens the Extensions dialog on the MCP tab; arguments follow the SDK's /mcp grammar and go to the agent.
 	mcp: (args) => (args.trim() ? forwardMcp(args) : openIntegrations("mcp")),
 	// Bare `/plugins` (alias `/plugin`) opens the Extensions dialog on the Plugins tab while the

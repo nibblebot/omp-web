@@ -899,6 +899,8 @@ export function applyEvent(e: WireSessionEvent): void {
 			break;
 		}
 		case "tool_execution_start": {
+			// A tool call means a `/guided-goal` interview left conversation mode.
+			setState("guidedGoalInterview", false);
 			const written = findToolIndex(e.toolCallId);
 			if (state.items[written]?.kind === "tool" && state.items[written].pending === true) {
 				// The card the call drew while it was written is the call's card from here on: same object, filled in.
@@ -1080,6 +1082,7 @@ export function applyEvent(e: WireSessionEvent): void {
 			// to deriving a minimal active state from the goal payload.
 			const next = applyGoalUpdated(e);
 			setState("goalModeState", next.goalModeState);
+			if (next.guidedGoalInterview === false) setState("guidedGoalInterview", false);
 			break;
 		}
 		case "auto_retry_start": {
