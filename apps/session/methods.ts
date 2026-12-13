@@ -266,6 +266,7 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 		prompt: true,
 		steer: true,
 		followUp: true,
+		resumeAgent: true,
 		resumeQueue: true,
 		runQueuedNow: true,
 		queueCommand: true,
@@ -430,6 +431,12 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 		steer: async (entry, a) => {
 			noteUserInput(a[0] as string, a[1] as Images);
 			return entry.session.steer(a[0] as string, a[1] as Images);
+		},
+		// `input.continueShortcuts`: the submitted text was exactly a configured shortcut, so it is
+		// not a message. `resume()` interrupts a running turn first and continues from current state.
+		resumeAgent: async (entry, a) => {
+			noteUserInput(typeof a[0] === "string" ? a[0] : "", undefined);
+			await entry.session.resume();
 		},
 		followUp: async (entry, a) => {
 			const images = a[1] as Images;

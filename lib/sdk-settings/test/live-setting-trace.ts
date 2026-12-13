@@ -115,6 +115,8 @@ export const LIVE_SETTING_TRACE: Readonly<Record<string, string>> = {
 	"loop.mode": "modes/interactive-mode.ts:3010",
 	"loop.conditionTimeoutMs": "modes/interactive-mode.ts:3182",
 	"input.bareSlashCommands": "modes/controllers/input-controller.ts:2036",
+	// Read per submit (`isContinueShortcut`, settings.ts:1432); the web composer reads it per submit too.
+	"input.continueShortcuts": "modes/controllers/input-controller.ts:1679,2212",
 	autocompleteMaxVisible: "modes/interactive-mode.ts:3837",
 	"spelling.autocomplete": "modes/interactive-mode.ts:3840",
 	"composer.predictions": "modes/controllers/composer-prediction-controller.ts:171",

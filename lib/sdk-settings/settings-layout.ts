@@ -49,7 +49,7 @@ export const TAB_SECTION_ORDER: Readonly<Record<string, readonly string[]>> = {
 export const ADVANCED_GROUP = "Advanced";
 
 /**
- * Rows that never appear on the web (96): terminal-only rows and rows for a feature the web has
+ * Rows that never appear on the web (95): terminal-only rows and rows for a feature the web has
  * no counterpart for yet. A comment gives the reason where the path does not.
  */
 export const HIDDEN_SETTING_PATHS: Readonly<Record<string, true>> = {
@@ -151,9 +151,6 @@ export const HIDDEN_SETTING_PATHS: Readonly<Record<string, true>> = {
 	// The backend choices come from the live session's extension runner (the TUI fills them in,
 	// modes/controllers/selector-controller.ts:867) and a change is pushed to it there (:530).
 	"todo.backend": true,
-	// Only the TUI composer and RPC clients resume on these
-	// (modes/controllers/input-controller.ts:1679); the web composer sends them as a message.
-	"input.continueShortcuts": true,
 	// Applied by the auth-storage settings sync (session/auth-broker-config.ts:318), which runs only
 	// when the SDK owns the auth storage (sdk.ts:6146); omp-session supplies its own.
 	"usage.refreshInterval": true,

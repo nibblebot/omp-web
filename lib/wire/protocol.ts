@@ -896,6 +896,10 @@ export type WebMethodName =
 	| "prompt"
 	| "steer"
 	| "followUp"
+	// `input.continueShortcuts`: a submit that is exactly one configured shortcut
+	// continues the agent without a message (`AgentSession.resume`), interrupting a
+	// running turn. Args: `[text]`, the submitted shortcut (for the agent mesh).
+	| "resumeAgent"
 	| "getQueuedMessages"
 	| "resumeQueue"
 	| "takeQueued"

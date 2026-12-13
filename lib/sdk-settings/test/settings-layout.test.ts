@@ -111,4 +111,22 @@ describe("settings layout manifest", () => {
 		expect(emitted.has("terminal.showImages")).toBe(true);
 		expect(emitted.has("expandThinkingBlocks")).toBe(true);
 	});
+
+	test("continue shortcuts show in interaction Input as the SDK's two-value list", () => {
+		const item = model.tabs
+			.flatMap((tab) => tab.groups.flatMap((group) => group.items))
+			.find((entry) => entry.path === "input.continueShortcuts");
+		expect(item).toMatchObject({
+			type: "multiselect",
+			value: [".", "c"],
+			options: [
+				{ value: ".", label: "." },
+				{ value: "c", label: "c" },
+			],
+		});
+		const group = model.tabs
+			.find((tab) => tab.id === "interaction")
+			?.groups.find((entry) => entry.items.some((row) => row.path === "input.continueShortcuts"));
+		expect(group?.name).toBe("Input");
+	});
 });

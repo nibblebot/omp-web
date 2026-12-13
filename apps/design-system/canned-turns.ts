@@ -44,6 +44,9 @@ export function answerCannedTurns(): void {
 		prompt: accept,
 		steer: accept,
 		followUp: accept,
+		// `input.continueShortcuts`: the demo's canned run holds no resumable agent state, so the
+		// shortcut is accepted without a turn (a real session continues from its current state).
+		resumeAgent: () => undefined,
 		abort: () => {
 			queued.length = 0;
 			abortCannedTurn();

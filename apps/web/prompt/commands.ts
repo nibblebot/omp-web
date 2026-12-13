@@ -32,6 +32,7 @@ import {
 	type BashResultLike,
 	type ModalName,
 } from "../state";
+import { settingValue } from "../store/settings";
 import {
 	openModelDialog,
 	runModelPresetCommand,
@@ -78,6 +79,26 @@ export function parseInput(text: string): ParsedInput {
 function showError(err: unknown): void {
 	// The SDK's error class name is noise in a toast (CMD-08).
 	setState("error", String(err).replace(/^\w+Error: /, ""));
+}
+
+/** The SDK's `input.continueShortcuts` default (modes/settings.ts: CONTINUE_SHORTCUTS). */
+const DEFAULT_CONTINUE_SHORTCUTS: readonly string[] = [".", "c"];
+
+/**
+ * Whether a submit is a continue shortcut rather than a message, the TUI's
+ * `isContinueShortcut` rule (modes/settings.ts:1432): exactly one configured
+ * value. A guided-goal interview asks its questions in chat, so a letter or
+ * digit is a plausible reply then and only punctuation shortcuts continue;
+ * `state.guidedGoalInterview` (added with the guided-goal capability) marks
+ * the interview. Unset reads as the default.
+ */
+export function isContinueShortcut(text: string, answering: boolean): boolean {
+	const configured = settingValue<unknown>("input.continueShortcuts");
+	const shortcuts = Array.isArray(configured)
+		? configured.filter((value): value is string => typeof value === "string")
+		: DEFAULT_CONTINUE_SHORTCUTS;
+	if (answering && /[\p{L}\p{N}]/u.test(text)) return false;
+	return shortcuts.includes(text);
 }
 
 const USAGE_KEY = "omp-web:command-usage";
@@ -602,6 +623,23 @@ export function queueMethod(
 
 export function dispatchInput(text: string, images: ImageArg[] | undefined, mode: InputMode): void {
 	const trimmed = text.trim();
+	// `input.continueShortcuts`: a lone `.`/`c` continues the agent without a message and
+	// interrupts a running turn, as the TUI does; it is never sent as a prompt. Images keep
+	// the text a normal message (a shortcut is the whole submission).
+	// The ask form's draft is a message that skips the form (`ask-skip.ts`), so a lone `.`
+	// must stay a message there; the guided-goal interview is the only "answering" gate.
+	const askFormWaiting = state.uiRequest?.method === "formDialog";
+	// The field lands with the guided-goal capability; until then the guard is inert.
+	const interviewing = "guidedGoalInterview" in state && state.guidedGoalInterview === true;
+	if (
+		!askFormWaiting &&
+		trimmed &&
+		(!images || images.length === 0) &&
+		isContinueShortcut(trimmed, interviewing)
+	) {
+		void call("resumeAgent", [trimmed]).catch(showError);
+		return;
+	}
 	const parsed = parseInput(trimmed);
 	switch (parsed.kind) {
 		case "bash": {

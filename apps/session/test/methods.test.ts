@@ -984,6 +984,7 @@ describe("READ_ONLY classification", () => {
 		queueCommand: true,
 		queueCompaction: true,
 		reloadIntegrations: true,
+		resumeAgent: true,
 		resumeDelete: true,
 		resumeQueue: true,
 		retry: true,
@@ -1067,6 +1068,23 @@ describe("READ_ONLY classification", () => {
 			cancelled: true,
 		});
 		expect(cancellations).toBe(1);
+	});
+
+	test("resumeAgent continues the session and is readiness-gated like prompting", async () => {
+		let resumes = 0;
+		const entry = {
+			session: {
+				resume: async () => {
+					resumes += 1;
+				},
+			},
+		} as unknown as SessionEntry;
+		await methodsTable().resumeAgent!(entry, ["."]);
+		expect(resumes).toBe(1);
+		const web = webMethods();
+		expect(web.methods.resumeAgent).toBeFunction();
+		expect(web.notReadyGated.resumeAgent).toBe(true);
+		expect(web.readOnly.resumeAgent).toBeUndefined();
 	});
 
 	test("getToolSchemas answers the live tool list on demand", async () => {
