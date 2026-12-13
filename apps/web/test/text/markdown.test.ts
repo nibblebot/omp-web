@@ -653,6 +653,34 @@ describe("renderMarkdown", () => {
 	});
 });
 
+describe("renderMarkdown wire-reference tokens", () => {
+	// Citations become chips only after this sanitized HTML is mounted
+	// (text/wire-ref-chips.ts reads text nodes); the markdown path must hand
+	// the token through as plain text and never as markup.
+	test("a citation token survives sanitization as text", () => {
+		expect(renderMarkdown("see $$IMG1$$ and $$ATT2$$.")).toBe(
+			"<p>see $$IMG1$$ and $$ATT2$$.</p>\n",
+		);
+		expect(removedBySanitizer()).toEqual([]);
+	});
+
+	test("raw HTML around a token is sanitized as before", () => {
+		expect(renderMarkdown("cite $$IMG1$$ <script>alert(1)</script>")).toBe(
+			"<p>cite $$IMG1$$ </p>\n",
+		);
+		expect(removedBySanitizer()).toEqual(["element:script"]);
+		expect(renderMarkdown('cite $$IMG1$$ <img src="https://e/x.png" onerror="alert(1)">')).toBe(
+			'<p>cite $$IMG1$$ <img src="https://e/x.png"></p>\n',
+		);
+		expect(removedBySanitizer()).toEqual(["attribute:onerror"]);
+	});
+
+	test("a token inside a code span stays source, not a citation", () => {
+		expect(renderMarkdown("`$$IMG1$$`")).toBe("<p><code>$$IMG1$$</code></p>\n");
+		expect(removedBySanitizer()).toEqual([]);
+	});
+});
+
 describe("createStreamSplitter", () => {
 	test("freezes a block once the next one has started", () => {
 		const split = createStreamSplitter();

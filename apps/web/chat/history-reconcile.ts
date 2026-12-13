@@ -19,10 +19,16 @@ function sameData(a: unknown, b: unknown): boolean {
 	let defined = 0;
 	for (const key in left) {
 		if (left[key] === undefined) continue;
+		// The citation table is derived from the messages (`chat/wire-refs.ts`): a resync builds an
+		// equal fresh object, and its identity changes nothing a card draws from the item's text.
+		if (key === "wireRefs") continue;
 		if (!sameData(left[key], right[key])) return false;
 		defined++;
 	}
-	for (const key in right) if (right[key] !== undefined) defined--;
+	for (const key in right) {
+		if (right[key] === undefined || key === "wireRefs") continue;
+		defined--;
+	}
 	return defined === 0;
 }
 

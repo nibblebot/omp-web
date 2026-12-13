@@ -1,5 +1,5 @@
 import { createSignal, For, Show, type Component } from "solid-js";
-import { pushNotice, type ChatItem } from "../../../../state";
+import { openLightbox, pushNotice, state, type ChatItem } from "../../../../state";
 import {
 	expandThinkingBlocks,
 	hideThinkingBlock,
@@ -92,7 +92,12 @@ export const AssistantCard: Component<{
 								}}
 							</Show>
 						) : (
-							<Markdown src={block.text} embeds={props.embeds} />
+							<Markdown
+								src={block.text}
+								embeds={props.embeds}
+								refs={props.assistant.wireRefs ?? state.wireRefs}
+								onZoom={openLightbox}
+							/>
 						)
 					}
 				</For>

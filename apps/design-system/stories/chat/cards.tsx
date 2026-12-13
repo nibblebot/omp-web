@@ -16,11 +16,13 @@ import type { ChatItem } from "../../../web/state";
 import {
 	chatAdvisorBlockerItem,
 	chatAdvisorItem,
+	chatAssistantCitationsItem,
 	chatAssistantEndsTurnItem,
 	chatAssistantErrorItem,
 	chatAssistantItem,
 	chatAssistantRecoveredItem,
 	chatAssistantStampedItem,
+	chatCitationRefs,
 	chatAssistantStreamingItem,
 	chatAssistantThinkingItem,
 	chatBashItems,
@@ -33,6 +35,7 @@ import {
 	chatStreamingBlock,
 	chatThinking,
 	chatUserImagesItem,
+	chatUserRichTextItem,
 	chatUserFollowUpItem,
 	chatUserItem,
 	chatUserLongItem,
@@ -125,6 +128,12 @@ const stories: Story[] = [
 				render: () => <UserWithZoom user={chatUserImagesItem} />,
 			},
 			{
+				name: "Rich-text prompt chips",
+				description:
+					"A prompt written in the TUI keeps its chips: `image #1` opens the zoom host, `paste #1` expands in place, and the model tag shows the name. The image drawn inline is not repeated in the thumbnail row.",
+				render: () => <UserWithZoom user={chatUserRichTextItem} />,
+			},
+			{
 				name: "Agent follow-up, no turn",
 				description:
 					"An agent-attributed follow-up carries no turn stamp: only Copy and Branch from here (which opens the session tree filtered by the text) show.",
@@ -155,6 +164,12 @@ const stories: Story[] = [
 			{
 				name: "Settled answer with markdown",
 				render: () => <AssistantCard assistant={chatAssistantItem} thinking={false} />,
+			},
+			{
+				name: "Attachment citations",
+				description:
+					"A reply citing `$$IMG1$$`, `$$ATT1$$` and `$$MDL1$$` draws chips after sanitizing: hover previews the image or the kept paste, the image chip opens the lightbox, and an unresolved token (`$$IMG9$$`) stays text. A token inside a code span stays source.",
+				render: () => <AssistantCard assistant={chatAssistantCitationsItem} thinking={false} />,
 			},
 			{
 				name: "Turn actions",
@@ -437,6 +452,19 @@ const stories: Story[] = [
 		variants: [
 			{ name: "Streaming answer", render: () => <StreamingBlock block={chatStreamingBlock} /> },
 			{ name: "Streaming thinking", render: () => <StreamingBlock block={chatThinking} /> },
+			{
+				name: "Citation while streaming",
+				description:
+					"A live tail with the session citation table: `$$IMG1$$` and `$$ATT1$$` are chipped after each sanitized render, and a token still being written stays text until it closes.",
+				render: () => (
+					<StreamingBlock
+						block={{
+							text: "The type error in $$IMG1$$ is the one from $$ATT1$$, and $$IMG",
+						}}
+						refs={chatCitationRefs}
+					/>
+				),
+			},
 		],
 	}),
 	defineStory({

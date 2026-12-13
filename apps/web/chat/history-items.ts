@@ -14,6 +14,12 @@ import { jobNotifyReportsOf } from "../store/slices/job-notify";
 import { compactionItemOf } from "../store/compaction-view";
 import { extractText, scanImages } from "#lib/wire/tool-result";
 import { slimWaitJobs } from "#lib/wire/tool-live";
+import {
+	createWireRefTable,
+	observeWireRef,
+	readUserRichText,
+	type WireRefTable,
+} from "./wire-refs";
 import { isAbortRelabelable, toolResultStatus } from "./tool-interrupt";
 import { noteCallElapsed } from "./tool-concise";
 import { assistantBlocks, capTail, tabsToSpaces, userText } from "../store/chat";
@@ -47,6 +53,8 @@ export interface HistoryBuilder {
 	append(messages: readonly AgentMessage[]): HistoryAppend;
 	/** True while a tool item this builder made has no result yet, or is parked on a running background job. */
 	hasPendingCalls(): boolean;
+	/** Citation table built from every message appended so far (`wire-refs.ts`). */
+	readonly wireRefs: WireRefTable;
 }
 
 /**
@@ -58,14 +66,18 @@ export function createHistoryBuilder(nextId: () => number = sequence()): History
 	const tools = new Map<string, ToolItem>();
 	// Tool items of the closest assistant message that made calls in the current turn: what an aborted message interrupts.
 	let lastCalls: ToolItem[] = [];
+	// Citation lookup for this transcript; subagent pages carry their own copy on each assistant item.
+	const wireRefs = createWireRefTable();
 	return {
 		append(messages) {
 			const items: ChatItem[] = [];
 			const fresh = new Set<ToolItem>();
 			const patched = new Set<ToolItem>();
 			for (const msg of messages) {
+				observeWireRef(wireRefs, msg);
 				if (msg.role === "user") {
 					const images = scanImages(msg.content);
+					const richText = readUserRichText(msg);
 					lastCalls = [];
 					const stamp = promptTimestamp(msg);
 					items.push({
@@ -73,6 +85,7 @@ export function createHistoryBuilder(nextId: () => number = sequence()): History
 						id: nextId(),
 						text: userText(msg.content),
 						...(images.length > 0 ? { images } : {}),
+						...(richText !== undefined ? { richText } : {}),
 						...(stamp !== undefined ? { timestamp: stamp } : {}),
 					});
 				} else if (msg.role === "assistant") {
@@ -107,6 +120,7 @@ export function createHistoryBuilder(nextId: () => number = sequence()): History
 						...(typeof meta.stopReason === "string" ? { stopReason: meta.stopReason } : {}),
 						...(model !== undefined ? { model } : {}),
 						...(error !== undefined ? { error } : {}),
+						wireRefs,
 					});
 					const calls: ToolItem[] = [];
 					for (const c of msg.content) {
@@ -223,6 +237,9 @@ export function createHistoryBuilder(nextId: () => number = sequence()): History
 				if (item.status === "running" || isBackgroundRunning(item)) return true;
 			}
 			return false;
+		},
+		get wireRefs() {
+			return wireRefs;
 		},
 	};
 }

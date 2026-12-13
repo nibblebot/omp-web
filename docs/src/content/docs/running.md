@@ -38,6 +38,12 @@ An assistant reply can show a picture or a web page inline: an `<img src="…" a
 - Every embed keeps a link that opens it in a new tab (a local page's link downloads the file). A picture that fails to load (not found, blocked, not an image) falls back to that link and its alt text. A page a site refuses to frame shows the browser's own blocked-page notice; the link under it still opens the page.
 - Model markup can never style anything: `<style>` and `style=` are removed from every rendered message. An embed line draws when the block after it starts, so a tag still being streamed never shows as half a tag; pages mount once the reply has settled, never while it streams.
 
+## Attachment citations
+
+A reply can cite what you sent with the reference the session bound at submission: `$$IMG1$$` (image), `$$VID1$$` (video), `$$AUD1$$` (audio), `$$ATT1$$` (a pasted block kept as an attachment) and `$$MDL1$$` (a tagged model). The web draws each as a chip instead of the raw token, added after the reply's HTML has been sanitized: hovering previews the image, the pasted block or the model's exact selector, and clicking an image chip opens it full size in the lightbox. A reference with no matching attachment on the branch stays as literal text, as does a token inside a code span or fence.
+
+A prompt written with rich text keeps the chips the composer showed: attached images, kept pastes (click to expand), model tags, skills, mentions and secrets appear inline in the user message. Images drawn as inline chips are not repeated in the thumbnail row below the text; a prompt sent without rich text keeps that row.
+
 ## Agents in other omp instances
 
 With Cross-Instance Agent Messaging on (`task.crossInstance`, on by default; Settings, Tasks, Subagents), a session joins the agent mesh, as an interactive omp terminal session does. Every omp instance bound to the same directory (another web session of it, or omp in a terminal there) is listed to the model at `agent://peers`, and `agent://peers?all` lists the instances of every project; `agent://<pid>/<id>` reads one of its agents' output and writing `agent://<pid>` messages its main agent, in any project. A message from another instance shows in the transcript as an agent message from that instance's pid (`<pid>`, or `<pid>/<id>` for one of its subagents). Turning the row off leaves the mesh at once, and so does stopping the session.

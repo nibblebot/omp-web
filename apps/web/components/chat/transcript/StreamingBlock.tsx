@@ -1,6 +1,9 @@
 import { createEffect, createMemo, For, onCleanup, untrack, type Component } from "solid-js";
+import type { ImageArg } from "#lib/wire/protocol";
 import { formatThinkingForDisplay } from "../../../chat/thinking";
+import type { WireRefTable } from "../../../chat/wire-refs";
 import { createStreamSplitter, renderMarkdown } from "../../../text/markdown";
+import { decorateWireRefs } from "../../../text/wire-ref-decoration";
 import { state, type Block } from "../../../state";
 import type { EmbedContext } from "../../../chat/embed-hosts";
 import { freshMayShowEmbed } from "../../../text/embeds";
@@ -35,12 +38,25 @@ const SLOW_TAIL_GAP = 4;
 // Renders the live tail like Markdown, but when Soft fade (state.display.softFade) is on, the characters
 // appended since the previous frame are excluded from the markdown parse and
 // shown in a single fading span instead (re-parsed into real markdown next frame).
-const StreamingTail: Component<{ text: string; embeds?: EmbedContext }> = (props) => {
+const StreamingTail: Component<{
+	text: string;
+	embeds?: EmbedContext;
+	refs?: WireRefTable;
+	onZoom?: (image: ImageArg) => void;
+}> = (props) => {
 	let el!: HTMLDivElement;
 	let prevLen = 0;
 	let lastCost = 0;
 	let lastEnd = 0;
 	let deferred: ReturnType<typeof setTimeout> | undefined;
+	// Sanitized HTML is mounted, then citation tokens in its text nodes become chips.
+	const paint = (text: string) => {
+		el.innerHTML = renderMarkdown(text, {
+			cache: false,
+			embeds: props.embeds ? "hold" : undefined,
+		});
+		if (props.refs !== undefined) decorateWireRefs(el, props.refs, props.onZoom);
+	};
 	const draw = (text: string, softFade: boolean) => {
 		const started = performance.now();
 		const freshCount = softFade ? text.length - prevLen : 0;
@@ -50,14 +66,13 @@ const StreamingTail: Component<{ text: string; embeds?: EmbedContext }> = (props
 		if (props.embeds && freshMayShowEmbed(text, cut)) cut = 0;
 		// An embed line (or one being typed) draws as nothing here: it draws once it is frozen into
 		// its own segment, so a page is never mounted or reloaded per frame and no half tag shows.
-		const rendered = { cache: false, embeds: props.embeds ? ("hold" as const) : undefined };
 		// Skip the fresh span when there is no stable text to anchor it to
 		// (e.g. start of a new tail segment). An unwrapped span would miss
 		// the paragraph styling for a frame.
 		if (cut === 0 || cut === text.length) {
-			el.innerHTML = renderMarkdown(text, rendered);
+			paint(text);
 		} else {
-			el.innerHTML = renderMarkdown(text.slice(0, text.length - cut), rendered);
+			paint(text.slice(0, text.length - cut));
 			appendFresh(el, text.slice(text.length - cut));
 			// The fresh span holds raw, unreparsed markdown source. Once its fade
 			// has played, re-parse the full text so raw syntax never lingers when
@@ -65,9 +80,7 @@ const StreamingTail: Component<{ text: string; embeds?: EmbedContext }> = (props
 			// re-parse is DOM-only, but the sticky-scroll content ResizeObserver
 			// sees the size change and re-snaps a pinned viewport.
 			setTimeout(() => {
-				if (el.isConnected && prevLen === text.length) {
-					el.innerHTML = renderMarkdown(text, rendered);
-				}
+				if (el.isConnected && prevLen === text.length) paint(text);
 			}, 160);
 		}
 		lastEnd = performance.now();
@@ -107,6 +120,9 @@ export const StreamingBlock: Component<{
 	proseOnly?: boolean;
 	/** Draw embed lines (`<img>`/`<iframe>` alone on a line) once their block is settled; pages stay unmounted while the reply streams. */
 	embeds?: EmbedContext;
+	/** Session citation table; turns `$$IMG1$$`-style tokens in the settled segments and the tail into chips. */
+	refs?: WireRefTable;
+	onZoom?: (image: ImageArg) => void;
 }> = (props) => {
 	// The splitter lexes only the unfrozen remainder and keeps the frozen list's
 	// identity until a block freezes, so a frame that only grows the tail does no
@@ -121,9 +137,17 @@ export const StreamingBlock: Component<{
 	return (
 		<>
 			<For each={frozen()}>
-				{(segment) => <Markdown src={segment} class="md-frozen" embeds={props.embeds} />}
+				{(segment) => (
+					<Markdown
+						src={segment}
+						class="md-frozen"
+						embeds={props.embeds}
+						refs={props.refs}
+						onZoom={props.onZoom}
+					/>
+				)}
 			</For>
-			<StreamingTail text={tail()} embeds={props.embeds} />
+			<StreamingTail text={tail()} embeds={props.embeds} refs={props.refs} onZoom={props.onZoom} />
 		</>
 	);
 };

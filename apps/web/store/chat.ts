@@ -26,6 +26,7 @@ import {
 } from "../chat/background-job";
 import { smoothStreaming } from "../chat/display-prefs";
 import { retryEndNotice, retryFallbackNotice, turnErrorDetail } from "../chat/turn-error";
+import { observeWireRef, readUserRichText } from "../chat/wire-refs";
 import type { UsageLike } from "../usage/usage";
 import {
 	setState,
@@ -776,15 +777,18 @@ export function applyEvent(e: WireSessionEvent): void {
 			break;
 		case "message_start": {
 			const msg = e.message;
+			observeWireRef(unwrap(state.wireRefs), msg);
 			if (msg.role === "user" || msg.role === "assistant") dropUnstartedCalls();
 			if (msg.role === "user") {
 				const images = scanImages(msg.content);
+				const richText = readUserRichText(msg);
 				const stamp = promptTimestamp(msg);
 				pushItem({
 					kind: "user",
 					id: nextId++,
 					text: userText(msg.content),
 					...(images.length > 0 ? { images } : {}),
+					...(richText !== undefined ? { richText } : {}),
 					...(stamp !== undefined ? { timestamp: stamp } : {}),
 				});
 			} else if (msg.role === "assistant") {
@@ -844,6 +848,7 @@ export function applyEvent(e: WireSessionEvent): void {
 		}
 		case "message_end": {
 			const msg = e.message;
+			observeWireRef(unwrap(state.wireRefs), msg);
 			if (msg.role === "assistant") {
 				pendingDeltas.clear();
 				// Phase 9: per-turn usage comes from the settled message itself

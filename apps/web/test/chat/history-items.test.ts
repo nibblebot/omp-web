@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
 import type { ChatItem, ToolItem } from "../../state";
 import { createHistoryBuilder, TOOL_OUTPUT_CAP } from "../../chat/history-items";
+import { resolveWireRef } from "../../chat/wire-refs";
 
 // Messages are minimal shapes; the builder reads only the fields set here.
 function msg(value: Record<string, unknown>): AgentMessage {
@@ -263,5 +264,33 @@ describe("interrupted tool status", () => {
 			assistantCalling({ id: "a", name: "ask" }),
 		]);
 		expect(tools(built.items)[0]?.status).toBe("running");
+	});
+
+	test("keeps authored rich text on the user item and resolves reply citations from the builder", () => {
+		const builder = createHistoryBuilder();
+		const built = builder.append([
+			msg({
+				role: "user",
+				content: [
+					{ type: "text", text: "look" },
+					{ type: "image", data: "AAAA", mimeType: "image/png" },
+				],
+				richText: [{ type: "image", n: 1, ref: 2 }],
+				timestamp: 1000,
+			}),
+			msg({
+				role: "assistant",
+				content: [{ type: "text", text: "as shown in $$IMG2$$" }],
+				timestamp: 2000,
+			}),
+		]);
+		expect(built.items[0]).toMatchObject({
+			kind: "user",
+			richText: [{ type: "image", n: 1, ref: 2 }],
+		});
+		const reply = built.items[1];
+		if (reply?.kind !== "assistant") throw new Error("expected an assistant item");
+		expect(reply.wireRefs).toBe(builder.wireRefs);
+		expect(resolveWireRef(reply.wireRefs, "IMG", 2)?.image?.data).toBe("AAAA");
 	});
 });

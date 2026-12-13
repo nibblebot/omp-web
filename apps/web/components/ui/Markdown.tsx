@@ -1,6 +1,9 @@
 import { createEffect, createMemo, For, Show, type Component } from "solid-js";
+import type { ImageArg } from "#lib/wire/protocol";
+import type { WireRefTable } from "../../chat/wire-refs";
 import type { EmbedContext } from "../../chat/embed-hosts";
 import { renderMarkdown, splitEmbedBlocks } from "../../text/markdown";
+import { decorateWireRefs } from "../../text/wire-ref-decoration";
 import { copyText } from "../../text/clipboard";
 import { COPY_FEEDBACK_MS } from "./CopyButton";
 
@@ -56,9 +59,15 @@ function drawEmbeds(root: HTMLElement, ctx: EmbedContext, attempt = 0): void {
 // Parses only when `src` changes, and `renderMarkdown` caches by source, so a
 // remounted block with the same text does not parse again. `class` adds to `md`.
 // `embeds` draws an `<img>`/`<iframe>` alone on a line as an embed (assistant text only).
-const MarkdownBlock: Component<{ src: string; class?: string; embeds?: EmbedContext }> = (
-	props,
-) => {
+// `refs` turns `$IMAGE1$`-style citations into chips after the sanitized HTML is
+// mounted, so the markdown/sanitizer path is unchanged.
+const MarkdownBlock: Component<{
+	src: string;
+	class?: string;
+	embeds?: EmbedContext;
+	refs?: WireRefTable;
+	onZoom?: (image: ImageArg) => void;
+}> = (props) => {
 	const html = createMemo(() =>
 		renderMarkdown(props.src, props.embeds ? { embeds: "render" } : undefined),
 	);
@@ -69,6 +78,7 @@ const MarkdownBlock: Component<{ src: string; class?: string; embeds?: EmbedCont
 		// eslint-disable-next-line solid/no-innerhtml -- sanitized by DOMPurify in renderMarkdown
 		el.innerHTML = html();
 		decorateCodeBlocks(el);
+		if (props.refs !== undefined) decorateWireRefs(el, props.refs, props.onZoom);
 		const embeds = props.embeds;
 		if (embeds && el.querySelector(".md-embed[data-embed]")) drawEmbeds(el, embeds);
 	});
@@ -77,17 +87,37 @@ const MarkdownBlock: Component<{ src: string; class?: string; embeds?: EmbedCont
 
 // A message with embed lines renders block by block (`splitEmbedBlocks`), so a block that draws again
 // (highlighting finishing) never rebuilds the page or picture beside it.
-export const Markdown: Component<{ src: string; class?: string; embeds?: EmbedContext }> = (
-	props,
-) => {
+export const Markdown: Component<{
+	src: string;
+	class?: string;
+	embeds?: EmbedContext;
+	refs?: WireRefTable;
+	onZoom?: (image: ImageArg) => void;
+}> = (props) => {
 	const blocks = createMemo(() => (props.embeds ? splitEmbedBlocks(props.src) : [props.src]));
 	return (
 		<Show
 			when={blocks().length > 1}
-			fallback={<MarkdownBlock src={props.src} class={props.class} embeds={props.embeds} />}
+			fallback={
+				<MarkdownBlock
+					src={props.src}
+					class={props.class}
+					embeds={props.embeds}
+					refs={props.refs}
+					onZoom={props.onZoom}
+				/>
+			}
 		>
 			<For each={blocks()}>
-				{(block) => <MarkdownBlock src={block} class={props.class} embeds={props.embeds} />}
+				{(block) => (
+					<MarkdownBlock
+						src={block}
+						class={props.class}
+						embeds={props.embeds}
+						refs={props.refs}
+						onZoom={props.onZoom}
+					/>
+				)}
 			</For>
 		</Show>
 	);

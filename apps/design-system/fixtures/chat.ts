@@ -12,6 +12,7 @@ import type {
 	ToolItem,
 } from "../../web/state";
 import type { ImageArg, SettingsModel } from "#lib/wire/protocol";
+import { createWireRefTable, observeWireRef } from "../../web/chat/wire-refs";
 import { terminalScreenshot } from "./tools";
 
 /** 1x1 PNG, enough for an image chip without shipping real pixels. */
@@ -410,6 +411,83 @@ export const chatUserImagesItem: Extract<ChatItem, { kind: "user" }> = {
 	text: "Here is the type error from the review store. Fix the anchor type and keep the public API unchanged.",
 	images: [terminalScreenshot, screenshot],
 	timestamp: Date.parse("2026-10-09T09:44:05Z"),
+};
+
+/** UserCard: a TUI prompt whose image, kept paste and model tag arrive as rich text. */
+export const chatUserRichTextItem: Extract<ChatItem, { kind: "user" }> = {
+	kind: "user",
+	id: 506,
+	text: "Compare screenshot 1 with the log I pasted, then answer on Sonnet.",
+	images: [screenshot],
+	richText: [
+		"Compare ",
+		{ type: "image", n: 1, ref: 1, dims: { w: 1, h: 1 } },
+		" with the log I pasted:\n",
+		{
+			type: "paste",
+			n: 1,
+			ref: 1,
+			wrapped: true,
+			content: [
+				"TypeError: anchor is undefined\n",
+				"    at ReviewPanel.tsx:88\n",
+				"    at renderWithHooks",
+			],
+		},
+		"\nThen answer on ",
+		{
+			type: "model",
+			selector: "anthropic/claude-sonnet-4-5",
+			name: "Sonnet",
+			agent: "m1",
+		},
+		".",
+	],
+	timestamp: Date.parse("2026-10-09T09:47:12Z"),
+};
+
+/** Citation table for the reply that quotes the prompt above. */
+export const chatCitationRefs = createWireRefTable();
+observeWireRef(chatCitationRefs, {
+	role: "user",
+	content: [{ type: "text", text: "Compare screenshot 1 with the log I pasted." }, screenshot],
+	richText: [
+		{ type: "image", n: 1, ref: 1, dims: { w: 1, h: 1 } },
+		{
+			type: "paste",
+			n: 1,
+			ref: 1,
+			wrapped: true,
+			content: "TypeError: anchor is undefined\n    at ReviewPanel.tsx:88",
+		},
+		{
+			type: "model",
+			selector: "anthropic/claude-sonnet-4-5",
+			name: "Sonnet",
+			agent: "m1",
+		},
+	],
+	timestamp: Date.parse("2026-10-09T09:47:12Z"),
+});
+
+/** AssistantCard: a reply citing the image, kept paste and model tag. */
+export const chatAssistantCitationsItem: Extract<ChatItem, { kind: "assistant" }> = {
+	kind: "assistant",
+	id: 507,
+	blocks: [
+		{
+			kind: "text",
+			text: [
+				"The failure in $$IMG1$$ comes from the stack in $$ATT1$$; $$MDL1$$ reads the anchor as possibly undefined.",
+				"",
+				"A token with no matching attachment stays text, as in $$IMG9$$, and an inline `$$IMG1$$` code span stays source.",
+			].join("\n"),
+		},
+	],
+	wireRefs: chatCitationRefs,
+	usage,
+	ttft: 610,
+	duration: 4200,
 };
 
 /** AssistantCard: settled answer with markdown, a code fence and a table. */

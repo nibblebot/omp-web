@@ -368,11 +368,16 @@ export const TranscriptStream: Component<{
 										<Show when={!hideThinkingBlock()}>
 											<details class="thinking-block" open>
 												<summary>{thinkingHeader(block.duration)}</summary>
-												<StreamingBlock block={block} proseOnly />
+												<StreamingBlock block={block} proseOnly refs={state.wireRefs} />
 											</details>
 										</Show>
 									) : (
-										<StreamingBlock block={block} embeds={embeds(false)} />
+										<StreamingBlock
+											block={block}
+											embeds={embeds(false)}
+											refs={state.wireRefs}
+											onZoom={openLightbox}
+										/>
 									)
 								}
 							</For>

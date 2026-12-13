@@ -1406,3 +1406,150 @@ pre.terminal.job-notify-lines {
 	padding: 0 var(--space-5) var(--space-4);
 	overflow-wrap: anywhere;
 }
+
+/* --- Wire-reference chips (chat/wire-refs.ts, text/wire-ref-chips.ts) ---
+   A reply citing $$IMG1$$ / $$VID1$$ / $$AUD1$$ / $$ATT1$$ / $$MDL1$$, and an
+   authored prompt's rich-text atoms, draw as chips after sanitization. The
+   floating preview is a `.popover` surface placed by text/wire-ref-chips.ts. */
+.wire-ref-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
+	max-width: 100%;
+	min-height: 22px;
+	margin-inline: 1px;
+	padding: 0 var(--space-3);
+	border: 1px solid var(--accent-border);
+	border-radius: var(--r-sm);
+	background: var(--accent-dim);
+	color: var(--accent);
+	font: inherit;
+	font-size: var(--fs-sm);
+	line-height: 1.5;
+	text-align: left;
+	vertical-align: baseline;
+	cursor: pointer;
+	transition:
+		background-color var(--dur-fast) var(--ease-out),
+		border-color var(--dur-fast) var(--ease-out);
+}
+.wire-ref-chip:focus-visible {
+	outline: var(--focus-ring);
+	outline-offset: 2px;
+}
+button.wire-ref-chip:hover,
+summary.wire-ref-chip:hover {
+	border-color: var(--accent);
+}
+.wire-ref-chip--mdl,
+.wire-ref-chip--model {
+	border-color: var(--warning-border);
+	background: var(--warning-bg);
+	color: var(--warning);
+}
+.wire-ref-chip--att {
+	border-color: color-mix(in srgb, var(--purple) 50%, transparent);
+	background: color-mix(in srgb, var(--purple) 14%, transparent);
+	color: var(--purple);
+}
+.wire-ref-chip--audio {
+	border-color: var(--success-border);
+	background: var(--success-bg);
+	color: var(--success);
+}
+.wire-ref-chip--secret {
+	border-color: var(--warning-border);
+	background: var(--warning-bg);
+	color: var(--warning);
+}
+.wire-ref-chip--skill,
+.wire-ref-chip--mention {
+	border-color: var(--accent-border);
+	background: var(--accent-dim);
+	color: var(--accent);
+}
+.wire-ref-chip-thumb {
+	width: 20px;
+	height: 20px;
+	flex: none;
+	border-radius: var(--r-xs);
+	object-fit: cover;
+}
+.wire-ref-chip-label {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+/* A kept paste expands in place; the browser's marker would crowd the chip. */
+.wire-ref-paste {
+	display: inline;
+}
+.wire-ref-paste > summary {
+	list-style: none;
+}
+.wire-ref-paste > summary::-webkit-details-marker {
+	display: none;
+}
+.wire-ref-paste[open] > summary {
+	border-color: var(--purple);
+}
+.wire-ref-paste-body {
+	max-height: 260px;
+	margin: var(--space-2) 0 var(--space-2);
+	padding: var(--space-4) var(--space-5);
+	overflow: auto;
+	border: 1px solid var(--border);
+	border-radius: var(--r-sm);
+	background: var(--panel-2);
+	color: var(--text);
+	font-family: var(--font-mono);
+	font-size: var(--fs-sm);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.wire-ref-preview {
+	display: block;
+	overflow: auto;
+	pointer-events: none;
+}
+.wire-ref-preview-image {
+	display: block;
+	max-width: 100%;
+	max-height: 320px;
+	object-fit: contain;
+	background: var(--bg-deep);
+}
+.wire-ref-preview-paste {
+	max-height: 260px;
+	margin: 0;
+	padding: var(--space-4) var(--space-5);
+	overflow: auto;
+	color: var(--text);
+	font-family: var(--font-mono);
+	font-size: var(--fs-sm);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.wire-ref-preview-model,
+.wire-ref-preview-caption {
+	padding: var(--space-3) var(--space-4);
+	color: var(--muted);
+	font-size: var(--fs-sm);
+	overflow-wrap: anywhere;
+}
+.wire-ref-preview-model {
+	padding-bottom: 0;
+	color: var(--text);
+	font-family: var(--font-mono);
+}
+.wire-ref-preview-caption {
+	border-top: 1px solid var(--border);
+	font-size: var(--fs-micro);
+}
+@media (pointer: coarse), (max-width: 767px) {
+	.wire-ref-chip {
+		min-height: 32px;
+	}
+}
+

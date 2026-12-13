@@ -10,6 +10,7 @@ import { currentThemeSelection, type ThemeSelection } from "./prefs/theme";
 import type { ThemesPayload } from "#lib/themes/types";
 import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
 import type { AdvisorCatchupState, AdvisorItem } from "./store/slices/advisor";
+import type { RichTextPart } from "@oh-my-pi/pi-wire";
 import type { AgentMessageItem } from "./store/slices/agent-message";
 import type { CustomMessageItem } from "./store/slices/custom-message";
 import type { JobNotifyItem } from "./store/slices/job-notify";
@@ -55,6 +56,7 @@ import { featurePreferences } from "./features/preferences";
 import { clearUnread, markUnread, pruneUnread } from "./fleet-ui/unread";
 import type { UsageLike } from "./usage/usage";
 import { createHistoryBuilder } from "./chat/history-items";
+import { createWireRefTable, type WireRefTable } from "./chat/wire-refs";
 import { keepUnchangedPrefix } from "./chat/history-reconcile";
 import { SeqWindow } from "./store/seq-window";
 import { COLLAB_OFF } from "./store/slices/collab";
@@ -203,7 +205,15 @@ export type CompactionItem = {
 	errorMessage?: string;
 };
 export type ChatItem =
-	| { kind: "user"; id: number; text: string; images?: ImageArg[]; timestamp?: number }
+	| {
+			kind: "user";
+			id: number;
+			text: string;
+			images?: ImageArg[];
+			/** Authored prompt atoms (image, paste, model tag, skill, mention, secret); absent for a plain text prompt. */
+			richText?: readonly RichTextPart[];
+			timestamp?: number;
+	  }
 	| {
 			kind: "assistant";
 			id: number;
@@ -223,6 +233,8 @@ export type ChatItem =
 			stopReason?: string;
 			/** `provider/model` that answered; a change of it explains the next turn's cold cache (chat/turn-usage.ts). */
 			model?: string;
+			/** The session's citation table at the time this reply arrived (`chat/wire-refs.ts`); a subagent transcript carries its own. */
+			wireRefs?: WireRefTable;
 	  }
 	| {
 			kind: "tool";
@@ -419,6 +431,8 @@ export const [state, setState] = createStore({
 	workers: createWorkersState(),
 	browserUi: createBrowserUiState(),
 	items: [] as ChatItem[],
+	/** Citation lookup of the attached session's branch (`chat/wire-refs.ts`); replaced by each history load. */
+	wireRefs: createWireRefTable(),
 	live: { active: false, blocks: [] as Block[] },
 	/** Bash calls of the assistant message being written, drawn under its text as `pending` cards; they move into `items` when the message ends. */
 	liveCalls: [] as ToolItem[],
@@ -832,7 +846,8 @@ export function loadHistory(messages: AgentMessage[]): void {
 	// Appending per message (`[...items, item]`) copied the array and made the
 	// store re-walk every prior item on each push: quadratic, ~400ms of main
 	// thread on a 2 MB transcript before the chat could paint.
-	const built = createHistoryBuilder(nextChatId).append(messages);
+	const builder = createHistoryBuilder(nextChatId);
+	const built = builder.append(messages);
 	// The side questions asked in this session go back in where they were asked.
 	const builtItems = withBtwNotes(built.items);
 	// A re-attach of the session on screen (every reconnect that cannot resume,
@@ -842,6 +857,7 @@ export function loadHistory(messages: AgentMessage[]): void {
 	const items = shown.length === 0 ? builtItems : keepUnchangedPrefix(shown, builtItems);
 	setState({
 		items,
+		wireRefs: builder.wireRefs,
 		live: { active: false, blocks: [] },
 		liveCalls: [],
 		retryInfo: null,
@@ -1409,6 +1425,7 @@ function resetSessionView(): void {
 	setState({
 		modelSynced: false,
 		items: [],
+		wireRefs: createWireRefTable(),
 		live: { active: false, blocks: [] },
 		liveCalls: [],
 		subagents: new ReactiveMap<string, SubagentInfo>() as Map<string, SubagentInfo>,

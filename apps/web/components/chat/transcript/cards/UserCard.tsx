@@ -2,13 +2,24 @@ import {
 	createEffect,
 	createSignal,
 	For,
+	Match,
 	onCleanup,
 	onMount,
 	Show,
+	Switch,
 	type Component,
 } from "solid-js";
+import type { RichTextAtom, RichTextPart } from "@oh-my-pi/pi-wire";
 import { pushNotice, type ChatItem } from "../../../../state";
 import type { ImageArg } from "#lib/wire/protocol";
+import { userRichSegments } from "../../../../chat/user-rich-text";
+import {
+	inlineImageIndexes,
+	PASTE_PREVIEW_CHARS,
+	richTextPlainText,
+} from "../../../../chat/wire-refs";
+import { imageObjectUrl, isUnresolvedImage } from "../../../../text/images";
+import { hideWireRefPreview, showWireRefPreview } from "../../../../text/wire-ref-decoration";
 import { ImageThumb } from "../../../ui/ImageThumb";
 import {
 	branchFromCard,
@@ -23,8 +34,182 @@ import { BranchIcon, PencilIcon, RefreshIcon, ResetIcon } from "../../../ui/icon
 const LONG_PRESS_MS = 500;
 
 /**
+ * One attached image or video atom: a thumbnail chip. Hover (or focus) shows
+ * the full-size preview, a click opens the existing lightbox.
+ */
+const UserMediaChip: Component<{
+	atom: Extract<RichTextAtom, { type: "image" | "video" }>;
+	images: readonly ImageArg[];
+	onZoom: (image: ImageArg) => void;
+}> = (props) => {
+	const label = () => `${props.atom.type} #${props.atom.ref ?? props.atom.n}`;
+	const image = () => {
+		const found = props.images[props.atom.n - 1];
+		return found !== undefined && !isUnresolvedImage(found) ? found : undefined;
+	};
+	const title = () => {
+		const parts = [label()];
+		if (props.atom.link !== undefined) parts.push(props.atom.link);
+		if (props.atom.dims !== undefined) parts.push(`${props.atom.dims.w}x${props.atom.dims.h}`);
+		return parts.join(" · ");
+	};
+	const preview = (anchor: HTMLElement) =>
+		showWireRefPreview(anchor, { image: image(), title: title() });
+	return (
+		<Show
+			when={image()}
+			fallback={
+				<span class="wire-ref-chip wire-ref-chip--image" title={title()}>
+					{label()}
+				</span>
+			}
+		>
+			{(img) => (
+				<button
+					type="button"
+					class="wire-ref-chip wire-ref-chip--image"
+					title={title()}
+					aria-label={title()}
+					onPointerEnter={(e) => preview(e.currentTarget)}
+					onPointerLeave={hideWireRefPreview}
+					onFocus={(e) => preview(e.currentTarget)}
+					onBlur={hideWireRefPreview}
+					onClick={() => props.onZoom(img())}
+				>
+					<img class="wire-ref-chip-thumb" src={imageObjectUrl(img())} alt="" decoding="async" />
+					<span class="wire-ref-chip-label">{label()}</span>
+				</button>
+			)}
+		</Show>
+	);
+};
+
+/** One kept paste: a chip that expands to the full text, and previews it on hover. */
+const UserPasteChip: Component<{ atom: Extract<RichTextAtom, { type: "paste" }> }> = (props) => {
+	const label = () => `paste #${props.atom.ref ?? props.atom.n}`;
+	const text = () => richTextPlainText(props.atom.content);
+	const lines = () => (text() === "" ? 0 : text().split("\n").length);
+	const title = () => `${label()} · ${lines()} line${lines() === 1 ? "" : "s"}`;
+	const preview = (anchor: HTMLElement) =>
+		showWireRefPreview(anchor, {
+			paste: {
+				text: text().slice(0, PASTE_PREVIEW_CHARS),
+				lines: lines(),
+				truncated: text().length > PASTE_PREVIEW_CHARS,
+			},
+			title: title(),
+		});
+	return (
+		<details class="wire-ref-paste">
+			<summary
+				class="wire-ref-chip wire-ref-chip--att"
+				title={title()}
+				onPointerEnter={(e) => preview(e.currentTarget)}
+				onPointerLeave={hideWireRefPreview}
+				onFocus={(e) => preview(e.currentTarget)}
+				onBlur={hideWireRefPreview}
+			>
+				<span class="wire-ref-chip-label">{label()}</span>
+			</summary>
+			<pre class="wire-ref-paste-body">{text()}</pre>
+		</details>
+	);
+};
+
+/** An audio, model, skill, mention or secret atom: a labelled chip, no content revealed. */
+const UserLabelChip: Component<{ atom: RichTextAtom }> = (props) => {
+	const label = () => {
+		const atom = props.atom;
+		switch (atom.type) {
+			case "audio":
+				return `audio #${atom.ref ?? atom.n}`;
+			case "model":
+				return atom.name !== "" ? atom.name : atom.selector;
+			case "skill":
+				return `/skill:${atom.name}`;
+			case "mention":
+				return atom.label !== "" ? atom.label : (atom.fallbackLabel ?? atom.url);
+			case "secret":
+				return "secret";
+			default:
+				return "";
+		}
+	};
+	const title = () => {
+		const atom = props.atom;
+		switch (atom.type) {
+			case "audio": {
+				const parts = [`audio #${atom.ref ?? atom.n}`];
+				if (atom.duration !== undefined) parts.push(`${Math.round(atom.duration)}s`);
+				if (atom.link !== undefined) parts.push(atom.link);
+				return parts.join(" · ");
+			}
+			case "model":
+				return atom.selector;
+			case "skill":
+				return atom.path ?? `/skill:${atom.name}`;
+			case "mention":
+				return atom.url;
+			case "secret":
+				return atom.ephemeral === true
+					? "Session-only secret"
+					: atom.id !== undefined && atom.id !== ""
+						? `Saved secret @s:${atom.id}`
+						: "Secret";
+			default:
+				return "";
+		}
+	};
+	return (
+		<span class={`wire-ref-chip wire-ref-chip--${props.atom.type}`} title={title()}>
+			{label()}
+		</span>
+	);
+};
+
+/** One atom of an authored prompt, drawn as the chip that stood in the composer. */
+const UserRichAtom: Component<{
+	atom: RichTextAtom;
+	images: readonly ImageArg[];
+	onZoom: (image: ImageArg) => void;
+}> = (props) => (
+	<Switch fallback={<UserLabelChip atom={props.atom} />}>
+		<Match when={props.atom.type === "image" || props.atom.type === "video"}>
+			<UserMediaChip
+				atom={props.atom as Extract<RichTextAtom, { type: "image" | "video" }>}
+				images={props.images}
+				onZoom={props.onZoom}
+			/>
+		</Match>
+		<Match when={props.atom.type === "paste"}>
+			<UserPasteChip atom={props.atom as Extract<RichTextAtom, { type: "paste" }>} />
+		</Match>
+	</Switch>
+);
+
+/** The authored prompt, atom by atom, in the order it was written. */
+const UserRichText: Component<{
+	rich: readonly RichTextPart[];
+	images: readonly ImageArg[];
+	onZoom: (image: ImageArg) => void;
+}> = (props) => (
+	<For each={userRichSegments(props.rich)}>
+		{(segment) =>
+			segment.type === "text" ? (
+				segment.text
+			) : (
+				<UserRichAtom atom={segment.atom} images={props.images} onZoom={props.onZoom} />
+			)
+		}
+	</For>
+);
+
+/**
  * User message card: copy button, the turn actions, branch-from-here, text,
- * image thumbs. A prompt with a message timestamp names its turn (the SDK's
+ * rich-text chips and image thumbs. A prompt written with rich text (a TUI or
+ * Tern prompt) draws its image, paste, model tag, skill, mention and secret
+ * atoms as the chips the author saw; images among them keep out of the
+ * thumbnail row. A prompt with a message timestamp names its turn (the SDK's
  * `TurnMessage`; the session resolves it on the current branch, never by text
  * equality): Edit & resend and Retry turn rewind past it in the same file,
  * Rewind to here… opens the session tree on it, and branch-from-here forks a
@@ -77,6 +262,12 @@ export const UserCard: Component<{
 		onCleanup(() => observer.disconnect());
 	});
 	const images = () => props.user.images ?? [];
+	const richText = () => props.user.richText;
+	// Images the authored prompt draws as inline chips keep out of the thumbnail row.
+	const rowImages = () => {
+		const inline = inlineImageIndexes(richText());
+		return images().filter((_, index) => !inline.has(index + 1));
+	};
 	const turn = (): TurnRef | undefined =>
 		props.user.timestamp === undefined ? undefined : { role: "user", at: props.user.timestamp };
 	const [busy, setBusy] = createSignal(false);
@@ -173,13 +364,15 @@ export const UserCard: Component<{
 					</button>
 				</Show>
 			</div>
-			{props.user.text && (
+			{(props.user.text !== "" || richText() !== undefined) && (
 				<div
 					class="msg-user-text"
 					classList={{ "msg-user-text-folded": props.fold === true && !expanded() }}
 					ref={textRef}
 				>
-					{props.user.text}
+					<Show when={richText()} fallback={props.user.text}>
+						{(rich) => <UserRichText rich={rich()} images={images()} onZoom={props.onZoom} />}
+					</Show>
 				</div>
 			)}
 			<Show when={props.fold === true && (overflowing() || expanded())}>
@@ -192,9 +385,9 @@ export const UserCard: Component<{
 					{expanded() ? "Show less" : "Show all"}
 				</button>
 			</Show>
-			<Show when={images().length > 0}>
+			<Show when={rowImages().length > 0}>
 				<div class="msg-user-images">
-					<For each={images()}>
+					<For each={rowImages()}>
 						{(img) => (
 							<ImageThumb
 								image={img}

@@ -1,4 +1,5 @@
 import { Markdown } from "../../../web/components/ui/Markdown";
+import { chatCitationRefs } from "../../fixtures/chat";
 import {
 	markdownAnswer,
 	markdownCodeFences,
@@ -42,6 +43,21 @@ export default defineStory({
 			description:
 				"Several sections, a long fenced block, and a wide table, to check wrapping and scrolling.",
 			render: () => <Markdown src={markdownLong} />,
+		},
+		{
+			name: "Attachment citations",
+			description:
+				"With a session citation table, `$$IMG1$$`, `$$ATT1$$` and `$$MDL1$$` become chips after DOMPurify has sanitized the HTML: hover previews the image, the kept paste, or the model selector. An unresolved `$$IMG9$$` and a token inside a code span stay text.",
+			render: () => (
+				<Markdown
+					src={[
+						"The failure in $$IMG1$$ comes from the stack in $$ATT1$$; $$MDL1$$ reads the anchor as possibly undefined.",
+						"",
+						"An unresolved $$IMG9$$ stays literal, and an inline `$$IMG1$$` code span stays source.",
+					].join("\n")}
+					refs={chatCitationRefs}
+				/>
+			),
 		},
 	],
 });
