@@ -497,6 +497,26 @@ export interface McpState {
 }
 
 /**
+ * One `@` completion row of the composer's integration mentions, as the SDK's
+ * integration mention source lists them: the mentionable eval preludes
+ * (`@computer`, `@browser`) and the connected MCP resources (`@int:`).
+ * Accepting the row inserts {@link url} unchanged; the session parses that URL
+ * on submit and switches the mentioned tool on for the session.
+ */
+export interface IntegrationMentionEntry {
+	/** What accepting inserts: `help://eval/computer`, `help://eval/browser`, or `mcp://<resource-uri>`. */
+	url: string;
+	/** Row title: the prelude label or the MCP resource title/name. */
+	label: string;
+	/** Dim text beside the title: the prelude's description or the resource URI. */
+	detail: string;
+	/** SDK icon name (`computer`, `globe`, `mcp`), which the web maps to its own glyph. */
+	icon: string;
+	/** MCP server serving the resource; absent for the eval preludes. */
+	server?: string;
+}
+
+/**
  * mcpAdd / mcpUpdate payload. On mcpUpdate, a `null` value inside `env` or
  * `headers` keeps that key's stored value; a key omitted from the object is removed.
  */
@@ -1023,6 +1043,7 @@ export type WebMethodName =
 	| "setTaskModel"
 	| "getModelPresets"
 	| "getModelMentions"
+	| "getIntegrationMentions"
 	| "saveModelPreset"
 	| "applyModelPreset"
 	| "deleteModelPreset"
@@ -1104,6 +1125,7 @@ export const READ_ONLY_METHODS: Readonly<Partial<Record<WebMethodName, true>>> =
 	getSessionGraph: true,
 	findTurnEntry: true,
 	getModelMentions: true,
+	getIntegrationMentions: true,
 	compactionSnapshot: true,
 	btwList: true,
 	btwSearch: true,

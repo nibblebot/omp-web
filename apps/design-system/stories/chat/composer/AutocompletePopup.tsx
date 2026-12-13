@@ -5,6 +5,7 @@ import {
 } from "../../../../web/components/chat/composer/AutocompletePopup";
 import {
 	fileMentionItems,
+	integrationMentionItems,
 	longSlashCommandItems,
 	slashCommandItems,
 } from "../../../fixtures/composer";
@@ -53,6 +54,12 @@ export default defineStory({
 			name: "File mentions",
 			description: "@-file completions while referencing repo paths.",
 			render: () => <Picker items={fileMentionItems} initial={0} listId="ds-ac-files" />,
+		},
+		{
+			name: "Tool mentions",
+			description:
+				"The session's @computer / @browser / @int: rows lead a bare @ list; accepting one inserts its SDK mention URL unchanged.",
+			render: () => <Picker items={integrationMentionItems} initial={0} listId="ds-ac-mentions" />,
 		},
 		{
 			name: "Long list",

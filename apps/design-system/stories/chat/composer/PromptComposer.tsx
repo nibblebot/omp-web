@@ -5,7 +5,7 @@ import { PromptComposer } from "../../../../web/components/chat/composer/PromptC
 import { useGhostText } from "../../../../web/components/chat/composer/useGhostText";
 import { usePromptAutocomplete } from "../../../../web/components/chat/composer/usePromptAutocomplete";
 import { setState } from "../../../../web/state";
-import { screenPredictions } from "../../../fixtures/composer";
+import { screenIntegrationMentions, screenPredictions } from "../../../fixtures/composer";
 import { askFormParams, askFormRequest } from "../../../fixtures/dialogs";
 import { browserEntries } from "../../../fixtures/models";
 import {
@@ -120,6 +120,11 @@ function modelCatalogSeed(): void {
 	answerCalls({ getModelBrowser: () => browserEntries });
 }
 
+/** The session answers `getIntegrationMentions`, which an `@` token and a draft mention both load. */
+function integrationMentionsSeed(): void {
+	answerCalls({ getIntegrationMentions: () => ({ entries: screenIntegrationMentions }) });
+}
+
 /** Same catalog with a model scope set: only anthropic rows carry the `scoped` marker. */
 function scopedModelCatalogSeed(): void {
 	answerCalls({
@@ -202,6 +207,22 @@ export default defineStory({
 					initialText="Why does the router return a 404 here?"
 					initialFiles={screenTextFiles}
 				/>
+			),
+		},
+		{
+			name: "Tool mention picker",
+			description:
+				"Typing @ lists the session's tool mentions: @computer, @browser, and @int: entries from the SDK's integration mention source. Accepting a row inserts its mention URL unchanged.",
+			seed: integrationMentionsSeed,
+			render: () => <ComposerHarness initialText="Enable @" lift />,
+		},
+		{
+			name: "With a tool mention",
+			description:
+				"A draft carrying the SDK's help://eval/computer token shows a removable chip labeled Computer use, fed by the session's mention entries; removing it deletes the token from the draft.",
+			seed: integrationMentionsSeed,
+			render: () => (
+				<ComposerHarness initialText="Screenshot the settings window help://eval/computer and compare it with the mock" />
 			),
 		},
 		{

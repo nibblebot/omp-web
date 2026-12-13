@@ -308,6 +308,9 @@
 	background: var(--error-bg);
 	color: var(--error-text);
 }
+.attachment-chip--mention {
+	border-color: var(--accent-border);
+}
 .attachment-chip-icon {
 	flex: none;
 	width: 14px;

@@ -17,6 +17,14 @@ import { listFiles, state } from "../../../state";
 import { settingValue } from "../../../store/settings";
 import { commandLiveState, rankCommands } from "../../../prompt/command-registry";
 import { modelMentionRows } from "../../../prompt/model-mention";
+import {
+	integrationMentionRows,
+	parseIntegrationMention,
+} from "../../../prompt/mention-integrations";
+import {
+	integrationMentionEntries,
+	loadIntegrationMentions,
+} from "../../../store/mention-integrations";
 import { loadModelBrowser, recentModels } from "../../../store/models";
 import type { AcItem } from "./AutocompletePopup";
 
@@ -97,16 +105,33 @@ export function usePromptAutocomplete(
 		setToken(currentToken(text, caret) ?? emojiToken(text, caret));
 	};
 
-	// @-file completions: debounced server-side walk, latest-wins.
+	// @-file completions: debounced server-side walk, latest-wins. An `@int:`
+	// token lists integrations only, so it never walks the project.
 	createEffect(() => {
 		const t = token();
-		if (t?.mode !== "file") return;
+		if (t?.mode !== "file" || parseIntegrationMention(t.query).scoped) return;
 		window.clearTimeout(debounceTimer);
 		debounceTimer = window.setTimeout(() => {
 			listFiles(t.query)
 				.then(setFiles)
 				.catch(() => setFiles([]));
 		}, 150);
+	});
+
+	// The @-completion's integration rows come from the session (the SDK's
+	// mention source). The cache is per session, so a token in a new session
+	// reloads; every @int: popup refetches, catching MCP catalogs that finished
+	// loading since. A session without the call simply shows no integration rows.
+	let mentionKey: string | null = null;
+	createEffect(() => {
+		const t = token();
+		const scoped = t?.mode === "file" ? parseIntegrationMention(t.query).scoped : null;
+		if (scoped === null) return;
+		// The session id is part of the key: a switch while a popup is open reloads.
+		const key = `${state.sessionId}:${scoped}`;
+		if (key === mentionKey) return;
+		mentionKey = key;
+		void loadIntegrationMentions(scoped);
 	});
 
 	// `^` model completions read the browser catalog, which only the Models dialog
@@ -135,10 +160,20 @@ export function usePromptAutocomplete(
 			return found ? found.items.map((e) => ({ label: e.label, apply: e.emoji })) : [];
 		}
 		if (t.mode === "file") {
-			return files().map((f) => ({
-				label: `@${f}`,
-				apply: f.includes(" ") ? `@"${f}" ` : `@${f} `,
-			}));
+			const integration = parseIntegrationMention(t.query);
+			// Tool mentions lead the mixed list: `@computer` must stay one row away
+			// even when the file walk fills the popup. `@int:` is integrations only.
+			const mentionItems = integrationMentionRows(t.query, integrationMentionEntries()).map(
+				(row) => ({ label: row.label, detail: row.detail, apply: row.apply }),
+			);
+			if (integration.scoped) return mentionItems;
+			return [
+				...mentionItems,
+				...files().map((f) => ({
+					label: `@${f}`,
+					apply: f.includes(" ") ? `@"${f}" ` : `@${f} `,
+				})),
+			];
 		}
 		if (t.mode === "model") {
 			return modelMentionRows(t.query, state.modelBrowser ?? [], recentModels()).map((row) => ({

@@ -1,3 +1,4 @@
+import type { IntegrationMentionEntry } from "#lib/wire/protocol";
 import type { AcItem } from "../../web/components/chat/composer/AutocompletePopup";
 
 /** Slash-command rows as the composer lists them (label, detail, text inserted on apply). */
@@ -30,6 +31,36 @@ export const fileMentionItems: AcItem[] = [
 	"apps/web/state.ts",
 	"apps/design-system/fixtures/screen.ts",
 ].map((path) => ({ label: `@${path}`, apply: `@${path} ` }));
+
+/** The session's `getIntegrationMentions` rows: the two eval preludes, then an MCP resource. */
+export const screenIntegrationMentions: IntegrationMentionEntry[] = [
+	{
+		url: "help://eval/computer",
+		label: "Computer use",
+		detail: "Screenshots, input and accessibility on this machine",
+		icon: "computer",
+	},
+	{
+		url: "help://eval/browser",
+		label: "Browser",
+		detail: "Scripted browser automation",
+		icon: "globe",
+	},
+	{
+		url: "mcp://github://repos/omp-web",
+		label: "omp-web",
+		detail: "github://repos/omp-web",
+		icon: "mcp",
+		server: "github",
+	},
+];
+
+/** The `@` popup's integration rows, as accepting each one inserts its SDK mention URL. */
+export const integrationMentionItems: AcItem[] = screenIntegrationMentions.map((entry) => ({
+	label: entry.label,
+	detail: entry.server ? `${entry.server} · ${entry.detail}` : entry.detail,
+	apply: `${entry.url} `,
+}));
 
 /** Files of the omp-web checkout as the session's `list_files` lists them (the demo's @-file completer). */
 export const repoFiles: string[] = [

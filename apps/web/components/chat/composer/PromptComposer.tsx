@@ -45,6 +45,15 @@ import {
 	validateImage,
 } from "../../../prompt/paste";
 import { importTextAttachment, type TextAttachment } from "../../../prompt/attachments";
+import {
+	type DraftIntegrationMention,
+	integrationMentionsInDraft,
+	removeIntegrationMention,
+} from "../../../prompt/mention-integrations";
+import {
+	integrationMentionEntries,
+	loadIntegrationMentions,
+} from "../../../store/mention-integrations";
 import { droppedFiles, fileDragDepth, setDroppedFiles } from "../../../prompt/file-drop";
 import { settingValue } from "../../../store/settings";
 import { ArrowRightIcon, CameraIcon, HistoryIcon, PaperclipIcon, XIcon } from "../../ui/icons";
@@ -53,6 +62,7 @@ import { enterSends } from "../../../prompt/enter-key";
 import { compactComposer, registerAttachPicker } from "../../../prompt/compact-composer";
 import { keepComposerFocus } from "./PromptActions";
 import { AttachmentChip } from "./AttachmentChip";
+import { IntegrationMentionChip } from "./IntegrationMentionChip";
 import { AutocompletePopup } from "./AutocompletePopup";
 import { PromptHistoryPicker } from "./PromptHistoryPicker";
 import type { PromptAutocomplete } from "./usePromptAutocomplete";
@@ -288,6 +298,14 @@ export const PromptComposer: Component<PromptComposerProps> = (props) => {
 		persist(props.message(), images(), next);
 	};
 
+	/** Take one tool mention out of the draft, keeping the rest of the text as written. */
+	const removeMention = (mention: DraftIntegrationMention): void => {
+		const next = removeIntegrationMention(props.message(), mention);
+		props.setMessage(next);
+		persist(next, images(), files());
+		requestAnimationFrame(() => textarea.focus());
+	};
+
 	const addImages = (files: Array<{ data: string; mimeType: string }>, label: string): void => {
 		const valid: ImageArg[] = [];
 		for (const f of files) {
@@ -426,6 +444,17 @@ export const PromptComposer: Component<PromptComposerProps> = (props) => {
 	const showFold = () =>
 		!props.textOnly && shouldFoldPaste(props.message(), pasteThreshold()) && folded();
 	const preview = () => foldedPreview(props.message()).head;
+	// Tool mentions written as SDK URLs (`help://eval/computer`, `mcp://<uri>`)
+	// get a chip in the attachment tray, labeled with the session's own entry.
+	const draftMentions = createMemo(() =>
+		props.textOnly ? [] : integrationMentionsInDraft(props.message(), integrationMentionEntries()),
+	);
+	// A restored draft or a paste can carry a mention URL before the @
+	// completion ever ran; load the labels the tray needs.
+	createEffect(() => {
+		if (props.textOnly || !props.message().includes("://")) return;
+		void loadIntegrationMentions();
+	});
 
 	return (
 		<>
@@ -474,6 +503,18 @@ export const PromptComposer: Component<PromptComposerProps> = (props) => {
 								attachment={attachment}
 								unsaved={unsaved().has(attachment.id)}
 								onRemove={() => addFiles(files().filter((x) => x.id !== attachment.id))}
+							/>
+						)}
+					</For>
+				</div>
+			</Show>
+			<Show when={draftMentions().length > 0}>
+				<div class="attachment-tray" role="group" aria-label="Tool mentions">
+					<For each={draftMentions()}>
+						{(mention) => (
+							<IntegrationMentionChip
+								mention={mention.entry}
+								onRemove={() => removeMention(mention)}
 							/>
 						)}
 					</For>

@@ -16,7 +16,7 @@ import { addCalls, answerCommands, type CallHandlers } from "./session";
 import { upsertRosterEntry } from "./fixtures/command-bus";
 import { appSessions, appWorkspaceSessions } from "./fixtures/app-sessions";
 import { daemonCommands, daemonsPatch } from "./fixtures/activities";
-import { repoFiles, screenPredictions } from "./fixtures/composer";
+import { repoFiles, screenIntegrationMentions, screenPredictions } from "./fixtures/composer";
 import {
 	btwCalls,
 	compactionSnapshotReady,
@@ -344,6 +344,7 @@ function sessionCalls(): CallHandlers {
 			};
 		},
 		getToolSchemas: () => sessionTools,
+		getIntegrationMentions: () => ({ entries: screenIntegrationMentions }),
 		getPromptCacheStatus: () => promptCacheFixture("warm"),
 		getQueuedMessages: () => ({ steering: [], followUp: [] }),
 		// A `/compact` sent with the follow-up key mid-turn: the demo has no compaction to run, so it is accepted and nothing queues.

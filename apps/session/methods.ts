@@ -1,4 +1,5 @@
 import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
+import { IntegrationsMentionSource } from "@oh-my-pi/pi-coding-agent/autocomplete/mentions/sources/integrations";
 import { getBlobsDir } from "@oh-my-pi/pi-utils";
 import { toolWireSchema } from "@oh-my-pi/pi-ai/utils/schema";
 import { formatModelSelectorValue } from "@oh-my-pi/pi-coding-agent/config/model-selector";
@@ -25,6 +26,7 @@ import {
 import { resolveRoleModelFull } from "@oh-my-pi/pi-coding-agent/session/role-models";
 import { cfgTaskAgentModelOverrides } from "@oh-my-pi/pi-coding-agent/task/settings";
 import type {
+	IntegrationMentionEntry,
 	ModelBrowserEntry,
 	ModelLockReason,
 	QueuedCommandRef,
@@ -234,6 +236,32 @@ export interface WebMethods {
 }
 
 export function createWebMethods(deps: WebMethodsDeps): WebMethods {
+	/**
+	 * The `@` completion rows of the session's integration mention source: the
+	 * mentionable eval preludes (`@computer`, `@browser`) and every connected MCP
+	 * resource whose catalog is loaded (`@int:`). Ordered by the SDK source with
+	 * an empty query: preludes first, then resources server by server. A catalog
+	 * still loading is warmed for the next call, never waited on here.
+	 */
+	const integrationMentions = (entry: SessionEntry): IntegrationMentionEntry[] => {
+		const source = new IntegrationsMentionSource({ manager: () => entry.mcpManager });
+		const result = source.querySync({
+			trigger: "@",
+			prefix: "@int:",
+			query: "",
+			rawBody: "int:",
+			syntaxLock: "integrations",
+		});
+		source.warm();
+		return result.items.map((item) => ({
+			url: item.insertText,
+			label: item.label,
+			detail: item.description ?? "",
+			icon: item.pickerItem.icon ?? "mcp",
+			...(item.state !== undefined ? { server: item.state } : {}),
+		}));
+	};
+
 	/** In-flight user bash/python calls (idle suppression, R11); wrapper counters
 	 *  around METHODS rows. */
 	let inFlightBash = 0;
@@ -890,6 +918,7 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 		applyModelPreset: async (entry, a) => graph.applyModelPreset(entry, a[0] as string),
 		deleteModelPreset: async (entry, a) => graph.deleteModelPreset(entry, a[0] as string),
 		getModelMentions: async (entry) => graph.getModelMentions(entry),
+		getIntegrationMentions: async (entry) => ({ entries: integrationMentions(entry) }),
 		setAutoCompaction: async (entry, a) => {
 			entry.session.setAutoCompactionEnabled(a[0] as boolean);
 		},
