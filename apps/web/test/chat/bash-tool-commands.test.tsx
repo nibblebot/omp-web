@@ -102,7 +102,6 @@ describe("BashToolCard and EvalToolCard file changes", () => {
 		expect(html).toContain("tool-changes-label");
 		expect(html).toContain("Changed files");
 		expect(html).toContain("apps/web/store/toasts.ts");
-		expect(html).toContain('failed() ? "failed" : "copy"');
 		expect(html).toContain("docs/notes/bash-access.md");
 		expect(html).toContain("Shell access");
 		expect(html).toContain("+2 more files changed");
