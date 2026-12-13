@@ -84,6 +84,7 @@ function setup(options: Options = {}) {
 		sessionManager: {
 			getSessionId: () => "sess-abort",
 			getBranch: () => branch,
+			getEntries: () => [],
 		},
 		buildTranscriptSessionContext: () => ({ messages: [] }),
 		subscribe: () => () => undefined,
