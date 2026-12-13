@@ -11,12 +11,14 @@ import {
 import {
 	closePlugin,
 	openPlugin,
+	PLUGIN_RESTART_NOTE,
 	pluginDetail,
 	pluginMetaLine,
 	pluginSummaries,
 	pluginsError,
 	pluginsLoading,
 	refreshPlugins,
+	sessionsRunning,
 } from "../../../store/plugins";
 import { SettingToggle } from "../controls/SettingToggle";
 import { SettingsGroup } from "../SettingsGroup";
@@ -68,6 +70,9 @@ export const PluginsTab: Component = () => {
 				"no" or empty, and custom panels do not appear. Tools, hooks, commands, and skills work
 				normally.
 			</p>
+			<Show when={sessionsRunning()}>
+				<p class="integrations-hint">{PLUGIN_RESTART_NOTE}</p>
+			</Show>
 			<Show when={pluginsError() && selected() === null}>
 				<div class="settings-note">{pluginsError()}</div>
 			</Show>

@@ -24,6 +24,24 @@ export default [
 				render: () => <PluginsTab />,
 			},
 			{
+				name: "Restart note",
+				description:
+					"With a running session attached, the tab notes that enabling or disabling a plugin applies to new sessions: running sessions keep the plugin they loaded until restart.",
+				seed: () => {
+					answerCalls({ listPlugins: () => pluginSummaries, getPluginConfig: () => pluginDetail });
+					setState("sessionRoster", [
+						{
+							workspaceId: "sess_09a41c",
+							name: "Usage status",
+							cwd: "/repos/omp-web",
+							project: "omp-web",
+							status: "ready",
+						},
+					]);
+				},
+				render: () => <PluginsTab />,
+			},
+			{
 				name: "Status bars",
 				description:
 					"The attached session shows a plugin status line: a Status Bars group lists it under the heading the bar shows, with its current text and a toggle that hides it in this browser.",

@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js";
 import type { PluginDetail, PluginSettingValue, PluginSummary } from "#lib/wire/protocol";
-import { fleetSettingsActive, state } from "../state";
+import { fleetSettingsActive, hasLiveSession, isSessionDead, state } from "../state";
 import { authedFetch } from "./auth";
 import { trust } from "./integrations";
 import { ctlError } from "./settings";
@@ -12,6 +12,20 @@ import { call } from "./transport";
  * Enabling a plugin runs its code with session permissions, so enable is
  * trust-gated exactly like installs in the Extensions dialog.
  */
+
+/**
+ * The SDK's own note from Settings -> Plugins: the enable toggle changes what
+ * new sessions load, and a running session keeps its current plugin until it
+ * restarts. The tab shows it while any session runs (the wording mirrors
+ * `ui/overlays/plugins/settings.tsx` in the SDK).
+ */
+export const PLUGIN_RESTART_NOTE =
+	"Enable or disable a plugin; running sessions keep it until restart.";
+
+/** True while a session runs: the attached one, or a fleet row that is not asleep or dead. */
+export function sessionsRunning(): boolean {
+	return hasLiveSession() || state.sessionRoster.some((entry) => !isSessionDead(entry));
+}
 
 /** Row meta line, e.g. "Enabled · npm · v1.2.0". The version is omitted when absent. */
 export function pluginMetaLine(plugin: PluginSummary): string {

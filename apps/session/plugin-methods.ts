@@ -2,6 +2,8 @@
  * Installed-plugin RPCs for an attached session. A fresh PluginManager per call:
  * its config cache is per instance, so a long-lived one would go stale against
  * the lock file. Writes are serialized so concurrent edits cannot interleave.
+ * Writes only persist the lock file: a running session keeps the plugin set it
+ * loaded until it restarts, so every answer describes the next session's view.
  */
 
 import { PluginManager } from "@oh-my-pi/pi-coding-agent/extensibility/plugins";
