@@ -246,6 +246,9 @@ export const NEXT_SESSION_PATHS: Readonly<Record<string, true>> = {
 	// Read once at construction (sdk.ts:3263) and handed to the session's MCPManager
 	// (sdk.ts:3303,3359); no listener.
 	"mcp.idleStopMinutes": true,
+	// Read once into mcpDiscoverOptions (sdk.ts:3299) at construction and kept by the
+	// session's MCPManager for reloads (mcp/manager.ts:922,1009,1046); no listener.
+	"mcp.allowedServers": true,
 	// Read by startup/new-session discovery only (discovery/custom-context-files.ts:36); the
 	// SDK's own description says "Start a new session to load them" (session/context-settings.ts:60).
 	"contextFiles.extra": true,
@@ -427,7 +430,7 @@ function agentNameSuggestions(): string[] {
  * Wire item for a web-owned row (lib/sdk-settings/web-setting-rows.ts). It reads value,
  * source and scope through settingView like an SDK row, so reset, search and the write
  * path need nothing special. A number edits as text for an older client; a name-to-value
- * record edits as JSON there.
+ * record edits as JSON there; a list edits as a JSON list; a boolean as a switch.
  */
 function webRowToItem(
 	row: WebSettingRow,
@@ -451,26 +454,33 @@ function webRowToItem(
 		view,
 	};
 	const control = row.control;
-	if (control.kind === "number") {
-		const { min, max, minExclusive, step, placeholder } = control;
-		return {
-			...base,
-			type: "text",
-			secret: false,
-			range: { min, max, ...(minExclusive ? { minExclusive } : {}), step, placeholder },
-		};
+	switch (control.kind) {
+		case "number": {
+			const { min, max, minExclusive, step, placeholder } = control;
+			return {
+				...base,
+				type: "text",
+				secret: false,
+				range: { min, max, ...(minExclusive ? { minExclusive } : {}), step, placeholder },
+			};
+		}
+		case "boolean":
+			return { ...base, type: "boolean" };
+		case "list":
+			return { ...base, type: "list" };
+		case "keyedValues":
+			return {
+				...base,
+				type: "record",
+				keyedValues: {
+					keyLabel: control.keyLabel,
+					keySuggestions: control.keySource === "agents" ? [...agentNameSuggestions()] : [],
+					valueLabel: control.valueLabel,
+					valuePlaceholder: control.valuePlaceholder,
+					valueOptions: control.valueOptions.map((option) => ({ ...option })),
+				},
+			};
 	}
-	return {
-		...base,
-		type: "record",
-		keyedValues: {
-			keyLabel: control.keyLabel,
-			keySuggestions: [...agentNameSuggestions()],
-			valueLabel: control.valueLabel,
-			valuePlaceholder: control.valuePlaceholder,
-			valueOptions: control.valueOptions.map((option) => ({ ...option })),
-		},
-	};
 }
 
 /** SDK gate for a row. WEB_TRUE_CONDITIONS forces the terminal probes true for the web client. */

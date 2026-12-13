@@ -161,6 +161,8 @@ export const LIVE_SETTING_TRACE: Readonly<Record<string, string>> = {
 	"compaction.methodOrder": "session/session-maintenance.ts:900-902",
 	"compaction.thresholdPercent": "session/session-maintenance.ts:3756",
 	"compaction.thresholdTokens": "session/session-maintenance.ts:3756",
+	"compaction.summaryMaxTokens":
+		"session/session-maintenance.ts:900 (policy per compaction); pi-agent-core/src/compaction/compaction.ts:247,942",
 	"compaction.handoffSaveToDisk": "session/compaction/handoff.ts:178",
 	"compaction.handoffTimeoutSeconds": "session/compaction/handoff.ts:99",
 	"compaction.remoteStreamingV2Enabled": "pi-agent-core/src/compaction/compaction.ts:283",
@@ -190,6 +192,7 @@ export const LIVE_SETTING_TRACE: Readonly<Record<string, string>> = {
 	"sharpshooter.model": "sharpshooter/extract.ts:178",
 	"autolearn.enabled": "autolearn/controller.ts:114",
 	"autolearn.autoContinue": "autolearn/controller.ts:130",
+	"autolearn.maxTurns": "sdk.ts:1966 (read live at :1822, per capture run)",
 	"mnemopi.dbPath": "mnemopi/config.ts:74; session/session-memory.ts:153-154",
 	"mnemopi.bank": "mnemopi/config.ts:81; session/session-memory.ts:153-154",
 	"mnemopi.scoping": "mnemopi/config.ts:76; session/session-memory.ts:153-154",
@@ -273,6 +276,10 @@ export const LIVE_SETTING_TRACE: Readonly<Record<string, string>> = {
 	"eval.autoProvision": "eval/js/executor.ts:128",
 	"eval.tools.enabled": "task/eval-tools.ts:78 (evalToolsEnabled; used 89,112,153)",
 	"eval.workpool.freshAgents": "task/workpool.ts:144",
+	"eval.envPassthrough.names":
+		"eval/py/runtime.ts:185,194 (envPassthroughKey); eval/py/executor.ts:356-361 (kernel whose key changed restarts)",
+	"eval.envPassthrough.prefixes":
+		"eval/py/runtime.ts:185,194 (envPassthroughKey); eval/py/executor.ts:356-361 (kernel whose key changed restarts)",
 	"python.kernelMode": "eval/py/index.ts:54; session/eval-runner.ts:84",
 	"python.interpreter":
 		"eval/py/index.ts:23 (+executor.ts:445-447 kernel key includes interpreter); session/eval-runner.ts:85",
@@ -306,6 +313,7 @@ export const LIVE_SETTING_TRACE: Readonly<Record<string, string>> = {
 	"find.timeoutMs": "tools/jfind/index.ts:146",
 	"debug.enabled": "tools/settings.ts:1563; sdk.ts:6183",
 	"launch.enabled": "tools/settings.ts:1572; sdk.ts:6183",
+	"launch.ownerNotifications": "launch/services.ts:147 (each service start)",
 	"speechgen.enabled": "tools/settings.ts:1584; sdk.ts:6183,4443",
 	"generate_image.enabled": "tools/settings.ts:1583; sdk.ts:6183,4440",
 	"computer.enabled": "session/agent-session.ts:3825",
@@ -412,6 +420,7 @@ export const LIVE_SETTING_TRACE: Readonly<Record<string, string>> = {
 	"task.softRequestBudget": "task/executor.ts:271",
 	"task.softRequestBudgetNotice": "task/executor.ts:274",
 	"task.maxEffort": "task/executor.ts:5838-5839",
+	"task.maxEffortByModel": "task/settings.ts:747-753; task/executor.ts:5839 (per spawn)",
 	"task.prewalk": "task/executor.ts:5942",
 	"task.perCallModel": "task/structured-subagent.ts:356; task/index.ts:925; tools/eval.ts:274",
 	"task.perCallModelAllow": "task/model-approval.ts:154",

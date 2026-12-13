@@ -30,6 +30,7 @@ import {
 	settingsWebUiSections,
 } from "../../fixtures/overlays";
 import { answerCalls } from "../../session";
+import { sessionSettingsModel } from "../../fixtures/settings";
 import { defineStory } from "../../registry";
 
 export default [
@@ -47,6 +48,21 @@ export default [
 				seed: () => {
 					answerCalls({
 						getSettings: () => settingsModelCurrentSession,
+						getModelBrowser: () => modelInfos,
+					});
+					setState("modelBrowser", modelInfos);
+					setState("modelRoleCatalog", modelRoleCatalog);
+					setState("thinkingSelectors", ["off", "minimal", "low", "medium", "high", "xhigh"]);
+				},
+				render: (ctx) => <SettingsSheet onClose={ctx.close} />,
+			},
+			{
+				name: "Web-owned rows",
+				description:
+					"SDK settings without UI metadata as generated rows: the compaction summary budget, auto-learn capture limit, eval environment pass-through lists, MCP allow-list, per-model effort ceiling and service owner notifications.",
+				seed: () => {
+					answerCalls({
+						getSettings: () => sessionSettingsModel(),
 						getModelBrowser: () => modelInfos,
 					});
 					setState("modelBrowser", modelInfos);

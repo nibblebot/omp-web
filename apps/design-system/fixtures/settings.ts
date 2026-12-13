@@ -51,12 +51,14 @@ function webRow(path: string, value: unknown): SettingsItem {
 			range: { min, max, ...(minExclusive ? { minExclusive } : {}), step, placeholder },
 		});
 	}
+	if (control.kind === "boolean") return live({ ...base, type: "boolean" });
+	if (control.kind === "list") return live({ ...base, type: "list" });
 	return live({
 		...base,
 		type: "record",
 		keyedValues: {
 			keyLabel: control.keyLabel,
-			keySuggestions: bundledAgents,
+			keySuggestions: control.keySource === "agents" ? bundledAgents : [],
 			valueLabel: control.valueLabel,
 			valuePlaceholder: control.valuePlaceholder,
 			valueOptions: control.valueOptions.map((option) => ({ ...option })),
@@ -692,6 +694,7 @@ const sessionSettingsTabs: SettingsTab[] = [
 							{ value: "95", label: "95%", description: "Near context limit" },
 						],
 					}),
+					webRow("compaction.summaryMaxTokens", undefined),
 				],
 			},
 			{
@@ -761,6 +764,7 @@ const sessionSettingsTabs: SettingsTab[] = [
 						value: false,
 						type: "boolean",
 					}),
+					webRow("autolearn.maxTurns", 10),
 				],
 			},
 		],
@@ -883,6 +887,8 @@ const sessionSettingsTabs: SettingsTab[] = [
 						value: true,
 						type: "boolean",
 					}),
+					webRow("eval.envPassthrough.names", ["MY_API_TOKEN"]),
+					webRow("eval.envPassthrough.prefixes", ["MY_APP_"]),
 				],
 			},
 		],
@@ -915,6 +921,7 @@ const sessionSettingsTabs: SettingsTab[] = [
 						value: true,
 						type: "boolean",
 					}),
+					webRow("launch.ownerNotifications", true),
 				],
 			},
 			{
@@ -955,6 +962,7 @@ const sessionSettingsTabs: SettingsTab[] = [
 						value: true,
 						type: "boolean",
 					}),
+					webRow("mcp.allowedServers", ["github"]),
 					live({
 						path: "mcp.renderMarkdownResults",
 						label: "MCP Markdown Results",
@@ -1018,6 +1026,7 @@ const sessionSettingsTabs: SettingsTab[] = [
 						type: "boolean",
 					}),
 					webRow("task.agentPrewalkAuto", {}),
+					webRow("task.maxEffortByModel", { "gpt-5": "medium" }),
 				],
 			},
 			{

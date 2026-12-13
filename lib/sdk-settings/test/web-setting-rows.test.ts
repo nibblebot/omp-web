@@ -157,6 +157,168 @@ describe("web-owned settings rows", () => {
 		expect(find("task.agentPrewalkAuto")?.item.changed).toBe(false);
 	});
 
+	test("the settings without SDK ui sit in their tabs with the control the sheet draws", () => {
+		const summary = find("compaction.summaryMaxTokens")!;
+		expect(summary.tab.id).toBe("context");
+		expect(summary.group.name).toBe("Compaction");
+		const compactionPaths = summary.group.items.map((item) => item.path);
+		expect(compactionPaths.indexOf("compaction.summaryMaxTokens")).toBe(
+			compactionPaths.indexOf("compaction.thresholdTokens") + 1,
+		);
+		expect(summary.item.type).toBe("text");
+		expect(summary.item.range).toEqual({
+			min: 1,
+			max: 1_000_000,
+			step: 1024,
+			placeholder: "16384",
+		});
+
+		const maxTurns = find("autolearn.maxTurns")!;
+		expect(maxTurns.tab.id).toBe("memory");
+		expect(maxTurns.group.name).toBe("Auto-Learn");
+		expect(maxTurns.item.range).toEqual({ min: 1, max: 1000, step: 1, placeholder: "10" });
+
+		for (const path of ["eval.envPassthrough.names", "eval.envPassthrough.prefixes"]) {
+			const env = find(path)!;
+			expect({ path, tab: env.tab.id, group: env.group.name, type: env.item.type }).toEqual({
+				path,
+				tab: "shell",
+				group: "Eval & Runtimes",
+				type: "list",
+			});
+		}
+		const evalPaths = find("eval.envPassthrough.names")!.group.items.map((item) => item.path);
+		expect(evalPaths.indexOf("eval.envPassthrough.names")).toBe(
+			evalPaths.indexOf("python.interpreter") + 1,
+		);
+		expect(evalPaths.indexOf("eval.envPassthrough.prefixes")).toBe(
+			evalPaths.indexOf("eval.envPassthrough.names") + 1,
+		);
+
+		const allowed = find("mcp.allowedServers")!;
+		expect(allowed.tab.id).toBe("tools");
+		expect(allowed.group.name).toBe("Discovery & MCP");
+		expect(allowed.item.type).toBe("list");
+
+		const effort = find("task.maxEffortByModel")!;
+		expect(effort.tab.id).toBe("tasks");
+		expect(effort.group.name).toBe("Subagents");
+		const subagentPaths = effort.group.items.map((item) => item.path);
+		expect(subagentPaths.indexOf("task.maxEffortByModel")).toBe(
+			subagentPaths.indexOf("task.maxEffort") + 1,
+		);
+		expect(effort.item.type).toBe("record");
+		expect(effort.item.keyedValues?.keySuggestions).toEqual([]);
+		expect(effort.item.keyedValues?.valueOptions.map((option) => option.value)).toEqual([
+			"minimal",
+			"low",
+			"medium",
+			"high",
+			"xhigh",
+			"max",
+		]);
+
+		const owner = find("launch.ownerNotifications")!;
+		expect(owner.tab.id).toBe("tools");
+		expect(owner.group.name).toBe("Available Tools");
+		expect(owner.item.type).toBe("boolean");
+		const toolsPaths = owner.group.items.map((item) => item.path);
+		expect(toolsPaths.indexOf("launch.ownerNotifications")).toBe(
+			toolsPaths.indexOf("launch.enabled") + 1,
+		);
+	});
+
+	test("the new rows read values, sources and effects through the common view", () => {
+		const settings = Settings.instance;
+		lookup("compaction.summaryMaxTokens")!.set(settings, 32768);
+		const summary = find("compaction.summaryMaxTokens")!.item;
+		expect(summary.value).toBe(32768);
+		expect(summary.changed).toBe(true);
+		expect(summary.view).toMatchObject({ source: "global", canUnset: true, effect: "live" });
+
+		lookup("eval.envPassthrough.names")!.set(settings, ["MY_TOKEN"]);
+		expect(find("eval.envPassthrough.names")?.item.value).toEqual(["MY_TOKEN"]);
+		expect(find("eval.envPassthrough.names")?.item.view?.effect).toBe("live");
+
+		lookup("mcp.allowedServers")!.set(settings, ["github"]);
+		const allowed = find("mcp.allowedServers")!.item;
+		expect(allowed.value).toEqual(["github"]);
+		expect(allowed.view?.effect).toBe("next-session");
+
+		lookup("task.maxEffortByModel")!.set(settings, { "gpt-5": "medium" });
+		expect(find("task.maxEffortByModel")?.item.value).toEqual({ "gpt-5": "medium" });
+
+		lookup("launch.ownerNotifications")!.set(settings, false);
+		const owner = find("launch.ownerNotifications")!.item;
+		expect(owner.value).toBe(false);
+		expect(owner.changed).toBe(true);
+
+		for (const path of [
+			"compaction.summaryMaxTokens",
+			"eval.envPassthrough.names",
+			"mcp.allowedServers",
+			"task.maxEffortByModel",
+			"launch.ownerNotifications",
+		])
+			lookup(path)!.unset(settings);
+	});
+
+	test("the new rows refuse a bad value before any write", () => {
+		for (const good of [1, "16384", 512_000])
+			expect(coerceSettingValue("compaction.summaryMaxTokens", good)).toBe(Number(good));
+		for (const bad of [0, -1, 1_000_001, "", "abc", "NaN", null, true, [1024]])
+			expect(() => coerceSettingValue("compaction.summaryMaxTokens", bad)).toThrow(
+				"Invalid compaction.summaryMaxTokens",
+			);
+
+		expect(coerceSettingValue("autolearn.maxTurns", "10")).toBe(10);
+		for (const bad of [0, 1001, "", "abc", null, true])
+			expect(() => coerceSettingValue("autolearn.maxTurns", bad)).toThrow(
+				"Invalid autolearn.maxTurns",
+			);
+
+		expect(coerceSettingValue("eval.envPassthrough.names", '["A"," B "," "]')).toEqual(["A", "B"]);
+		expect(coerceSettingValue("eval.envPassthrough.prefixes", [])).toEqual([]);
+		for (const bad of ["not json", "{}", null, 3, [1], [true]])
+			expect(() => coerceSettingValue("eval.envPassthrough.names", bad)).toThrow();
+
+		expect(coerceSettingValue("mcp.allowedServers", '[" github ","","fs"]')).toEqual([
+			"github",
+			"fs",
+		]);
+		for (const bad of ["not json", {}, null, [1]])
+			expect(() => coerceSettingValue("mcp.allowedServers", bad)).toThrow();
+
+		expect(
+			coerceSettingValue("task.maxEffortByModel", {
+				" gpt-5 ": "high",
+				claude: "med",
+				gemini: "min",
+			}),
+		).toEqual({
+			"gpt-5": "high",
+			claude: "medium",
+			gemini: "minimal",
+		});
+		expect(coerceSettingValue("task.maxEffortByModel", {})).toEqual({});
+		for (const bad of [
+			{ "gpt-5": "persistent" },
+			{ "gpt-5": "MEDIUM" },
+			{ "gpt-5": "tiny" },
+			{ "gpt-5": "" },
+			{ "": "medium" },
+			{ "gpt-5": 3 },
+			"not json",
+			[],
+			null,
+		])
+			expect(() => coerceSettingValue("task.maxEffortByModel", bad)).toThrow();
+
+		expect(coerceSettingValue("launch.ownerNotifications", "false")).toBe(false);
+		for (const bad of ["on", 1, null, {}])
+			expect(() => coerceSettingValue("launch.ownerNotifications", bad)).toThrow();
+	});
+
 	test("webSettingRow answers only for web-owned paths", () => {
 		expect(webSettingRow("find.hitThreshold")?.control.kind).toBe("number");
 		expect(webSettingRow("find.verifyModel")).toBeUndefined();
