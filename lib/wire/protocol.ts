@@ -1115,7 +1115,14 @@ export type WebMethodName =
 	| "getJobDetail"
 	| "getPromptCacheStatus"
 	| "cancelJob"
-	| "getShellVisualization";
+	| "getShellVisualization"
+	// Scheduled prompts (`/schedule`) and named secrets (`/secrets`), the terminal UI's
+	// session controls over the SDK's PromptScheduler and secret APIs.
+	| "getScheduledPrompts"
+	| "cancelScheduledPrompt"
+	| "getSecrets"
+	| "addNamedSecret"
+	| "removeNamedSecret";
 
 /**
  * Methods that change no session state. The session skips the post-mutation
@@ -1205,6 +1212,10 @@ export const READ_ONLY_METHODS: Readonly<Partial<Record<WebMethodName, true>>> =
 	// or a new `predictNextMessage` asks.
 	predictionShown: true,
 	predictionAccepted: true,
+	// The two `/schedule` and `/secrets` lists: reads answer the session's pending prompts and secret
+	// references, so a parked one re-posts against the attached session.
+	getScheduledPrompts: true,
+	getSecrets: true,
 };
 
 /**
@@ -2738,6 +2749,76 @@ export interface PromptCacheStatusReply {
 	status: PromptCacheStatusDto | null;
 	brief?: [string, string];
 	details?: PromptCacheDetailRowDto[];
+}
+
+/**
+ * One prompt the terminal UI scheduled with `/schedule`, as the browser lists it.
+ * Scheduling itself stays terminal-only; the web lists pending prompts and cancels them.
+ * `dueAt` follows the session's clock (`now` on {@link ScheduledPromptsDto}), not the browser's.
+ */
+export interface ScheduledPromptDto {
+	/** Session-unique number `/schedule cancel` takes. */
+	id: number;
+	/** The prompt text, sent as a normal user turn when due. */
+	text: string;
+	/** Epoch ms the prompt is sent at. */
+	dueAt: number;
+	/** Epoch ms the prompt was scheduled at. */
+	createdAt: number;
+}
+
+/** `getScheduledPrompts` (read-only, no args): the attached session's pending prompts, soonest first. */
+export interface ScheduledPromptsDto {
+	prompts: ScheduledPromptDto[];
+	/** Epoch ms the answer was built, so a countdown starts from the session's clock. */
+	now: number;
+}
+
+/** `cancelScheduledPrompt` args `[number | "all"]` answer: how many pending prompts were dropped, 0 when none matched. */
+export interface ScheduledPromptCancelDto {
+	cancelled: number;
+}
+
+/** One saved secret's metadata; its value never crosses the wire. */
+export interface SavedSecretDto {
+	/** Canonical `@s:` reference, without the prefix. */
+	id: string;
+	createdAt: number;
+	updatedAt: number;
+}
+
+/** One session-only secret: shown as `#n`, removed as `rm #n`. Its value never crosses the wire. */
+export interface SessionSecretDto {
+	n: number;
+}
+
+/** `getSecrets` (read-only, no args): saved and session-only secret references, never values. */
+export interface SecretsDto {
+	saved: SavedSecretDto[];
+	/** Numbered session-only secrets, in number order. */
+	session: SessionSecretDto[];
+	/** True when new writes are sealed with the OS keychain; false when stored in `agent.db` as it is. */
+	encrypted: boolean;
+	/** Whether `secrets.enabled` lets this session add a secret now (off disables entry, not listing). */
+	canAdd: boolean;
+}
+
+/** `addNamedSecret` args `[name, value, { overwrite? }]`: saved, or refused until the caller confirms replacing a different value. */
+export type AddNamedSecretResultDto =
+	/** The value is saved and active in this session. */
+	| { status: "saved"; id: string; active: true; encrypted: boolean }
+	/** The value is saved but the session could not authorize it (the TUI's "saved, but not activated"). */
+	| { status: "saved"; id: string; active: false; encrypted: boolean }
+	/** A saved secret with this canonical id holds a different value; call again with `overwrite: true` to replace it. */
+	| { status: "exists"; id: string };
+
+/** `removeNamedSecret` args `[name | "#n"]` answer: which reference was removed; a miss is a nack with the reason. */
+export interface RemoveNamedSecretResultDto {
+	removed: "saved" | "session";
+	/** Canonical `@s:` id for a saved secret. */
+	id?: string;
+	/** Number of a removed session-only secret. */
+	n?: number;
 }
 
 /** Tone of a visualized shell token (the SDK's shell-viz style tokens mapped onto the TUI renderer's palette); a token with no tone is plain text. */

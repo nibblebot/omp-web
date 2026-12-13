@@ -127,6 +127,7 @@ import type { CallbackEnvelope } from "#lib/wire/callback-protocol";
 import { createSessionControl, type SessionControl } from "./session-control";
 import { setOnFrameTap, setOnHistoryTap, streamingPrimeFrames } from "./client-delivery";
 import { settingWriteReloadsHistory, transcriptHistoryFrames } from "./transcript-history";
+import { startScheduledPrompts } from "./schedule-secrets-methods";
 import { initSdkTuiGlobals } from "./sdk-tui-globals";
 import { initSettings } from "./settings-boot";
 import { pinModelRoles } from "./model-role-pin";
@@ -1373,6 +1374,10 @@ if (autoDecision.kind === "refuse") {
 } else if (autoDecision.kind === "start") {
 	void startCollabForEntry(bootEntry, autoDecision.relayUrl, autoDecision.access);
 }
+// Only a host that can show the turn arms the SDK's `/schedule` timers. The boot transcript
+// is settled by now (the --resume switch included), so overdue prompts from a resumed session
+// fire here and prompts scheduled elsewhere keep firing while this session runs.
+startScheduledPrompts(bootEntry.session);
 resolveBootReady();
 void bootReadiness(bootEntry);
 

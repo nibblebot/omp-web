@@ -1728,3 +1728,81 @@ button.picker-row.kbd-active {
 		max-height: min(70dvh, 520px);
 	}
 }
+
+/* /schedule: pending prompt rows, each with a two-click cancel, and a cancel-all row. */
+.schedule-list {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+}
+.schedule-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	gap: var(--space-1) var(--space-3);
+	align-items: start;
+	padding: var(--space-2);
+	border: 1px solid var(--border);
+	border-radius: var(--r-md);
+}
+.schedule-row-head {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-2);
+	align-items: baseline;
+}
+.schedule-row-preview {
+	grid-column: 1;
+	overflow-wrap: anywhere;
+}
+.schedule-row > button {
+	grid-column: 2;
+	grid-row: 1 / span 2;
+	align-self: center;
+}
+.schedule-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: var(--space-2);
+}
+.schedule-empty {
+	color: var(--muted);
+}
+
+/* /secrets: reference rows and the add form whose value field is the only value entry. */
+.secrets-dialog .msg-notice {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-2);
+	align-items: center;
+}
+.secrets-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-2);
+	padding: var(--space-1) 0;
+	border-bottom: 1px solid var(--border);
+}
+.secrets-row > button {
+	margin-left: auto;
+}
+.secrets-empty {
+	color: var(--muted);
+}
+.secrets-add {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+	border-top: 1px solid var(--border);
+	padding-top: var(--space-3);
+}
+.secrets-form {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+}
+.secrets-field {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-1);
+}

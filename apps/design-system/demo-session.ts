@@ -28,6 +28,7 @@ import { browserEntries, fast, heavy, shared } from "./fixtures/models";
 import { contextBreakdown, modelInfos, modelRoleCatalog, sessionTools } from "./fixtures/overlays";
 import { projectCommands } from "./fixtures/roster-seed";
 import { promptCacheFixture } from "./fixtures/prompt-cache";
+import { scheduleSecretCalls } from "./fixtures/schedule-secrets";
 import { shellVizOfCommand, shellVizReplayAt, shellVizRetry } from "./fixtures/shell-viz";
 import { newWorkspaceCommands } from "./fixtures/new-workspace";
 import { SCREEN_SESSION_ID, SCREEN_WORKSPACE_ID, screenSubagents } from "./fixtures/screen";
@@ -594,6 +595,7 @@ export function answerDemoSession(): void {
 		...sessionCalls(),
 		...resumeCalls(),
 		...turnCalls(),
+		...scheduleSecretCalls(),
 	});
 	answerCommands({
 		...projectCommands,

@@ -10,6 +10,8 @@ import type * as ShortcutsModule from "../components/app/ShortcutsDialog";
 import type * as SessionDetailsModule from "../components/fleet/session/SessionDetailsDialog";
 import type * as WorktreeSessionsModule from "../components/fleet/sidebar/WorktreeSessionsDialog";
 import type * as IntegrationsModule from "../components/settings/integrations/IntegrationsDialog";
+import type * as ScheduleModule from "../components/chat/controls/ScheduleDialog";
+import type * as SecretsModule from "../components/chat/controls/SecretsDialog";
 import type * as RegistryModule from "../features/registry";
 import type * as ModalsModule from "../store/modals";
 import type * as StateModule from "../state";
@@ -54,6 +56,8 @@ let ShortcutsDialog: typeof ShortcutsModule.ShortcutsDialog;
 let SessionDetailsDialog: typeof SessionDetailsModule.SessionDetailsDialog;
 let WorktreeSessionsDialog: typeof WorktreeSessionsModule.WorktreeSessionsDialog;
 let IntegrationsDialog: typeof IntegrationsModule.IntegrationsDialog;
+let ScheduleDialog: typeof ScheduleModule.ScheduleDialog;
+let SecretsDialog: typeof SecretsModule.SecretsDialog;
 let activateFeatures: typeof RegistryModule.activateFeatures;
 let featureModal: typeof RegistryModule.featureModal;
 let closeSessionDetails: typeof ModalsModule.closeSessionDetails;
@@ -99,6 +103,8 @@ beforeAll(async () => {
 	({ SessionDetailsDialog } = await import("../components/fleet/session/SessionDetailsDialog"));
 	({ WorktreeSessionsDialog } = await import("../components/fleet/sidebar/WorktreeSessionsDialog"));
 	({ IntegrationsDialog } = await import("../components/settings/integrations/IntegrationsDialog"));
+	({ ScheduleDialog } = await import("../components/chat/controls/ScheduleDialog"));
+	({ SecretsDialog } = await import("../components/chat/controls/SecretsDialog"));
 	({ activateFeatures, featureModal } = await import("../features/registry"));
 	({ closeSessionDetails, closeWorktreeSessions, openSessionDetails, openWorktreeSessions } =
 		await import("../store/modals"));
@@ -217,6 +223,15 @@ describe("ModalHost", () => {
 		const registered = featureModal("plan-review");
 		expect(registered).toBeDefined();
 		expect(renderHost()).toContain(registered);
+	});
+
+	test("renders the schedule and secrets dialogs from state.modal", async () => {
+		setState("modal", "schedule");
+		renderHost();
+		expect(await renderedDialogs()).toContain(ScheduleDialog);
+		setState("modal", "secrets");
+		renderHost();
+		expect(await renderedDialogs()).toContain(SecretsDialog);
 	});
 
 	test("renders the Extensions dialog with no features active", async () => {

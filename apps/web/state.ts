@@ -351,6 +351,10 @@ export type ModalName =
 	| "compaction"
 	| "btw"
 	| "share"
+	// `/schedule` lists and cancels prompts the terminal scheduled; `/secrets`
+	// lists, adds and removes named secrets without echoing values.
+	| "schedule"
+	| "secrets"
 	// Worktree session list (chevron on a roster row): the
 	// session it lists comes from state.worktreeSessionsId.
 	| "worktree-sessions"
@@ -589,6 +593,9 @@ export const [state, setState] = createStore({
 	// Search text the Settings sheet opens with (`/settings <query>`); set
 	// alongside modal "settings" on every open, so a bare open passes "".
 	settingsQuery: "" as string,
+	// Secret name `/secrets add <name>` prefills; set on every open of the
+	// Secrets dialog, so plain `/secrets` passes "".
+	secretsName: "" as string,
 	// workspaceId the delete-workspace confirm dialog targets (worktree guard
 	// evidence or clone verified-delete).
 	deleteWorkspaceTarget: null as string | null,

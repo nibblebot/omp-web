@@ -118,6 +118,7 @@ import { createGitReviewMethods } from "./review-git";
 import { createPlanReviewMethods, exitPlanMode } from "./review-plan";
 import { createTodoMethods } from "./review-todos";
 import { createJobMethods } from "./job-methods";
+import { createScheduleSecretsMethods } from "./schedule-secrets-methods";
 import { createShellVizMethods } from "./shell-viz-methods";
 import { createPromptCacheMethods } from "./prompt-cache-methods";
 import { createMcpMethods } from "./mcp-methods";
@@ -1172,6 +1173,7 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 		...createPlanReviewMethods(),
 		...createTodoMethods(),
 		...createJobMethods(),
+		...createScheduleSecretsMethods(),
 		...createShellVizMethods({ resolveTranscriptFile }),
 		...createPromptCacheMethods(),
 		...createComposerMethods(),

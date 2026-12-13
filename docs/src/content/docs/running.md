@@ -44,6 +44,12 @@ A reply can cite what you sent with the reference the session bound at submissio
 
 A prompt written with rich text keeps the chips the composer showed: attached images, kept pastes (click to expand), model tags, skills, mentions and secrets appear inline in the user message. Images drawn as inline chips are not repeated in the thumbnail row below the text; a prompt sent without rich text keeps that row.
 
+## Scheduled prompts and saved secrets
+
+Prompts scheduled in the terminal with `/schedule <2h30m|14:05|reset> <prompt>` are kept in the session file and sent as a normal user turn when due, including when the session is resumed by omp-web. `/schedule` in the web lists them with a countdown and cancels one or all; scheduling a new prompt remains a terminal command.
+
+`/secrets` lists saved secrets (`@s:<id>`, in the OS keychain or `agent.db` when it is unavailable) and session-only ones (`#<n>`), adds one through a hidden value field, and removes either kind. A value is sent once to the session and is never shown or returned again. The Hide Secrets setting (`secrets.enabled`, Settings, Providers, Privacy; `off`, `auto` or `on`) decides whether new secrets can be added and how much the session scans.
+
 ## Agents in other omp instances
 
 With Cross-Instance Agent Messaging on (`task.crossInstance`, on by default; Settings, Tasks, Subagents), a session joins the agent mesh, as an interactive omp terminal session does. Every omp instance bound to the same directory (another web session of it, or omp in a terminal there) is listed to the model at `agent://peers`, and `agent://peers?all` lists the instances of every project; `agent://<pid>/<id>` reads one of its agents' output and writing `agent://<pid>` messages its main agent, in any project. A message from another instance shows in the transcript as an agent message from that instance's pid (`<pid>`, or `<pid>/<id>` for one of its subagents). Turning the row off leaves the mesh at once, and so does stopping the session.

@@ -9,6 +9,7 @@ import { browserUiRequests, downloadManifest, resumeListReply } from "../../fixt
 import { rosterEntry, rosterFleetState } from "../../fixtures/roster";
 import { chartScreenshot } from "../../fixtures/shared";
 import { extensionCalls } from "../../fixtures/extensions";
+import { scheduleSecretCalls } from "../../fixtures/schedule-secrets";
 import { defineStory } from "../../registry";
 
 /**
@@ -61,6 +62,27 @@ export default defineStory({
 				answerBtwHistory();
 				setState("btw", btwAnswered);
 				setState("modal", "btw");
+			},
+			render: () => <ModalHost />,
+		},
+		{
+			name: "Scheduled prompts (/schedule)",
+			description:
+				'`state.modal` is "schedule": the pending prompts the terminal scheduled, with cancel per row.',
+			seed: () => {
+				answerCalls(scheduleSecretCalls());
+				setState("modal", "schedule");
+			},
+			render: () => <ModalHost />,
+		},
+		{
+			name: "Secrets (/secrets)",
+			description:
+				'`state.modal` is "secrets": saved and session-only secret references and the hidden-value add form.',
+			seed: () => {
+				answerCalls(scheduleSecretCalls());
+				setState("secretsName", "");
+				setState("modal", "secrets");
 			},
 			render: () => <ModalHost />,
 		},

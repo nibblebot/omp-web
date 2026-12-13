@@ -2,6 +2,7 @@ import type { ImageArg } from "#lib/wire/protocol";
 import { slashBusyPolicy, type SlashCommandSource } from "#lib/wire/slash-busy";
 import { requestDangerConfirm } from "./danger-confirm";
 import { goalRouteArgs } from "./goal-dispatch";
+import { scheduleDispatch, secretsDispatch } from "./schedule-secrets-dispatch";
 import {
 	activateFeatures,
 	featureCommand,
@@ -44,6 +45,7 @@ import { openDock } from "../store/dock";
 import { forgetLearnedSkill, openIntegrations, openLearnedSkills } from "../store/integrations";
 import { askBtw, btwDispatch } from "../store/btw";
 import { downloadArchive, downloadHtml, downloadRequest, downloadText } from "../store/downloads";
+import { cancelScheduledFromCommand, removeSecretFromCommand } from "../store/schedule-secrets";
 
 export type InputMode = "enter" | "followup";
 
@@ -452,10 +454,50 @@ function btwRoute(args: string): void {
 }
 
 /**
- * Web-local slash commands: TUI-only commands that have session-method
- * equivalents (or web-native displays). Anything not in this table is sent to the agent
- * verbatim; server-side interception runs builtins/skills/extensions.
+ * `/schedule [list]` opens the pending-prompt dialog; `/schedule cancel <id>|all`
+ * cancels now, as the terminal does. Scheduling a new prompt stays terminal-only:
+ * the SDK's `/schedule <when> <prompt>` handler is TUI-only, so the web never
+ * forwards it to the model.
  */
+function scheduleRoute(args: string): void {
+	const d = scheduleDispatch(args);
+	if (d.kind === "cancel") {
+		cancelScheduledFromCommand(d.target);
+		return;
+	}
+	if (d.kind === "usage") {
+		pushNotice("error", d.message);
+		return;
+	}
+	if (d.kind === "unsupported") {
+		pushNotice(
+			"info",
+			"Scheduling a new prompt is terminal-only. /schedule lists and cancels prompts scheduled with /schedule <2h30m|14:05|reset> <prompt> in the omp terminal UI.",
+		);
+		return;
+	}
+	setState("modal", "schedule");
+}
+
+/**
+ * `/secrets [list]` opens the dialog; `add [name]` opens it with the name
+ * prefilled; `rm <name>|#<n>` removes now, as the terminal does. Secret values
+ * are only ever typed in the dialog's hidden field.
+ */
+function secretsRoute(args: string): void {
+	const d = secretsDispatch(args);
+	if (d.kind === "remove") {
+		removeSecretFromCommand(d.ref);
+		return;
+	}
+	if (d.kind === "usage") {
+		pushNotice("error", d.message);
+		return;
+	}
+	setState("secretsName", d.kind === "add" ? (d.name ?? "") : "");
+	setState("modal", "secrets");
+}
+
 export const LOCAL_COMMANDS: Record<string, (args: string) => void> = {
 	new: (args) => {
 		if (args.trim()) return pushNotice("error", "Usage: /new takes no arguments.");
@@ -575,6 +617,8 @@ export const LOCAL_COMMANDS: Record<string, (args: string) => void> = {
 	exit: () => pushNotice("info", "Close this browser tab; the session persists."),
 	quit: () => pushNotice("info", "Close this browser tab; the session persists."),
 	btw: btwRoute,
+	schedule: scheduleRoute,
+	secrets: secretsRoute,
 	goal: goalRouteArgs,
 	// `/guided-goal [rough objective]`: the session starts the SDK's hidden interview
 	// turn; the agent asks its questions in the transcript and ends with goal mode.

@@ -47,6 +47,12 @@ const CompactionDialog = lazyComponent(() =>
 const GoalDialog = lazyComponent(() =>
 	import("./components/chat/controls/GoalDialog").then((m) => m.GoalDialog),
 );
+const ScheduleDialog = lazyComponent(() =>
+	import("./components/chat/controls/ScheduleDialog").then((m) => m.ScheduleDialog),
+);
+const SecretsDialog = lazyComponent(() =>
+	import("./components/chat/controls/SecretsDialog").then((m) => m.SecretsDialog),
+);
 const AddProjectDialog = lazyComponent(() =>
 	import("./components/fleet/workspaces/AddProjectDialog").then((m) => m.AddProjectDialog),
 );
@@ -156,6 +162,8 @@ export const ModalHost: Component = () => {
 		advisor: () => <AdvisorSheet onClose={close} />,
 		login: () => featureModalHost("login"),
 		goal: () => <GoalDialog onClose={close} />,
+		schedule: () => <ScheduleDialog onClose={close} />,
+		secrets: () => <SecretsDialog onClose={close} initialName={state.secretsName} />,
 		usage: () => <UsageLimitsDialog onClose={close} />,
 		debug: () => featureModalHost("debug"),
 		"add-project": () => <AddProjectDialog onClose={close} />,
