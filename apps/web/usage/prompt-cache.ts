@@ -22,7 +22,9 @@ export function promptCacheIndicator(
 	nowMs: number,
 ): PromptCacheIndicator {
 	if (status.state === "cold") return { tone: "cold", label: "cold", expired: false };
-	const { expiresAt } = status;
+	// A session process from before `expiresAt` existed answers `ttlMs` only, and sessions outlive UI upgrades.
+	const expiresAt =
+		status.expiresAt ?? (status.ttlMs === undefined ? undefined : status.touchedAt + status.ttlMs);
 	if (expiresAt !== undefined && nowMs >= expiresAt)
 		return { tone: "cold", label: "cold", expired: true };
 	return status.inferred

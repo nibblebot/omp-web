@@ -62,4 +62,10 @@ describe("promptCacheIndicator", () => {
 		const { ttlMs: _ttl, expiresAt: _expiresAt, ...forever } = base;
 		expect(promptCacheIndicator(forever, Number.MAX_SAFE_INTEGER).tone).toBe("warm");
 	});
+
+	test("a session process that answers only ttlMs keeps its countdown", () => {
+		const { expiresAt: _expiresAt, ...older } = base;
+		expect(promptCacheIndicator(older, 10_000 + 299_999).tone).toBe("warm");
+		expect(promptCacheIndicator(older, 10_000 + 300_000).expired).toBe(true);
+	});
 });
