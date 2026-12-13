@@ -1,0 +1,206 @@
+/* Branches graph (in-development feature): lane graph gutter, row copy, legend and states. Loaded only with the feature chunk. */
+
+.branches-panel {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-4);
+	min-width: 0;
+	padding: var(--space-4);
+}
+
+.branches-graph {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3);
+	min-width: 0;
+}
+
+.branches-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-3);
+}
+
+.branches-count {
+	color: var(--muted);
+	font-size: var(--fs-sm);
+}
+
+.branches-refresh {
+	flex: none;
+	padding: var(--space-1) var(--space-4);
+	border: 1px solid var(--border);
+	border-radius: var(--r-pill);
+	background: transparent;
+	color: var(--muted-3);
+	font-size: var(--fs-sm);
+	cursor: pointer;
+}
+
+@media (hover: hover) {
+	.branches-refresh:not(:disabled):hover {
+		background: var(--hover);
+		color: var(--text);
+	}
+}
+
+.branches-refresh:disabled {
+	cursor: default;
+	opacity: 0.6;
+}
+
+.branches-legend {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-4);
+	color: var(--muted);
+	font-size: var(--fs-micro);
+}
+
+.branches-legend-item {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
+}
+
+.branches-key {
+	display: inline-block;
+	width: 9px;
+	height: 9px;
+	border-radius: 50%;
+}
+
+.branches-key[data-kind="leaf"] {
+	background: var(--muted-3);
+}
+
+.branches-key[data-kind="split"] {
+	border: 1.5px solid var(--muted);
+	background: transparent;
+}
+
+.branches-key[data-kind="current"] {
+	border: 1.5px solid var(--accent);
+	background: transparent;
+}
+
+.branches-rows {
+	display: flex;
+	flex-direction: column;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+/* One row is two columns: the lane gutter and the split/end copy. The current
+   branch rows are tinted so the lane the leaf sits on reads at a glance. */
+.branches-row {
+	display: flex;
+	align-items: center;
+	gap: var(--space-3);
+	min-width: 0;
+	height: 44px;
+	border-radius: var(--r-md);
+}
+
+.branches-row[data-current="true"] {
+	background: var(--accent-dim);
+}
+
+.branches-lanes {
+	display: block;
+	flex: none;
+	overflow: visible;
+}
+
+.branches-rail {
+	stroke-width: 1.5;
+	stroke-linecap: round;
+}
+
+.branches-marker {
+	stroke-width: 1.5;
+}
+
+.branches-marker-ring {
+	fill: none;
+	stroke-width: 1.5;
+}
+
+.branches-copy {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	min-width: 0;
+	padding-right: var(--space-2);
+}
+
+.branches-line {
+	display: flex;
+	align-items: baseline;
+	gap: var(--space-2);
+	min-width: 0;
+}
+
+.branches-label {
+	overflow: hidden;
+	color: var(--text);
+	font-size: var(--fs-sm);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.branches-row[data-kind="split"] .branches-label {
+	color: var(--muted-3);
+}
+
+.branches-tag {
+	flex: none;
+	padding: 0 var(--space-2);
+	border: 1px solid var(--border);
+	border-radius: var(--r-pill);
+	color: var(--muted);
+	font-size: var(--fs-micro);
+	line-height: 1.4;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+}
+
+.branches-tag[data-kind="split"] {
+	color: var(--muted-3);
+}
+
+.branches-tag-current {
+	border-color: var(--accent-border);
+	background: var(--accent-dim);
+	color: var(--accent);
+}
+
+.branches-detail {
+	overflow: hidden;
+	color: var(--muted);
+	font-size: var(--fs-micro);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.branches-error {
+	display: flex;
+	align-items: center;
+	gap: var(--space-3);
+	padding: var(--space-3) var(--space-4);
+	border: 1px solid var(--error-border);
+	border-radius: var(--r-md);
+	background: var(--error-bg);
+	color: var(--error-text);
+	font-size: var(--fs-sm);
+}
+
+.branches-loading,
+.branches-empty {
+	padding: var(--space-4);
+	color: var(--muted);
+	font-size: var(--fs-sm);
+}

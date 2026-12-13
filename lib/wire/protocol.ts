@@ -987,6 +987,9 @@ export type WebMethodName =
 	| "deleteSession"
 	| "unsetSetting"
 	| "getSessionGraph"
+	// Args `[]`; answers the session tree's branch split/end rows (graph-model-adapter's
+	// `SessionBranchesPage`), current branch marked. Read-only: it never moves the leaf.
+	| "getSessionBranches"
 	| "navigateTree"
 	| "reanswerAsk"
 	| "resumeAfterAskReanswer"
@@ -1123,6 +1126,7 @@ export const READ_ONLY_METHODS: Readonly<Partial<Record<WebMethodName, true>>> =
 	todoGet: true,
 	todoExport: true,
 	getSessionGraph: true,
+	getSessionBranches: true,
 	findTurnEntry: true,
 	getModelMentions: true,
 	getIntegrationMentions: true,

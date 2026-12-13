@@ -11,6 +11,8 @@ import {
 	type NavigateTreeResult,
 	SessionBusyError,
 } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { conversationRows } from "@oh-my-pi/pi-coding-agent/modes/view-model/overlays/conversation-rows";
+import { sessionConversationTree } from "@oh-my-pi/pi-coding-agent/session/conversation-tree";
 import type { SessionEntry as SdkEntry } from "@oh-my-pi/pi-coding-agent/session/session-entries";
 import { formatModelStringWithRouting } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
 import {
@@ -83,6 +85,50 @@ export interface GraphPage {
 	nodes: GraphNode[];
 	nextCursor: string | null;
 	hasMore: boolean;
+}
+
+/** One lane cell of a branch row's commit-style graph (the SDK's `SessionGraphCell`). */
+export type BranchGraphCell = "node" | "rail" | "blank" | "across" | "cross" | "tee" | "corner";
+
+/** Where a branch row's lanes run (the SDK's `SessionFamilyShape`). */
+export interface BranchGraphShape {
+	/** Side branches between the row and the root: a fork's first branch stays at its depth, later ones nest one deeper. */
+	depth: number;
+	/** A lane runs into the row from above: every row but one at a root. */
+	top: boolean;
+	/** The row has branches leaving it. */
+	parent: boolean;
+	/** The row's lanes, left to right; the row's marker is its `node` cell. */
+	cells: BranchGraphCell[];
+	/** The lanes still running under the row. */
+	below: boolean[];
+}
+
+/** A split (where branches part) or a leaf (where one ends) of the session's conversation tree. */
+export interface BranchRow {
+	kind: "split" | "leaf";
+	/** The entry the row stands on: a split's last shared entry, a leaf's last entry. */
+	at?: string;
+	/** The path keys ending on a leaf. A split carries the ends folded into it. */
+	keys: string[];
+	shape: BranchGraphShape;
+	/** A split's closest prompt before it, a leaf's name (why its branch split). */
+	label: string;
+	/** A split's nested branch prompt or a leaf's ending exchange. */
+	detail?: string;
+	/** The current branch runs through this row (or ends on it). */
+	current: boolean;
+}
+
+/**
+ * The session tree's branches as rows: every branch end and the splits above them, the current
+ * branch first, in the order the SDK's `/tree` Branches graph draws them.
+ */
+export interface SessionBranchesPage {
+	sessionId: string;
+	revision: string;
+	leafId: string | null;
+	rows: BranchRow[];
 }
 export type GraphNavigateOptions = Omit<
 	NonNullable<Parameters<AgentSession["navigateTree"]>[1]>,
@@ -324,6 +370,52 @@ export function createGraphModelHandlers(deps: {
 							JSON.stringify({ revision, filter, query: text, lastId: page[page.length - 1].id }),
 						).toString("base64url")
 					: null,
+			};
+		},
+		/**
+		 * The session tree's Branches graph: every branch end and the split points above them,
+		 * composed by the SDK's own conversation tree and lane layout so the web preview says
+		 * the same thing as `/tree`'s Branches tab. Read-only: it never moves the leaf.
+		 */
+		getSessionBranches(entry: SessionEntry): SessionBranchesPage {
+			const { session } = entry;
+			const manager = session.sessionManager;
+			const entries = manager.getEntries();
+			const leafId = manager.getLeafId();
+			const revision = graphRevision(session.sessionId, leafId, entries);
+			// Entries on the current branch, so a split the current leaf sits on or under is marked.
+			const onCurrentBranch = new Set<string>();
+			const byId = new Map(entries.map((node) => [node.id, node]));
+			for (let id = leafId; id !== null;) {
+				const node = byId.get(id);
+				if (!node || onCurrentBranch.has(id)) break;
+				onCurrentBranch.add(id);
+				id = node.parentId;
+			}
+			const tree = sessionConversationTree(manager.getTree(), leafId);
+			const rows = tree ? conversationRows(tree, true) : [];
+			return {
+				sessionId: session.sessionId,
+				revision,
+				leafId,
+				rows: rows.map((row) => ({
+					kind: row.kind,
+					...(row.at !== undefined ? { at: row.at } : {}),
+					keys: [...row.keys],
+					shape: {
+						depth: row.shape.depth,
+						top: row.shape.top,
+						parent: row.shape.parent,
+						cells: [...row.shape.cells],
+						below: [...row.shape.below],
+					},
+					label: row.label,
+					...(row.detail !== undefined ? { detail: row.detail } : {}),
+					current:
+						row.kind === "split"
+							? row.at !== undefined && onCurrentBranch.has(row.at)
+							: row.keys.includes(leafId ?? ""),
+				})),
 			};
 		},
 		async navigateTree(

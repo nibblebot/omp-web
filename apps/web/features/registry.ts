@@ -64,6 +64,7 @@ type Loader = () => Promise<{ default: FeatureModule }>;
 /** Every feature entry is reached only through `import()`, so disabled features are never fetched. */
 export const LOADERS: Record<FeatureId, Loader> = {
 	analysis: () => import("./analysis"),
+	branches: () => import("./branches"),
 	plan: () => import("./plan"),
 	git: () => import("./git"),
 	todos: () => import("./todos"),

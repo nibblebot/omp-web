@@ -6,7 +6,15 @@ import type { ModalName } from "../state.ts";
  * feature's JS/CSS chunk is never fetched. Everything here must stay
  * import-free of feature modules (type-only imports are fine).
  */
-export type FeatureId = "analysis" | "plan" | "git" | "todos" | "providers" | "plugins" | "debug";
+export type FeatureId =
+	| "analysis"
+	| "branches"
+	| "plan"
+	| "git"
+	| "todos"
+	| "providers"
+	| "plugins"
+	| "debug";
 
 /**
  * localStorage key: JSON object of explicit per-feature choices ({ [id]: boolean }). Lives here, not in
@@ -46,6 +54,17 @@ export const FEATURES: readonly FeatureInfo[] = [
 		commands: [],
 		modals: [],
 		docks: [],
+	},
+	{
+		id: "branches",
+		label: "Branches Graph",
+		description:
+			"Preview of the session tree's Branches graph: where a conversation's rewinds, edits, and retries part and where each branch ended.",
+		status: "in-development",
+		defaultEnabled: false,
+		commands: [],
+		modals: [],
+		docks: ["branches"],
 	},
 	{
 		id: "plan",

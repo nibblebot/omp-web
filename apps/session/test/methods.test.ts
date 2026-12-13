@@ -705,6 +705,106 @@ describe("session graph rows", () => {
 	});
 });
 
+/** A session that forked at a1: one split and two branch ends, with `leafId` attached. */
+function branchedGraphEntry(leafId = "a2") {
+	const entries = [
+		{
+			type: "message",
+			id: "u1",
+			parentId: null,
+			timestamp: "2026-01-01T00:00:00.000Z",
+			message: { role: "user", content: "first question" },
+		},
+		{
+			type: "message",
+			id: "a1",
+			parentId: "u1",
+			timestamp: "2026-01-01T00:00:01.000Z",
+			message: { role: "assistant", content: [{ type: "text", text: "first answer" }] },
+		},
+		{
+			type: "message",
+			id: "u2",
+			parentId: "a1",
+			timestamp: "2026-01-01T00:00:02.000Z",
+			message: { role: "user", content: "second question" },
+		},
+		{
+			type: "message",
+			id: "a2",
+			parentId: "u2",
+			timestamp: "2026-01-01T00:00:03.000Z",
+			message: { role: "assistant", content: [{ type: "text", text: "second answer" }] },
+		},
+		{
+			type: "message",
+			id: "u3",
+			parentId: "a1",
+			timestamp: "2026-01-01T00:00:04.000Z",
+			message: { role: "user", content: "another question" },
+		},
+		{
+			type: "message",
+			id: "a3",
+			parentId: "u3",
+			timestamp: "2026-01-01T00:00:05.000Z",
+			message: { role: "assistant", content: [{ type: "text", text: "another answer" }] },
+		},
+	];
+	interface StubTreeNode {
+		entry: (typeof entries)[number];
+		children: StubTreeNode[];
+	}
+	const treeOf = (entry: (typeof entries)[number]): StubTreeNode => ({
+		entry,
+		children: entries.filter((child) => child.parentId === entry.id).map(treeOf),
+	});
+	const roots = entries.filter((entry) => entry.parentId === null).map(treeOf);
+	const sessionManager = {
+		getEntries: () => entries,
+		getTree: () => roots,
+		getEntry: (id: string) => entries.find((entry) => entry.id === id),
+		getLeafId: () => leafId,
+		getLabel: () => undefined,
+		getHeader: () => undefined,
+	};
+	const session = { sessionId: "sess-branches", sessionManager };
+	return { entry: { handle: "s1", session } as unknown as SessionEntry };
+}
+
+describe("session branch rows", () => {
+	test("getSessionBranches lays out the split and both branch ends, marking the current path", async () => {
+		const { entry } = branchedGraphEntry();
+		const page = (await methodsTable().getSessionBranches!(entry, [])) as {
+			leafId: string;
+			rows: Array<{
+				kind: string;
+				label: string;
+				current: boolean;
+				shape: { cells: string[] };
+			}>;
+		};
+		expect(page.leafId).toBe("a2");
+		expect(page.rows.map(({ kind, label, current }) => ({ kind, label, current }))).toEqual([
+			{ kind: "split", label: "after “first question”", current: true },
+			{ kind: "leaf", label: "another question", current: false },
+			{ kind: "leaf", label: "second question", current: true },
+		]);
+		expect(page.rows[0]?.shape.cells).toEqual(["node", "corner"]);
+	});
+
+	test("a leaf folded into its split is that split's branch end", async () => {
+		const { entry } = branchedGraphEntry("a1");
+		const page = (await methodsTable().getSessionBranches!(entry, [])) as {
+			rows: Array<{ kind: string; keys: string[]; current: boolean }>;
+		};
+		expect(page.rows[0]).toMatchObject({ kind: "split", keys: ["a1"], current: true });
+		const web = webMethods();
+		expect(web.readOnly.getSessionBranches).toBe(true);
+		expect(web.historyReload.getSessionBranches).toBeUndefined();
+	});
+});
+
 describe("transcript-rewriting rows", () => {
 	// One table set for both rows: the rewrite classification and the compaction gate.
 	// The broker records the compacting flag each state broadcast publishes (daemon-broker:

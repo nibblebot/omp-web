@@ -624,6 +624,8 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 		switchSession: (entry, a) => changeSession(entry, "switchSession", a[0] as string),
 		branch: (entry, a) => changeSession(entry, "branch", a[0] as string),
 		getSessionGraph: async (entry, a) => graph.getSessionGraph(entry, (a[0] ?? {}) as GraphQuery),
+		// Read-only (READ_ONLY_METHODS): the session tree's split and branch-end rows, no args.
+		getSessionBranches: async (entry) => graph.getSessionBranches(entry),
 		navigateTree: async (entry, a) =>
 			graph.navigateTree(entry, a[0] as string, (a[1] ?? {}) as GraphNavigateOptions),
 		reanswerAsk: async (entry, a) =>
