@@ -1,9 +1,11 @@
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import type { ProxyOptions } from "vite";
 import solidPlugin from "vite-plugin-solid";
 import { buildInfoDefines } from "./build/build-info.ts";
+import { entryChunkBudget } from "./build/entry-budget.ts";
 import { failOnWarningsLogger } from "./build/fail-on-warnings.ts";
 import { featurePreload } from "./build/feature-preload.ts";
 import { featureSizes } from "./build/feature-sizes.ts";
@@ -15,6 +17,9 @@ import { fleetOrigin } from "./dev-proxy.ts";
 // explicitly (vite defaults root to the invoking cwd, not the config dir),
 // so `bun run build:web` works from the repository root.
 const webRoot = dirname(fileURLToPath(import.meta.url));
+
+// Entry-chunk budget in bytes, read from apps/web/build/entry-budget.json (see entryChunkBudget).
+const entryBudgetBytes = Number(readFileSync(join(webRoot, "build", "entry-budget.json"), "utf8"));
 
 // Dev HMR proxy: /ws (the browser socket) goes to the omp-fleet edge (it serves the
 // roster UI and proxies each session's wire API), and /ctl to the fleet
@@ -69,6 +74,7 @@ export default defineConfig(({ command }) => ({
 		}),
 		featureSizes(),
 		precompress(),
+		entryChunkBudget(entryBudgetBytes),
 	],
 	// A production build allows no warnings; dev keeps vite's default logger.
 	customLogger: command === "build" ? failOnWarningsLogger() : undefined,
