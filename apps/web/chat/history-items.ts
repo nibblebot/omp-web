@@ -18,6 +18,7 @@ import { isAbortRelabelable, toolResultStatus } from "./tool-interrupt";
 import { assistantBlocks, capTail, tabsToSpaces, userText } from "../store/chat";
 import type { UsageLike } from "../usage/usage";
 import { answeringModel, promptTimestamp } from "./turn-usage";
+import { turnErrorDetail } from "./turn-error";
 
 /** Tail kept of a tool result or shell run's output when a settled transcript is built. */
 export const TOOL_OUTPUT_CAP = 8000;
@@ -91,6 +92,7 @@ export function createHistoryBuilder(nextId: () => number = sequence()): History
 						stopReason?: string;
 					};
 					const model = answeringModel(msg);
+					const error = turnErrorDetail(msg);
 					items.push({
 						kind: "assistant",
 						id: nextId(),
@@ -102,6 +104,7 @@ export function createHistoryBuilder(nextId: () => number = sequence()): History
 						...(typeof msg.timestamp === "number" ? { timestamp: msg.timestamp } : {}),
 						...(meta.stopReason === "aborted" ? { interrupted: true } : {}),
 						...(model !== undefined ? { model } : {}),
+						...(error !== undefined ? { error } : {}),
 					});
 					const calls: ToolItem[] = [];
 					for (const c of msg.content) {

@@ -16,7 +16,9 @@ import type { ChatItem } from "../../../web/state";
 import {
 	chatAdvisorBlockerItem,
 	chatAdvisorItem,
+	chatAssistantErrorItem,
 	chatAssistantItem,
+	chatAssistantRecoveredItem,
 	chatAssistantStampedItem,
 	chatAssistantStreamingItem,
 	chatAssistantThinkingItem,
@@ -177,6 +179,18 @@ const stories: Story[] = [
 				render: () => (
 					<AssistantCard assistant={{ ...chatAssistantItem, interrupted: true }} thinking={false} />
 				),
+			},
+			{
+				name: "Provider request failed",
+				description:
+					"An errored turn names the failure layer and shows the provider message plus the support facts: HTTP status, request id, provider retries and the longest stream stall.",
+				render: () => <AssistantCard assistant={chatAssistantErrorItem} thinking={false} />,
+			},
+			{
+				name: "Recovered after retry",
+				description:
+					"An attempt an automatic retry recovered keeps its row as a note: the failure layer, how the retry recovered it and the model it moved to.",
+				render: () => <AssistantCard assistant={chatAssistantRecoveredItem} thinking={false} />,
 			},
 			{
 				name: "Per-turn usage row",

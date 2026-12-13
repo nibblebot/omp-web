@@ -617,3 +617,39 @@ describe("bash shell trace", () => {
 		expect(single.messages[0]).toBe(message as never);
 	});
 });
+
+describe("agent_end lastAssistant", () => {
+	test("carries the failure-layer flags of an errored turn", () => {
+		const failed: AssistantMessage = {
+			...assistant(""),
+			stopReason: "error",
+			errorMessage: "hook exploded",
+			errorInternal: true,
+		};
+		const wire = toWireEvent("s1", {
+			type: "agent_end",
+			messages: [failed],
+		} as AgentSessionEvent);
+		expect(wire).not.toHaveProperty("messages");
+		expect(wire).toMatchObject({
+			type: "agent_end",
+			lastAssistant: {
+				stopReason: "error",
+				errorMessage: "hook exploded",
+				errorInternal: true,
+			},
+		});
+	});
+
+	test("a plain provider failure sends neither failure-layer flag", () => {
+		const failed: AssistantMessage = { ...assistant(""), stopReason: "error", errorMessage: "429" };
+		const wire = toWireEvent("s1", {
+			type: "agent_end",
+			messages: [failed],
+		} as AgentSessionEvent);
+		if (wire?.type !== "agent_end") throw new Error("expected an agent_end wire event");
+		expect(wire.lastAssistant).toMatchObject({ stopReason: "error", errorMessage: "429" });
+		expect(wire.lastAssistant).not.toHaveProperty("errorInternal");
+		expect(wire.lastAssistant).not.toHaveProperty("errorFromAgentLoop");
+	});
+});

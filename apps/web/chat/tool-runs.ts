@@ -4,9 +4,13 @@ import { isReplyWrite } from "./tool-replies";
 import type { WaitRun } from "./wait-runs";
 
 /** An assistant item that draws no prose: no non-whitespace text block and no
- *  interruption footer (thinking and tool-call blocks do not count). */
+ *  interruption or error footer (thinking and tool-call blocks do not count). */
 export function isProseless(item: Extract<ChatItem, { kind: "assistant" }>): boolean {
-	return !item.interrupted && !item.blocks.some((b) => b.kind === "text" && b.text.trim() !== "");
+	return (
+		!item.interrupted &&
+		item.error === undefined &&
+		!item.blocks.some((b) => b.kind === "text" && b.text.trim() !== "")
+	);
 }
 
 /** One consolidated run: a maximal contiguous sequence of tool calls, drawn as

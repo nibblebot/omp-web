@@ -9,6 +9,7 @@ import {
 import type { EmbedContext } from "../../../../chat/embed-hosts";
 import { isProseless } from "../../../../chat/tool-runs";
 import { formatThinkingForDisplay, hasDisplayableThinking } from "../../../../chat/thinking";
+import { turnErrorMetaText, turnErrorNoteText } from "../../../../chat/turn-error";
 import { usageRowText, type TurnMeta } from "../../../../chat/turn-usage";
 import { formatTokens } from "../../../../usage/context";
 import { openRewindPicker, runTurnAction, type TurnRef } from "../../../../store/graph";
@@ -89,6 +90,30 @@ export const AssistantCard: Component<{
 						)
 					}
 				</For>
+				<Show when={props.assistant.error}>
+					{(detail) => (
+						<div
+							class="assistant-error"
+							classList={{ "assistant-error-recovered": detail().recovered === true }}
+							role={detail().recovered === true ? "status" : "alert"}
+						>
+							<div class="assistant-error-head">
+								<span class="assistant-error-label">
+									{detail().recovered === true ? "Recovered after retry" : detail().label}
+								</span>
+								<Show when={turnErrorNoteText(detail())}>
+									{(note) => <span class="assistant-error-note">{note()}</span>}
+								</Show>
+							</div>
+							<Show when={detail().message !== ""}>
+								<div class="assistant-error-message">{detail().message}</div>
+							</Show>
+							<Show when={turnErrorMetaText(detail())}>
+								{(meta) => <div class="assistant-error-meta">{meta()}</div>}
+							</Show>
+						</div>
+					)}
+				</Show>
 				<Show when={props.assistant.interrupted}>
 					<div class="interrupted-footer" role="status">
 						Interrupted

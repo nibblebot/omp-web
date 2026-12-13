@@ -2629,7 +2629,12 @@ export class FleetEdge {
 							}
 							activity.runOpen = false;
 							if (end.yielded === false) break;
-							const last: { stopReason?: unknown; errorMessage?: unknown } | null =
+							const last: {
+								stopReason?: unknown;
+								errorMessage?: unknown;
+								errorInternal?: unknown;
+								errorFromAgentLoop?: unknown;
+							} | null =
 								typeof end.lastAssistant === "object" && end.lastAssistant !== null
 									? end.lastAssistant
 									: null;
@@ -2639,6 +2644,8 @@ export class FleetEdge {
 								outcome.stopReason = last.stopReason as WireTurnOutcome["stopReason"];
 							}
 							if (typeof last?.errorMessage === "string") outcome.errorMessage = last.errorMessage;
+							if (last?.errorInternal === true) outcome.errorInternal = true;
+							if (last?.errorFromAgentLoop === true) outcome.errorFromAgentLoop = true;
 							activity.pendingTurn = outcome;
 						}
 						break;

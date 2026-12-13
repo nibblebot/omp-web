@@ -3095,7 +3095,7 @@ describe("session_activity notifications (sessions other than the attached one)"
 		activity("d2", false, false, failed);
 		expect(FakeNotification.instances).toHaveLength(1);
 		expect(FakeNotification.instances[0]!.options).toEqual({
-			body: "Stopped with error: rate limited",
+			body: "Provider request failed: rate limited",
 			tag: "omp-session-d2",
 		});
 	});

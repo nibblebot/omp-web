@@ -1611,9 +1611,16 @@ export interface WireTurnEnd {
 
 /**
  * The part of a turn's last assistant message the browser reads at `agent_end`
- * (desktop completion and error notifications).
+ * (desktop completion and error notifications). The two failure-layer flags
+ * (SDK 19.2.0/19.4.10) label the notification: they only ever ride on an errored
+ * outcome, so older edges and sessions that omit them read as a provider failure.
  */
-export type WireTurnOutcome = Partial<Pick<AssistantMessage, "stopReason" | "errorMessage">>;
+export type WireTurnOutcome = Partial<Pick<AssistantMessage, "stopReason" | "errorMessage">> & {
+	/** True when the run threw the error itself (a harness failure), not a provider request. */
+	errorInternal?: boolean;
+	/** True when the agent loop ended the turn itself, e.g. an unmet soft tool requirement. */
+	errorFromAgentLoop?: boolean;
+};
 
 /**
  * `agent_end` as it crosses the wire: one per stopped model loop, as the SDK's RPC and collab

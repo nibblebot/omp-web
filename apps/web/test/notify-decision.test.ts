@@ -43,23 +43,41 @@ describe("outcomeNotice (kind and body by turn outcome)", () => {
 		});
 	});
 
-	test("an errored turn is an error notice carrying its message when non-empty", () => {
+	test("an errored turn is an error notice labelled by the failure layer", () => {
 		expect(outcomeNotice({ stopReason: "error", errorMessage: "boom" })).toEqual({
 			kind: "error",
-			body: "Stopped with error: boom",
+			body: "Provider request failed: boom",
 		});
 		expect(outcomeNotice({ stopReason: "error" })).toEqual({
 			kind: "error",
-			body: "Stopped with error",
+			body: "Provider request failed",
 		});
 		expect(outcomeNotice({ stopReason: "error", errorMessage: "  " })).toEqual({
 			kind: "error",
-			body: "Stopped with error",
+			body: "Provider request failed",
 		});
 	});
 
+	test("a harness failure and an agent-loop stop are labelled as such", () => {
+		expect(
+			outcomeNotice({ stopReason: "error", errorMessage: "hook", errorInternal: true }),
+		).toEqual({
+			kind: "error",
+			body: "Agent run failed: hook",
+		});
+		expect(
+			outcomeNotice({ stopReason: "error", errorMessage: "unmet", errorFromAgentLoop: true }),
+		).toEqual({ kind: "error", body: "Turn stopped by the agent loop: unmet" });
+	});
+
+	test("the notification body stays one line", () => {
+		expect(outcomeNotice({ stopReason: "error", errorMessage: "bad\r\nheader: dump" }).body).toBe(
+			"Provider request failed: bad header: dump",
+		);
+	});
+
 	test("the error message is capped at 80 characters", () => {
-		const prefix = "Stopped with error: ";
+		const prefix = "Provider request failed: ";
 		expect(outcomeNotice({ stopReason: "error", errorMessage: "x".repeat(80) }).body).toBe(
 			prefix + "x".repeat(80),
 		);

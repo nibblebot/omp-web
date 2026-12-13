@@ -24,6 +24,7 @@ import {
 	type AsyncResultJob,
 } from "../chat/background-job";
 import { smoothStreaming } from "../chat/display-prefs";
+import { retryEndNotice, retryFallbackNotice, turnErrorDetail } from "../chat/turn-error";
 import type { UsageLike } from "../usage/usage";
 import {
 	setState,
@@ -64,9 +65,17 @@ const NOTIFY_KEY = "omp.notifyEnabled";
 
 let nextId = 1;
 
+/**
+ * Transcript ids of the errored assistant attempts the retry saga in flight
+ * superseded. `auto_retry_start` adds the attempt that just failed; a
+ * successful `auto_retry_end` turns those rows into recovered notes.
+ */
+let retryAttemptIds: number[] = [];
+
 /** Reset the transcript id sequence (history rebuild / session switch). */
 export function resetChatIds(): void {
 	nextId = 1;
+	retryAttemptIds = [];
 }
 
 /**
@@ -823,6 +832,7 @@ export function applyEvent(e: WireSessionEvent): void {
 				};
 				if (meta.stopReason === "aborted") interruptAbortedTools();
 				const model = answeringModel(msg);
+				const error = turnErrorDetail(msg);
 				pushItem({
 					kind: "assistant",
 					id: nextId++,
@@ -834,6 +844,7 @@ export function applyEvent(e: WireSessionEvent): void {
 					...(typeof msg.timestamp === "number" ? { timestamp: msg.timestamp } : {}),
 					...(meta.stopReason === "aborted" ? { interrupted: true } : {}),
 					...(model !== undefined ? { model } : {}),
+					...(error !== undefined ? { error } : {}),
 				});
 				settleLiveCalls(msg);
 				setState("live", "active", false);
@@ -1035,7 +1046,18 @@ export function applyEvent(e: WireSessionEvent): void {
 			setState("goalModeState", next.goalModeState);
 			break;
 		}
-		case "auto_retry_start":
+		case "auto_retry_start": {
+			// The attempt that just failed is the transcript's last assistant row,
+			// already showing its error detail. Remember it: a successful retry end
+			// turns every attempt of this saga into a recovered note.
+			const lastAssistant = state.items.findLast((item) => item.kind === "assistant");
+			if (
+				lastAssistant?.kind === "assistant" &&
+				lastAssistant.error !== undefined &&
+				lastAssistant.error.recovered !== true
+			) {
+				retryAttemptIds.push(lastAssistant.id);
+			}
 			// Phase 9: live countdown badge in the session config bar; notice stays.
 			setState("retryInfo", {
 				attempt: e.attempt,
@@ -1050,6 +1072,7 @@ export function applyEvent(e: WireSessionEvent): void {
 				message: `Retrying (attempt ${e.attempt}/${e.maxAttempts}): ${e.errorMessage}`,
 			});
 			break;
+		}
 		case "auto_compaction_start":
 			pushItem({ kind: "notice", id: nextId++, level: "info", message: "Compacting context…" });
 			break;
@@ -1065,23 +1088,52 @@ export function applyEvent(e: WireSessionEvent): void {
 			});
 			break;
 		}
-		case "auto_retry_end":
+		case "auto_retry_end": {
 			setState("retryInfo", null);
+			if (e.success && retryAttemptIds.length > 0) {
+				const ids = new Set(retryAttemptIds);
+				const updates = e.retryErrors ?? [];
+				setState(
+					"items",
+					produce((items) => {
+						for (const item of items) {
+							if (item.kind !== "assistant" || item.error === undefined) continue;
+							if (item.error.recovered === true || !ids.has(item.id)) continue;
+							// `retryErrors` arrives in the order the attempts failed, like
+							// `retryAttemptIds`; the note names how that attempt recovered.
+							const update = updates[retryAttemptIds.indexOf(item.id)];
+							const recovery = update?.retryRecovery;
+							item.error = {
+								...item.error,
+								recovered: true,
+								...(typeof update?.note === "string" && update.note !== ""
+									? { recoveryNote: update.note }
+									: {}),
+								...(recovery?.status === "recovered" &&
+								recovery.recovery === "model" &&
+								recovery.supersededBy !== undefined
+									? {
+											recoveredOn: `${recovery.supersededBy.provider}/${recovery.supersededBy.model}`,
+										}
+									: {}),
+							};
+						}
+					}),
+				);
+			}
+			retryAttemptIds = [];
 			pushItem({
 				kind: "notice",
 				id: nextId++,
-				level: e.success ? "info" : "error",
-				message: e.success
-					? `Retry ${e.attempt} succeeded`
-					: `Retry ${e.attempt} failed: ${e.finalError ?? "unknown error"}`,
+				...retryEndNotice(e),
 			});
 			break;
+		}
 		case "retry_fallback_applied":
 			pushItem({
 				kind: "notice",
 				id: nextId++,
-				level: "warning",
-				message: `Model fallback: ${e.from} → ${e.to}`,
+				...retryFallbackNotice(e),
 			});
 			break;
 		case "retry_fallback_succeeded":

@@ -816,6 +816,8 @@ export function toWireEvent(handle: string, event: AgentSessionEvent): WireSessi
 						lastAssistant: {
 							stopReason: last.stopReason,
 							...(last.errorMessage !== undefined ? { errorMessage: last.errorMessage } : {}),
+							...(last.errorInternal === true ? { errorInternal: true } : {}),
+							...(last.errorFromAgentLoop === true ? { errorFromAgentLoop: true } : {}),
 						},
 					};
 		}

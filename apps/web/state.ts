@@ -1,4 +1,5 @@
 import type { BackgroundJob } from "./chat/background-job";
+import type { TurnErrorDetail } from "./chat/turn-error";
 import { reconcileBackgroundCards } from "./store/background-cards";
 import { type ActivitiesSlice, createActivitiesState } from "./store/slices/activities";
 import { restoreDockLayout } from "./store/dock";
@@ -211,6 +212,8 @@ export type ChatItem =
 			timestamp?: number;
 			/** Stop aborted this turn; the card shows an Interrupted footer. */
 			interrupted?: boolean;
+			/** The turn ended in an error: the card shows the failure layer, message and support facts (chat/turn-error.ts). */
+			error?: TurnErrorDetail;
 			/** `provider/model` that answered; a change of it explains the next turn's cold cache (chat/turn-usage.ts). */
 			model?: string;
 	  }

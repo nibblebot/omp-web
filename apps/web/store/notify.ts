@@ -9,6 +9,7 @@
  * grant: it gates delivery, never the event choice.
  */
 import type { WireTurnOutcome } from "#lib/wire/protocol";
+import { TURN_ERROR_LABEL, turnErrorKind } from "../chat/turn-error";
 import { truncateHead } from "./chat";
 
 /** The browser's notification permission, or `unsupported` where the API is absent (plain HTTP, old browsers). */
@@ -46,16 +47,19 @@ const ERROR_BODY_MAX = 80;
 
 /**
  * Notification kind and body for a detached session's settled turn: an
- * errored last assistant message notifies as `error` ("Stopped with error",
- * plus its errorMessage when non-empty), an aborted one as `completion`
- * ("Aborted"; the SDK has no abort setting), anything else, a missing
- * stopReason included, as `completion` ("Complete").
+ * errored last assistant message notifies as `error`, labelled by the layer
+ * that failed (provider request, agent loop stop, or the harness itself) with
+ * its errorMessage when non-empty; an aborted one as `completion` ("Aborted";
+ * the SDK has no abort setting); anything else, a missing stopReason included,
+ * as `completion` ("Complete").
  */
 export function outcomeNotice(outcome: WireTurnOutcome): { kind: NotifyKind; body: string } {
 	if (outcome.stopReason === "error") {
-		const message = outcome.errorMessage?.trim() ?? "";
-		const body = message === "" ? "" : `: ${truncateHead(message, ERROR_BODY_MAX)}`;
-		return { kind: "error", body: `Stopped with error${body}` };
+		const label = TURN_ERROR_LABEL[turnErrorKind(outcome)];
+		// One line: provider diagnostics can carry header dumps with newlines.
+		const message = outcome.errorMessage?.replace(/\s+/g, " ").trim() ?? "";
+		const body = message === "" ? label : `${label}: ${truncateHead(message, ERROR_BODY_MAX)}`;
+		return { kind: "error", body };
 	}
 	if (outcome.stopReason === "aborted") return { kind: "completion", body: "Aborted" };
 	return { kind: "completion", body: "Complete" };

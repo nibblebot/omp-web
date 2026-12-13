@@ -445,6 +445,37 @@ export const chatAssistantStampedItem: Extract<ChatItem, { kind: "assistant" }> 
 	completedAt: new Date(2026, 9, 20, 14, 32).getTime(),
 };
 
+/** AssistantCard: a provider request that failed, with the support facts the wire keeps. */
+export const chatAssistantErrorItem: Extract<ChatItem, { kind: "assistant" }> = {
+	kind: "assistant",
+	id: 504,
+	blocks: [],
+	error: {
+		kind: "provider",
+		label: "Provider request failed",
+		message: "529 overloaded_error: upstream model is at capacity",
+		status: 529,
+		requestId: "req_011CSH4Z8Y3n2Q",
+		providerRetries: 2,
+		longestSilenceMs: 12000,
+	},
+};
+
+/** AssistantCard: an attempt an automatic retry recovered, drawn as a compact note. */
+export const chatAssistantRecoveredItem: Extract<ChatItem, { kind: "assistant" }> = {
+	kind: "assistant",
+	id: 505,
+	blocks: [],
+	error: {
+		kind: "agent-loop",
+		label: "Turn stopped by the agent loop",
+		message: "soft tool requirement unmet: TodoWrite",
+		recovered: true,
+		recoveryNote: "switched model; retried",
+		recoveredOn: "openai/gpt-6",
+	},
+};
+
 /** Settings the AssistantCard usage row reads: usage lines on, with every request fact the row draws. */
 export const chatTokenUsageSettingsModel: SettingsModel = {
 	revision: 1,

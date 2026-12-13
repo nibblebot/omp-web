@@ -680,10 +680,26 @@ describe("edge realtime session activity (callback control stream)", () => {
 			lastAssistant: { stopReason: "aborted" },
 			expected: { stopReason: "aborted" },
 		},
+		{
+			name: "a harness failure",
+			lastAssistant: { stopReason: "error", errorMessage: "hook", errorInternal: true },
+			expected: { stopReason: "error", errorMessage: "hook", errorInternal: true },
+		},
+		{
+			name: "an agent-loop stop",
+			lastAssistant: { stopReason: "error", errorFromAgentLoop: true },
+			expected: { stopReason: "error", errorFromAgentLoop: true },
+		},
 		{ name: "a run with no assistant message", expected: {} },
 		{
 			name: "an untrusted outcome (only well-typed outcome fields are forwarded)",
-			lastAssistant: { stopReason: 7, errorMessage: { x: 1 }, content: "secret" },
+			lastAssistant: {
+				stopReason: 7,
+				errorMessage: { x: 1 },
+				errorInternal: "yes",
+				errorFromAgentLoop: 1,
+				content: "secret",
+			},
 			expected: {},
 		},
 	];

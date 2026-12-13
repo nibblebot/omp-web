@@ -37,6 +37,7 @@ export function assistantShowsContent(
 	options: WaitFoldOptions,
 ): boolean {
 	if (item.interrupted) return true;
+	if (item.error !== undefined) return true;
 	const meta = options.turnMeta.get(item.id);
 	// Whether the row draws, not its text: any clock does.
 	if (usageRowText(item, options.usageItems, meta?.turnMs, 0) !== undefined) return true;

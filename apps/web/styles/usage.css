@@ -39,6 +39,49 @@
 	font-style: italic;
 }
 
+/* The turn ended in an error: the failure layer, its message, and the support facts. A retry
+   that recovered the attempt keeps the row but reads as a note rather than a failure. */
+.assistant-error {
+	margin: var(--space-3) 0 var(--space-2);
+	padding: var(--space-3) var(--space-4);
+	border-left: 3px solid var(--error);
+	border-radius: var(--r-sm);
+	background: var(--error-bg);
+	color: var(--error-text);
+	font-size: var(--fs-md);
+	overflow-wrap: anywhere;
+}
+.assistant-error-recovered {
+	border-left-color: var(--muted);
+	background: none;
+	color: var(--muted);
+}
+.assistant-error-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: var(--space-2) var(--space-3);
+}
+.assistant-error-label {
+	font-weight: 600;
+}
+.assistant-error-note {
+	color: var(--muted);
+	font-size: var(--fs-sm);
+}
+.assistant-error-message {
+	margin-top: var(--space-2);
+	white-space: pre-wrap;
+	font-family: var(--font-mono);
+	font-size: var(--fs-sm);
+}
+.assistant-error-meta {
+	margin-top: var(--space-2);
+	color: var(--muted);
+	font-family: var(--font-mono);
+	font-variant-numeric: tabular-nums;
+}
+
 /* Per-turn usage footer under settled assistant messages. */
 .usage-row {
 	font-family: var(--font-mono);
