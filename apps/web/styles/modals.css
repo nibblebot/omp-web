@@ -1027,6 +1027,38 @@ button.picker-row.kbd-active {
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
+/* The last reply's provider/model, dimmed like the folder so the title leads. */
+.session-pick-model {
+	flex: 0 1 auto;
+	min-width: 0;
+	max-width: 11rem;
+	overflow: hidden;
+	color: var(--muted-2);
+	font-size: var(--fs-micro);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.session-pick[data-size="compact"] .session-pick-model {
+	max-width: 6rem;
+}
+/* A folded fork family's disclosure (rewind/edit/retry copies), separate from the resume click. */
+.session-pick-family {
+	flex: none;
+	margin-right: var(--space-2);
+	padding: 0 var(--space-2);
+	background: none;
+	border: 1px solid var(--border);
+	border-radius: var(--r-pill);
+	color: var(--muted);
+	font-size: var(--fs-micro);
+	line-height: 1.5;
+	white-space: nowrap;
+}
+@media (hover: hover) {
+	.session-pick-family:hover {
+		background: var(--hover);
+	}
+}
 .session-pick-age {
 	flex: none;
 	margin-left: auto;

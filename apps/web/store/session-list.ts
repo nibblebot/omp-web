@@ -1,3 +1,4 @@
+import type { SessionForkTrigger } from "@oh-my-pi/pi-coding-agent/session/session-entries";
 import type { SessionStatus as ProcessStatus, SessionListEntry } from "#lib/wire/protocol";
 import { displayTitle } from "../components/ui/title-icons";
 
@@ -47,6 +48,60 @@ export function sessionStatusLabel(status: SessionStatus | undefined): string {
 	return STATUS_LABELS[status ?? "unknown"];
 }
 
+/** The SDK's fork triggers, with the badge the picker shows for an opened copy. */
+const FORK_TRIGGER_LABELS: Readonly<Record<SessionForkTrigger, string>> = {
+	rewind: "Rewind",
+	edit: "Edit",
+	retry: "Retry",
+	fork: "Fork",
+	btw: "/btw",
+	tan: "Tan",
+	transfer: "Transfer",
+	collab: "Collab",
+	task: "Task",
+	linked: "Linked",
+};
+
+const KNOWN_FORK_TRIGGERS = new Set<string>(Object.keys(FORK_TRIGGER_LABELS));
+
+/** Narrow an untrusted header trigger; unrecognized values yield `undefined`. */
+export function sessionForkTrigger(value: unknown): SessionForkTrigger | undefined {
+	return typeof value === "string" && KNOWN_FORK_TRIGGERS.has(value)
+		? (value as SessionForkTrigger)
+		: undefined;
+}
+
+/** Badge text for an opened fork copy; `undefined` for the conversation's own line. */
+export function sessionForkLabel(
+	row: Pick<SessionRow, "familyOpen" | "forkTrigger" | "parentSessionFile">,
+): string | undefined {
+	if (
+		row.familyOpen !== true ||
+		row.forkTrigger === undefined ||
+		row.parentSessionFile === undefined
+	)
+		return undefined;
+	return FORK_TRIGGER_LABELS[row.forkTrigger];
+}
+
+/** The family toggle a row offers: open a folded family, or fold an opened one from its root. */
+export function sessionFamilyToggle(
+	row: Pick<SessionRow, "file" | "familyRoot" | "foldedCount" | "familyOpen">,
+): { expanded: boolean; text: string; label: string } | undefined {
+	const count = row.foldedCount ?? 0;
+	if (count > 0) {
+		return {
+			expanded: false,
+			text: `${count} more`,
+			label: `Show ${count} more ${count === 1 ? "variant" : "variants"} of this session`,
+		};
+	}
+	if (row.familyOpen === true && row.familyRoot !== undefined && row.file === row.familyRoot) {
+		return { expanded: true, text: "fold", label: "Fold the variants of this session" };
+	}
+	return undefined;
+}
+
 /** One session as every list surface renders it. Identity is `id` + `file`. */
 export interface SessionRow {
 	id: string;
@@ -60,10 +115,32 @@ export interface SessionRow {
 	modifiedMs: number;
 	messageCount: number;
 	status?: SessionStatus;
+	/** `provider/model` of the last persisted assistant reply, when the listing knew it. */
+	model?: string;
 	/** First user prompt (<= 500 chars; the session may send "(no messages)"). */
 	firstMessage?: string;
 	/** Tail of the conversation text, shown in the preview pane. */
 	recentText?: string;
+	/** What created this session from its parent (rewind, edit and retry are the folded automatic forks). */
+	forkTrigger?: SessionForkTrigger;
+	/** The session file this one was forked from. */
+	parentSessionFile?: string;
+	/** A newer file continues this conversation; resuming the row opens that copy. */
+	continuedInFile?: string;
+	/** Root session file of the automatic-fork family this row belongs to. */
+	familyRoot?: string;
+	/** Older rewind/edit/retry copies this row folds; the toggle opens them. */
+	foldedCount?: number;
+	/** The row is one of an opened family's copies. */
+	familyOpen?: boolean;
+	/** Side-lane nesting in an opened family (0 for the line the conversation took). */
+	familyDepth?: number;
+	/**
+	 * Pinned/Today/Earlier placement and order when this row must stay with its
+	 * family: every copy carries the family's newest write so the groups never
+	 * split a family or sort a copy above its root. Display still uses `modifiedMs`.
+	 */
+	groupModifiedMs?: number;
 	/** Built from the session's indexed title alone (no cwd, first prompt, message count or status), until its full scan lands. */
 	partial?: boolean;
 	pinned: boolean;
@@ -164,15 +241,16 @@ function startOfLocalDay(nowMs: number): number {
  */
 export function groupSessions(rows: readonly SessionRow[], nowMs: number): GroupedSessions {
 	const dayStart = startOfLocalDay(nowMs);
+	const at = (row: SessionRow): number => row.groupModifiedMs ?? row.modifiedMs;
 	const buckets: Record<SessionGroupKey, SessionRow[]> = { pinned: [], today: [], earlier: [] };
 	for (const row of rows) {
 		if (row.pinned) buckets.pinned.push(row);
-		else if (row.modifiedMs >= dayStart) buckets.today.push(row);
+		else if (at(row) >= dayStart) buckets.today.push(row);
 		else buckets.earlier.push(row);
 	}
 	const groups: SessionGroup[] = [];
 	for (const key of ["pinned", "today", "earlier"] as const) {
-		const list = buckets[key].toSorted((a, b) => b.modifiedMs - a.modifiedMs);
+		const list = buckets[key].toSorted((a, b) => at(b) - at(a));
 		if (list.length > 0)
 			groups.push({ key, label: GROUP_LABELS[key], rows: list, count: list.length });
 	}

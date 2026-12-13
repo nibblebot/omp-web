@@ -456,17 +456,70 @@ export const modelInfos: ModelInfo[] = [
 // Resume picker: local sessions.
 // ---------------------------------------------------------------------------
 
+const SESSIONS_DIR = "/home/joshua/.omp/sessions/omp-web";
+const FAMILY_ROOT_PATH = `${SESSIONS_DIR}/2026-10-07T08-00-00.jsonl`;
+
+/** A conversation rewound twice: its root and the two copies the picker folds behind the newest. */
+const familyRoot: ResumeCandidate = {
+	id: "sess_famroot",
+	sessionFile: FAMILY_ROOT_PATH,
+	familyRoot: FAMILY_ROOT_PATH,
+	cwd: "/home/joshua/Repos/omp-web",
+	title: "DEMO: Rework session list rows",
+	createdMs: T0 - 3 * 24 * 60 * MIN,
+	modifiedMs: T0 - 3 * 24 * 60 * MIN,
+	messageCount: 12,
+	status: "complete",
+	model: "openai/gpt-5.2",
+	firstMessage: "Make the resume list one line per session.",
+	pinned: false,
+	scope: "local",
+};
+const familyRewind: ResumeCandidate = {
+	...familyRoot,
+	id: "sess_famrewind",
+	sessionFile: `${SESSIONS_DIR}/2026-10-07T09-00-00.jsonl`,
+	modifiedMs: T0 - 90 * MIN,
+	forkTrigger: "rewind",
+	parentSessionFile: familyRoot.sessionFile,
+	familyRoot: familyRoot.sessionFile,
+};
+const familyEdit: ResumeCandidate = {
+	...familyRoot,
+	id: "sess_famedit",
+	sessionFile: `${SESSIONS_DIR}/2026-10-07T10-00-00.jsonl`,
+	modifiedMs: T0 - 70 * MIN,
+	forkTrigger: "edit",
+	parentSessionFile: familyRewind.sessionFile,
+	familyRoot: familyRoot.sessionFile,
+};
+
+/** Root session file of the fixture rewind family (the `openFamilies` argument). */
+export const resumeFamilyRootFile = familyRoot.sessionFile;
+
+/** The two newer copies as an opened family: root first, then each branch with its badge. */
+export const resumeFamilyCopies: ResumeCandidate[] = [familyRoot, familyRewind, familyEdit].map(
+	(candidate) => ({ ...candidate, familyOpen: true, familyDepth: 0 }),
+);
+
+/** The folded form of that family: the newest copy's row, two older copies hidden. */
+export const resumeFamilyFolded: ResumeCandidate = {
+	...familyEdit,
+	foldedCount: 2,
+};
+
 /** ResumeCandidate list: SessionPicker rows, pinned first. */
 export const resumeCandidates: ResumeCandidate[] = [
 	{
 		id: "sess_9d2c",
-		sessionFile: "/home/joshua/.omp/sessions/omp-web/2026-10-09T09-40-12.jsonl",
+		sessionFile: `${SESSIONS_DIR}/2026-10-09T09-40-12.jsonl`,
 		cwd: "/home/joshua/Repos/omp-web",
 		title: "DEMO: Write fixture modules",
 		createdMs: T0 - 80 * MIN,
 		modifiedMs: T0 - 2 * MIN,
 		messageCount: 64,
 		status: "complete",
+		model: "anthropic/claude-opus-4-1",
 		firstMessage: "Write the six typed fixture modules for the showcase.",
 		recentText:
 			"Pinned the design-system fixtures; the showcase renders every overlay from typed modules.",
@@ -475,24 +528,36 @@ export const resumeCandidates: ResumeCandidate[] = [
 	},
 	{
 		id: "sess_41f0",
-		sessionFile: "/home/joshua/.omp/sessions/omp-web/2026-10-08T17-12-44.jsonl",
+		sessionFile: `${SESSIONS_DIR}/2026-10-08T17-12-44.jsonl`,
 		cwd: "/home/joshua/Repos/omp-web",
 		createdMs: T0 - 17 * 60 * MIN,
 		modifiedMs: T0 - 15 * MIN,
 		messageCount: 9,
+		model: "openai/gpt-5.2",
 		firstMessage: "Why does the review panel drop orphaned annotations?",
 		pinned: false,
 		scope: "global",
 	},
+	resumeFamilyFolded,
 ];
 
 /** resumeList reply for the picker stories: candidates, pins, and the local session dir. */
 export const resumeListReply = {
 	candidates: resumeCandidates,
 	pinnedIds: ["sess_9d2c"],
-	sessionDir: "/home/joshua/.omp/sessions/omp-web",
+	sessionDir: SESSIONS_DIR,
 	total: resumeCandidates.length,
 	allProjects: false,
+};
+
+/** resumeList reply after the picker opens the rewind family: its copies replace the folded row. */
+export const resumeFamilyOpenReply = {
+	...resumeListReply,
+	candidates: [
+		...resumeCandidates.filter((candidate) => candidate.id !== resumeFamilyFolded.id),
+		...resumeFamilyCopies,
+	],
+	total: resumeCandidates.length + resumeFamilyCopies.length - 1,
 };
 
 /**

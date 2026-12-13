@@ -1144,13 +1144,23 @@ export const READ_ONLY_METHODS: Readonly<Partial<Record<WebMethodName, true>>> =
 	getPromptCacheStatus: true,
 	// Args `[{ toolCallId, subagentId?, cursor? }]`; answers `ShellVizDto` (an explicit `available: false` for an unknown call or one with no trace, never an error).
 	getShellVisualization: true,
+	// Args `{ arg }` (an id, id prefix, file name prefix or authorized session path). A unique answer's
+	// candidate adds `continuedFrom: { id, sessionFile, copies }` when the conversation went on in a newer
+	// file and that copy was opened instead (its id/sessionFile are the newer copy's).
 	resumeResolve: true,
-	// Args `{ query?, limit?, allProjects?, phase?: "preliminary" | "complete" }` (additive `phase`; absent =
-	// "complete", the full scan). "preliminary" answers at once with the rows history.db titles
-	// (candidates with `partial: true`: id, sessionFile, title, createdMs, modifiedMs, size, pinned,
-	// scope; no cwd, firstMessage, messageCount or status) and `complete: false`, while the scan keeps
-	// running; the "complete" call that follows takes it over. Answers add `complete: boolean`
-	// (absent from a session started before the field existed: the list is complete).
+	// Args `{ query?, limit?, allProjects?, phase?: "preliminary" | "complete", openFamilies?: string[] }`
+	// (additive `phase`; absent = "complete", the full scan; additive `openFamilies`: root session files of
+	// automatic-fork families the picker opened, absent/empty = every family folded into one row).
+	// "preliminary" answers at once with the rows history.db titles (candidates with `partial: true`: id,
+	// sessionFile, title, createdMs, modifiedMs, size, pinned, scope; no cwd, firstMessage, messageCount,
+	// status, model or family fields) and `complete: false`, while the scan keeps running; the "complete"
+	// call that follows takes it over. Answers add `complete: boolean` (absent from a session started
+	// before the field existed: the list is complete). Candidates add `model` (last reply's
+	// `provider/model`), `forkTrigger`, `parentSessionFile`, `branchOf`, `continuationOf`,
+	// `continuedInFile` (a newer file continues the conversation; resuming opens it), and, for automatic
+	// fork families, `familyRoot`, `foldedCount` (older rewind/edit/retry copies the row stands for),
+	// `familyOpen` and `familyDepth` (an opened family's copies). `total` counts the rows the picker can
+	// show, so a folded family counts once.
 	resumeList: true,
 	gitStatus: true,
 	gitFileDiff: true,

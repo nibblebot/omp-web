@@ -58,7 +58,7 @@ import { createPluginMethods } from "./plugin-methods";
 import { resolveSessionMainFile, MaterializeSessionError } from "./session-materialize";
 import os from "node:os";
 import { createDownloadMethods } from "./download-manifest";
-import { createResumeHandlers } from "./resume-adapter";
+import { createResumeHandlers, followSessionContinuation } from "./resume-adapter";
 import { listWorkers, parkWorker, resolveTranscriptFile, reviveWorker } from "./worker-lifecycle";
 import {
 	getAdvisorOverview,
@@ -413,8 +413,13 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 			raw.startsWith("-");
 		if (looksLikePath || !deps.hasCallbackPair()) {
 			// Real path (worktree/direct) or no store to resolve against:
-			// keep the SDK's path semantics.
-			return raw;
+			// keep the SDK's path semantics, but open the newer copy when this
+			// conversation went on in another file (the SDK's `--resume <path>`
+			// does the same); resuming the old file would revive it as it was
+			// before the move.
+			if (!looksLikePath) return raw;
+			const continuation = await followSessionContinuation(raw);
+			return continuation?.session.path ?? raw;
 		}
 		// A bare id: verify membership against the local tree OR the fleet
 		// store, materializing when cold. materializeSession throws typed
@@ -428,7 +433,8 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 				`session ${raw} has no transcript on this workspace or in the fleet store`,
 			);
 		}
-		return mainFile;
+		const continuation = await followSessionContinuation(mainFile);
+		return continuation?.session.path ?? mainFile;
 	}
 
 	const plugins = createPluginMethods({ cwd: deps.cwd });

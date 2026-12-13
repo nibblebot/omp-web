@@ -21,6 +21,7 @@ import {
 	searchResume,
 	setResumeAllProjects,
 	sessionRowsFromResume,
+	toggleResumeFamily,
 	typeResumeQuery,
 } from "../../store/resume";
 import type { SessionRow } from "../../store/session-list";
@@ -99,6 +100,7 @@ export const SessionPicker: Component<{ onClose: () => void }> = (props) => {
 				}
 				note={resumePartial() ? "Reading the rest of your sessions…" : undefined}
 				onChoose={choose}
+				onToggleFamily={(root) => void toggleResumeFamily(root)}
 				onAddProject={addProject}
 				onRename={renameResumeSession}
 				onDelete={deleteResumeSession}

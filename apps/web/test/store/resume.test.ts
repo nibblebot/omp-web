@@ -24,12 +24,14 @@ import {
 	resumeAllProjects,
 	resumeCandidates,
 	resumeError,
+	resumeOpenFamilies,
 	resumePinnedIds,
 	resumeQuery,
 	resumeTotal,
 	searchResume,
 	sessionRowsFromResume,
 	setResumeAllProjects,
+	toggleResumeFamily,
 	typeResumeQuery,
 } from "../../store/resume";
 import { openAddProject } from "../../store/projects";
@@ -665,5 +667,94 @@ describe("two-phase list", () => {
 		expect(resumeError()).toBe("scan failed");
 		expect(state.resume.partial).toBe(false);
 		expect(resumeCandidates().map((c) => c.id)).toEqual(["a"]);
+	});
+});
+
+describe("automatic-fork families", () => {
+	test("opening a family asks for its copies and folding it drops the request field", async () => {
+		const opened = toggleResumeFamily("/sessions/root.jsonl");
+		expect(calls("resumeList").at(-1)?.args).toEqual([
+			{
+				query: "",
+				limit: 200,
+				allProjects: false,
+				openFamilies: ["/sessions/root.jsonl"],
+				phase: "preliminary",
+			},
+		]);
+		await answer("resumeList", {
+			candidates: [
+				candidate("root", {
+					sessionFile: "/sessions/root.jsonl",
+					familyRoot: "/sessions/root.jsonl",
+					familyOpen: true,
+					forkTrigger: "rewind",
+				}),
+				candidate("copy", {
+					sessionFile: "/sessions/copy.jsonl",
+					familyRoot: "/sessions/root.jsonl",
+					familyOpen: true,
+				}),
+			],
+			total: 2,
+		});
+		await opened;
+		expect(resumeOpenFamilies()).toEqual(["/sessions/root.jsonl"]);
+
+		const folded = toggleResumeFamily("/sessions/root.jsonl");
+		expect(calls("resumeList").at(-1)?.args).toEqual([
+			{ query: "", limit: 200, allProjects: false, phase: "preliminary" },
+		]);
+		await answer("resumeList", {
+			candidates: [candidate("copy", { foldedCount: 2 })],
+			total: 1,
+		});
+		await folded;
+		expect(resumeOpenFamilies()).toEqual([]);
+	});
+
+	test("rows carry the last model, the folded family and a continued copy's newer file", () => {
+		const family: ResumeCandidate = {
+			id: "fam",
+			sessionFile: "/sessions/fam.jsonl",
+			cwd: "/work/app",
+			title: "DEMO: Rewind twice",
+			modifiedMs: 1_000,
+			messageCount: 6,
+			status: "complete",
+			model: "openai/gpt-5.2",
+			forkTrigger: "rewind",
+			parentSessionFile: "/sessions/root.jsonl",
+			familyRoot: "/sessions/root.jsonl",
+			foldedCount: 2,
+			continuedInFile: "/sessions/newer.jsonl",
+			pinned: false,
+			scope: "local",
+		};
+		const open: ResumeCandidate = {
+			id: "copy",
+			sessionFile: "/sessions/copy.jsonl",
+			cwd: "/work/app",
+			modifiedMs: 2_000,
+			messageCount: 4,
+			forkTrigger: "edit",
+			parentSessionFile: "/sessions/fam.jsonl",
+			familyRoot: "/sessions/fam.jsonl",
+			familyOpen: true,
+			familyDepth: 1,
+			pinned: false,
+			scope: "local",
+		};
+		const rows = sessionRowsFromResume([family, open], undefined);
+		expect(rows[0]).toMatchObject({
+			model: "openai/gpt-5.2",
+			forkTrigger: "rewind",
+			parentSessionFile: "/sessions/root.jsonl",
+			familyRoot: "/sessions/root.jsonl",
+			foldedCount: 2,
+			continuedInFile: "/sessions/newer.jsonl",
+		});
+		expect(rows[1]).toMatchObject({ familyOpen: true, familyDepth: 1, forkTrigger: "edit" });
+		expect(rows[1]?.foldedCount).toBeUndefined();
 	});
 });

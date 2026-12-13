@@ -50,6 +50,8 @@ export interface SessionListPickerProps {
 	emptyText?: string;
 	/** Resume: Enter or the Resume button on the selected row (a click only selects). */
 	onChoose: (row: SessionRow) => void;
+	/** Opens or folds the automatic-fork family rooted at a session file (folded rewind/edit/retry copies). */
+	onToggleFamily?: (root: string) => void;
 	/** Offers Add project on rows no registered project owns (their reason is shown). */
 	onAddProject?: (row: SessionRow) => void;
 	onRename?: (row: SessionRow, title: string) => Promise<boolean>;
@@ -376,6 +378,11 @@ export const SessionListPicker: Component<SessionListPickerProps> = (props) => {
 													nowMs={now()}
 													selects
 													onChoose={() => activate(row)}
+													onToggleFamily={
+														props.onToggleFamily
+															? () => props.onToggleFamily?.(row.familyRoot ?? row.file)
+															: undefined
+													}
 													onAddProject={
 														props.onAddProject ? () => props.onAddProject?.(row) : undefined
 													}

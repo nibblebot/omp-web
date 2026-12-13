@@ -1,3 +1,4 @@
+import type { SessionForkTrigger } from "@oh-my-pi/pi-coding-agent/session/session-entries";
 import type { SessionListEntry } from "#lib/wire/protocol";
 import { createDebouncer } from "./search-debounce";
 import { call, state, setState } from "../state";
@@ -8,6 +9,7 @@ import {
 	normalizeSessionTitle,
 	projectLabelFromCwd,
 	resolveSessionOwner,
+	sessionForkTrigger,
 	sessionStatus,
 	trimTrailingSlashes,
 	validateSessionDelete,
@@ -19,6 +21,13 @@ import {
 // explicit errors / empty mirrors, never throws out of the store.
 // ---------------------------------------------------------------------------
 
+/** A newer copy of a conversation opened in place of the file a resume key asked for. */
+export interface ResumeContinuedFrom {
+	id: string;
+	sessionFile: string;
+	copies: number;
+}
+
 /** One resumable session for the picker. Identity is `id` + `sessionFile`. */
 export interface ResumeCandidate {
 	id: string;
@@ -29,8 +38,28 @@ export interface ResumeCandidate {
 	modifiedMs: number;
 	messageCount: number;
 	status?: SessionStatus;
+	/** `provider/model` of the last persisted assistant reply, when the session knew it. */
+	model?: string;
 	firstMessage?: string;
 	recentText?: string;
+	/** What created this session from its parent (rewind/edit/retry copies fold). */
+	forkTrigger?: SessionForkTrigger;
+	parentSessionFile?: string;
+	branchOf?: string;
+	/** Id of the session whose conversation this file continues. */
+	continuationOf?: string;
+	/** A newer file continues this conversation; resuming opens that copy. */
+	continuedInFile?: string;
+	/** Root session file of the automatic-fork family this row belongs to. */
+	familyRoot?: string;
+	/** Older rewind/edit/retry copies this row folds; the picker toggle opens them. */
+	foldedCount?: number;
+	/** The row is one of an opened family's copies. */
+	familyOpen?: boolean;
+	/** Side-lane nesting in an opened family (0 for the line the conversation took). */
+	familyDepth?: number;
+	/** Set when a newer copy was opened instead of the file that was asked for. */
+	continuedFrom?: ResumeContinuedFrom;
 	pinned: boolean;
 	/** From the session's indexed title alone: no cwd, first prompt, message count or status yet. */
 	partial?: true;
@@ -64,6 +93,12 @@ function asBoolean(value: unknown): boolean | undefined {
 	return typeof value === "boolean" ? value : undefined;
 }
 
+/** A non-negative integer field; fractional, negative or non-numeric values are ignored. */
+function asCount(value: unknown): number | undefined {
+	const n = asNumber(value);
+	return n !== undefined && Number.isInteger(n) && n >= 0 ? n : undefined;
+}
+
 /** Pinned-id sets arrive as string arrays; anything else degrades to empty. */
 function asIdList(value: unknown): string[] {
 	if (!Array.isArray(value)) return [];
@@ -82,6 +117,15 @@ function normalizeCandidate(
 	const sessionFile = asString(r.sessionFile) ?? asString(r.path);
 	if (!id || !sessionFile) return null; // stable IDs only: no text/row identity
 	const modifiedMs = asNumber(r.modifiedMs) ?? asNumber(r.modifiedAt) ?? 0;
+	const model = asString(r.model);
+	const forkTrigger = sessionForkTrigger(r.forkTrigger);
+	const foldedCount = asCount(r.foldedCount);
+	const familyDepth = asCount(r.familyDepth);
+	// A newer-copy descriptor: all three fields must be present to say anything.
+	const continued = asRecord(r.continuedFrom);
+	const continuedId = continued === null ? undefined : asString(continued.id);
+	const continuedFile = continued === null ? undefined : asString(continued.sessionFile);
+	const continuedCopies = continued === null ? undefined : asCount(continued.copies);
 	return {
 		id,
 		sessionFile,
@@ -93,8 +137,27 @@ function normalizeCandidate(
 		modifiedMs,
 		messageCount: asNumber(r.messageCount) ?? 0,
 		...(sessionStatus(r.status) !== undefined ? { status: sessionStatus(r.status) } : {}),
+		...(model !== undefined ? { model } : {}),
 		...(asString(r.firstMessage) !== undefined ? { firstMessage: asString(r.firstMessage) } : {}),
 		...(asString(r.recentText) !== undefined ? { recentText: asString(r.recentText) } : {}),
+		...(forkTrigger !== undefined ? { forkTrigger } : {}),
+		...(asString(r.parentSessionFile) !== undefined
+			? { parentSessionFile: asString(r.parentSessionFile) }
+			: {}),
+		...(asString(r.branchOf) !== undefined ? { branchOf: asString(r.branchOf) } : {}),
+		...(asString(r.continuationOf) !== undefined
+			? { continuationOf: asString(r.continuationOf) }
+			: {}),
+		...(asString(r.continuedInFile) !== undefined
+			? { continuedInFile: asString(r.continuedInFile) }
+			: {}),
+		...(asString(r.familyRoot) !== undefined ? { familyRoot: asString(r.familyRoot) } : {}),
+		...(foldedCount !== undefined && foldedCount > 0 ? { foldedCount } : {}),
+		...(r.familyOpen === true ? { familyOpen: true as const } : {}),
+		...(familyDepth !== undefined ? { familyDepth } : {}),
+		...(continuedId !== undefined && continuedFile !== undefined && continuedCopies !== undefined
+			? { continuedFrom: { id: continuedId, sessionFile: continuedFile, copies: continuedCopies } }
+			: {}),
 		...(r.partial === true ? { partial: true as const } : {}),
 		pinned: asBoolean(r.pinned) ?? pinnedIds.has(id),
 		scope: r.scope === "global" ? "global" : "local",
@@ -131,6 +194,8 @@ export interface ResumeState {
 	unavailable: string | null;
 	/** The list shows only rows from the titles the session indexes; its full scan has not answered. */
 	partial: boolean;
+	/** Root session files of automatic-fork families (rewind/edit/retry copies) the picker opened. */
+	openFamilies: string[];
 }
 
 export function createResumeState(): ResumeState {
@@ -147,6 +212,7 @@ export function createResumeState(): ResumeState {
 		capabilities: null as Record<string, boolean> | null,
 		unavailable: null as string | null,
 		partial: false,
+		openFamilies: [] as string[],
 	};
 }
 
@@ -186,6 +252,7 @@ const [resumeNotice, setResumeNotice] = resumeField("notice");
 const [resumeCapabilities, setResumeCapabilities] = resumeField("capabilities");
 const [resumeUnavailable, setResumeUnavailable] = resumeField("unavailable");
 const [resumePartial, setResumePartial] = resumeField("partial");
+const [resumeOpenFamilies, setResumeOpenFamilies] = resumeField("openFamilies");
 export const [resumeAllProjects, setAllProjectsFlag] = resumeField("allProjects");
 export const [resumeTotal, setResumeTotal] = resumeField("total");
 
@@ -200,6 +267,7 @@ export {
 	resumeCapabilities,
 	resumeUnavailable,
 	resumePartial,
+	resumeOpenFamilies,
 };
 
 // ---------------------------------------------------------------------------
@@ -241,6 +309,7 @@ export function openResumePicker(): void {
 	setResumeNotice(null);
 	setResumeError(null);
 	setResumeQuery("");
+	setResumeOpenFamilies([]);
 }
 
 /**
@@ -258,7 +327,14 @@ export function searchResume(query: string): Promise<void> {
 	setResumePartial(false);
 	setResumeError(null);
 	const allProjects = resumeAllProjects();
-	const request = { query, limit: 200, allProjects };
+	const openFamilies = resumeOpenFamilies();
+	const request = {
+		query,
+		limit: 200,
+		allProjects,
+		// Omitted when nothing is opened, so an older session answers the same request.
+		...(openFamilies.length > 0 ? { openFamilies } : {}),
+	};
 	const apply = (data: unknown) => {
 		const root = asRecord(data);
 		const pinned = new Set(asIdList(root !== null ? root.pinnedIds : undefined));
@@ -330,9 +406,24 @@ export function setResumeAllProjects(on: boolean): Promise<void> {
 	return searchResume(resumeQuery());
 }
 
+/**
+ * Open or fold one automatic-fork family (a conversation's rewind, edit and
+ * retry copies). The session does the folding; the picker only names the
+ * family root files it has opened, and the list re-runs so the copies appear
+ * or fold away.
+ */
+export function toggleResumeFamily(root: string): Promise<void> {
+	const open = resumeOpenFamilies();
+	setResumeOpenFamilies(
+		open.includes(root) ? open.filter((file) => file !== root) : [...open, root],
+	);
+	return searchResume(resumeQuery());
+}
+
 /** Close the picker; in-flight work keeps its own deadline, never forced. */
 export function closeResumePicker(): void {
 	setResumeAmbiguous(null);
+	setResumeOpenFamilies([]);
 }
 
 /**
@@ -508,6 +599,15 @@ export function sessionRowsFromResume(
 	candidates: readonly ResumeCandidate[],
 	attachedFile: string | undefined,
 ): SessionRow[] {
+	// An opened family stays together in the Pinned/Today/Earlier groups and keeps
+	// the adapter's root-first order: every copy dates itself to the newest member.
+	const familyTimes = new Map<string, number>();
+	for (const candidate of candidates) {
+		if (candidate.familyRoot === undefined) continue;
+		const known = familyTimes.get(candidate.familyRoot);
+		if (known === undefined || candidate.modifiedMs > known)
+			familyTimes.set(candidate.familyRoot, candidate.modifiedMs);
+	}
 	return candidates.map((c) => {
 		const blocked = unownedFolderBlock(c.cwd);
 		return {
@@ -520,8 +620,19 @@ export function sessionRowsFromResume(
 			modifiedMs: c.modifiedMs,
 			messageCount: c.messageCount,
 			...(c.status !== undefined ? { status: c.status } : {}),
+			...(c.model !== undefined ? { model: c.model } : {}),
 			...(c.firstMessage !== undefined ? { firstMessage: c.firstMessage } : {}),
 			...(c.recentText !== undefined ? { recentText: c.recentText } : {}),
+			...(c.forkTrigger !== undefined ? { forkTrigger: c.forkTrigger } : {}),
+			...(c.parentSessionFile !== undefined ? { parentSessionFile: c.parentSessionFile } : {}),
+			...(c.continuedInFile !== undefined ? { continuedInFile: c.continuedInFile } : {}),
+			...(c.familyRoot !== undefined ? { familyRoot: c.familyRoot } : {}),
+			...(c.foldedCount !== undefined ? { foldedCount: c.foldedCount } : {}),
+			...(c.familyOpen === true ? { familyOpen: true } : {}),
+			...(c.familyDepth !== undefined ? { familyDepth: c.familyDepth } : {}),
+			...(c.familyRoot !== undefined && familyTimes.get(c.familyRoot) !== undefined
+				? { groupModifiedMs: familyTimes.get(c.familyRoot) }
+				: {}),
 			...(c.partial === true ? { partial: true } : {}),
 			pinned: c.pinned,
 			scope: c.scope,

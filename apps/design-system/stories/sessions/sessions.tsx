@@ -15,6 +15,8 @@ import { pushToast } from "../../../web/store/toasts";
 import { setState } from "../../../web/state";
 import {
 	resumeCandidates,
+	resumeFamilyOpenReply,
+	resumeFamilyRootFile,
 	resumeListReply,
 	resumePartialListReply,
 	T0,
@@ -109,6 +111,42 @@ const TITLE_ONLY = storyRow({
 	partial: true,
 });
 
+const FAMILY_ROOT_FILE = "/home/joshua/.omp/sessions/omp-web/story_family_root.jsonl";
+const FAMILY_ROOT = storyRow({
+	id: "story_family_root",
+	file: FAMILY_ROOT_FILE,
+	title: "DEMO: Rework session list rows",
+	model: "openai/gpt-5.2",
+	familyRoot: FAMILY_ROOT_FILE,
+	familyOpen: true,
+	familyDepth: 0,
+});
+const FAMILY_COPY = storyRow({
+	id: "story_family_copy",
+	file: "/home/joshua/.omp/sessions/omp-web/story_family_copy.jsonl",
+	title: "DEMO: Rework session list rows",
+	model: "openai/gpt-5.2",
+	familyRoot: FAMILY_ROOT_FILE,
+	familyOpen: true,
+	familyDepth: 0,
+	forkTrigger: "rewind",
+	parentSessionFile: FAMILY_ROOT_FILE,
+});
+const FAMILY_FOLDED = storyRow({
+	id: "story_family_folded",
+	title: "DEMO: Rework session list rows",
+	model: "openai/gpt-5.2",
+	familyRoot: FAMILY_ROOT_FILE,
+	foldedCount: 2,
+	forkTrigger: "rewind",
+});
+const CONTINUED = storyRow({
+	id: "story_continued",
+	title: "DEMO: Long refactor after a move",
+	model: "anthropic/claude-opus-4-1",
+	continuedInFile: "/home/joshua/.omp/sessions/omp-web/story_continued_new.jsonl",
+});
+
 const chooseToast = (row: SessionRow) => pushToast(`Resume ${sessionDisplayTitle(row)}`);
 
 /** Stateful host for SessionListPicker: the story owns the row data, as a real caller would. */
@@ -118,6 +156,8 @@ function SessionListStory(
 		total?: number;
 		loading?: boolean;
 		scope?: boolean;
+		/** Lets a folded family open; the story answers through a toast. */
+		toggleFamilies?: boolean;
 	} & Partial<
 		Pick<SessionListPickerProps, "canManage" | "actions" | "note" | "emptyText" | "currentCwd">
 	>,
@@ -142,6 +182,11 @@ function SessionListStory(
 			now={() => T0}
 			emptyText={props.emptyText}
 			onChoose={chooseToast}
+			onToggleFamily={
+				props.toggleFamilies
+					? (root) => pushToast(`Toggle family ${root.split("/").at(-1)}`)
+					: undefined
+			}
 			onRename={(row, title) => {
 				setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, title } : r)));
 				return Promise.resolve(true);
@@ -201,6 +246,22 @@ export default [
 					"The /resume dialog: no footer (the close button and Esc dismiss it), the import link beside the search box, the attached session shown but not choosable.",
 				seed: () => {
 					answerCalls({ resumeList: () => resumeListReply });
+					setState("sessionFile", ATTACHED_FILE);
+					void searchResume("");
+				},
+				render: (ctx) => <SessionPicker onClose={ctx.close} />,
+			},
+			{
+				name: "Folded rewinds",
+				description:
+					"Two rewinds of one conversation fold behind the newest row (`2 more`, with the last reply's model). The row's own disclosure opens the family: the answer replaces it with the root, the rewind and the edit, each branch badged, and the root's toggle folds them again.",
+				seed: () => {
+					answerCalls({
+						resumeList: (args) => {
+							const open = (args[0] as { openFamilies?: string[] } | undefined)?.openFamilies;
+							return open?.includes(resumeFamilyRootFile) ? resumeFamilyOpenReply : resumeListReply;
+						},
+					});
 					setState("sessionFile", ATTACHED_FILE);
 					void searchResume("");
 				},
@@ -285,6 +346,21 @@ export default [
 							rows={[NORMAL, PINNED, EMPTY, CURRENT, ERRORED, INTERRUPTED, BLOCKED, LONG]}
 							canManage
 							scope
+							currentCwd={PROJECT_CWD}
+						/>
+					</div>
+				),
+			},
+			{
+				name: "Opened rewind family",
+				description:
+					"A folded rewind family opened by its root: the root offers folding, the rewind copy carries its `Rewind` badge, and the last reply's model sits before each age.",
+				render: () => (
+					<div class="ds-frame ds-frame-panel">
+						<SessionListStory
+							rows={[FAMILY_ROOT, FAMILY_COPY, NORMAL, CONTINUED]}
+							canManage
+							toggleFamilies
 							currentCwd={PROJECT_CWD}
 						/>
 					</div>
@@ -413,6 +489,50 @@ export default [
 				description:
 					"Disabled with the reason; Add project opens the dialog prefilled with the folder.",
 				render: () => <FullRow row={BLOCKED} showProject />,
+			},
+			{
+				name: "Full: folded rewinds",
+				description:
+					"An automatic-fork family folded behind its newest copy: `2 more` opens the family, and the last reply's model sits before the age.",
+				render: () => (
+					<div class="ds-frame ds-frame-panel">
+						<SessionPickerRow
+							row={FAMILY_FOLDED}
+							size="full"
+							nowMs={T0}
+							onChoose={() => chooseToast(FAMILY_FOLDED)}
+							onToggleFamily={() => pushToast("Open the family")}
+						/>
+					</div>
+				),
+			},
+			{
+				name: "Full: opened family",
+				description:
+					"The root of an opened family offers `fold`; its rewind copy carries the `Rewind` badge.",
+				render: () => (
+					<div class="ds-frame ds-frame-panel">
+						<SessionPickerRow
+							row={FAMILY_ROOT}
+							size="full"
+							nowMs={T0}
+							onChoose={() => chooseToast(FAMILY_ROOT)}
+							onToggleFamily={() => pushToast("Fold the family")}
+						/>
+						<SessionPickerRow
+							row={FAMILY_COPY}
+							size="full"
+							nowMs={T0}
+							onChoose={() => chooseToast(FAMILY_COPY)}
+						/>
+					</div>
+				),
+			},
+			{
+				name: "Full: continued copy",
+				description:
+					"A conversation that went on in a newer file: the row is tagged `continued`, so opening the newer copy on resume is not a surprise.",
+				render: () => <FullRow row={CONTINUED} />,
 			},
 			{
 				name: "Full: all projects",

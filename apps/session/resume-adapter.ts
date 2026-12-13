@@ -19,6 +19,16 @@
  *   module-PRIVATE in the SDK, so {@link matchesResumeArg} below mirrors
  *   their exact grammar (case-insensitive ID-prefix, filename-prefix,
  *   fileSessionId-after-last-underscore) instead of inventing a second one.
+ *   `findSessionContinuation` follows a conversation that went on in a newer
+ *   file (another process held the file, or it was replaced) so resuming an
+ *   old copy never revives the transcript before the move.
+ * - modes/view-model/overlays/session-families.ts: `foldSessionFamilies`
+ *   groups the SDK's automatic forks (`rewind`/`edit`/`retry`, whose header
+ *   names the parent) into one picker row, keeping pinned sessions visible
+ *   and opening a family when the browser asks (the root path in
+ *   `openFamilies`).
+ * - `SessionInfo.model` is the `provider/model` of the last persisted
+ *   assistant reply; the picker shows it per row.
  * - session/session-storage.ts: `FileSessionStorage` (the only storage that
  *   reads and writes history.db).
  * - session/session-pins.ts: `loadPinnedSessionIds` / `toggleSessionPin` /
@@ -39,12 +49,16 @@
 
 import { realpath, stat } from "node:fs/promises";
 import path from "node:path";
+import { foldSessionFamilies } from "@oh-my-pi/pi-coding-agent/modes/view-model/overlays/session-families";
+import type { SessionForkTrigger } from "@oh-my-pi/pi-coding-agent/session/session-entries";
 import {
+	findSessionContinuation,
 	listAllSessions,
 	listAllSessionsForPicker,
 	listSessions,
 	listSessionsForPicker,
 	type PickerListing,
+	type SessionContinuation,
 	type SessionInfo,
 	type SessionStatus,
 } from "@oh-my-pi/pi-coding-agent/session/session-listing";
@@ -69,6 +83,16 @@ import type { SessionEntry } from "./session-entry";
 // Shared shapes (JSON-safe; Dates are epoch millis, Sets are arrays)
 // ---------------------------------------------------------------------------
 
+/** A newer copy of a conversation opened in place of the session file that was asked for. */
+export interface ResumeContinuedFrom {
+	/** Id of the session that was asked for. */
+	id: string;
+	/** Its file, the transcript resuming it would have revived. */
+	sessionFile: string;
+	/** Copies the conversation went on in, the asked-for file and the opened one included. */
+	copies: number;
+}
+
 /** One resumable session for the picker. Identity is `id` + `sessionFile`. */
 export interface ResumeCandidate {
 	id: string;
@@ -85,6 +109,28 @@ export interface ResumeCandidate {
 	firstMessage: string;
 	/** Last <=600 chars of conversation text (preview pane). */
 	recentText?: string;
+	/** `provider/model` of the last persisted assistant reply (SDK `SessionInfo.model`). */
+	model?: string;
+	/** What created this session from its parent (header `forkTrigger`). */
+	forkTrigger?: SessionForkTrigger;
+	/** The session file this one was forked from, when it was. */
+	parentSessionFile?: string;
+	/** Id of the session a rewind, edit or retry branches off in the conversation. */
+	branchOf?: string;
+	/** Id of the session whose conversation this file continues (header `continuationOf`). */
+	continuationOf?: string;
+	/** A newer file continues this conversation; resuming this row opens that copy. */
+	continuedInFile?: string;
+	/** Root session file of the automatic-fork family this row belongs to (two or more copies). */
+	familyRoot?: string;
+	/** Older rewind/edit/retry copies folded into this row; the picker's toggle opens them. */
+	foldedCount?: number;
+	/** The family is opened: this row is one of its copies. */
+	familyOpen?: boolean;
+	/** Side-lane nesting of this copy in an opened family (0 for the line the conversation took). */
+	familyDepth?: number;
+	/** Set when a newer copy was opened instead of the file that was asked for. */
+	continuedFrom?: ResumeContinuedFrom;
 	pinned: boolean;
 	scope: "local" | "global";
 }
@@ -132,10 +178,24 @@ export function matchesResumeArg(id: string, sessionPath: string, sessionArg: st
 	return fileName.slice(separator + 1).startsWith(normalizedArg);
 }
 
+/** Picker-shape additions the list/resolver compute beyond one {@link SessionInfo}. */
+type CandidateExtras = Partial<
+	Pick<
+		ResumeCandidate,
+		| "continuedInFile"
+		| "familyRoot"
+		| "foldedCount"
+		| "familyOpen"
+		| "familyDepth"
+		| "continuedFrom"
+	>
+>;
+
 function toCandidate(
 	info: SessionInfo,
 	scope: "local" | "global",
 	pinned: ReadonlySet<string>,
+	extras: CandidateExtras = {},
 ): ResumeCandidate {
 	const recentText = info.allMessagesText.slice(-600).trim();
 	return {
@@ -150,9 +210,47 @@ function toCandidate(
 		...(info.status !== undefined ? { status: info.status } : {}),
 		firstMessage: info.firstMessage.slice(0, 500),
 		...(recentText.length > 0 ? { recentText } : {}),
+		...(info.model !== undefined ? { model: info.model } : {}),
+		...(info.forkTrigger !== undefined ? { forkTrigger: info.forkTrigger } : {}),
+		...(info.parentSessionPath !== undefined ? { parentSessionFile: info.parentSessionPath } : {}),
+		...(info.branchOf !== undefined ? { branchOf: info.branchOf } : {}),
+		...(info.continuationOf !== undefined ? { continuationOf: info.continuationOf } : {}),
+		...extras,
 		pinned: pinned.has(info.id),
 		scope,
 	};
+}
+
+/** The newer copy of `sessionFile`'s conversation, when it went on in another file. */
+export function followSessionContinuation(
+	sessionFile: string,
+	storage: FileSessionStorage = new FileSessionStorage(),
+): Promise<SessionContinuation | undefined> {
+	return findSessionContinuation(sessionFile, storage);
+}
+
+function continuedFrom(continuation: SessionContinuation, askedId: string): ResumeContinuedFrom {
+	return { id: askedId, sessionFile: continuation.from, copies: continuation.copies };
+}
+
+/**
+ * The candidate an explicit resume key opens: `match`, or the copy its
+ * conversation went on in. Resuming the old file would revive the transcript
+ * as it was before the move, so the newest copy is the one to switch to (the
+ * SDK's `findSessionContinuation`; a deliberate fork never sets
+ * `continuationOf`, so it is never followed).
+ */
+async function uniqueCandidate(
+	match: SessionInfo,
+	scope: "local" | "global",
+	pinned: ReadonlySet<string>,
+	storage: FileSessionStorage,
+): Promise<ResumeCandidate> {
+	const continuation = await followSessionContinuation(match.path, storage);
+	if (continuation === undefined) return toCandidate(match, scope, pinned);
+	return toCandidate(continuation.session, scope, pinned, {
+		continuedFrom: continuedFrom(continuation, match.id),
+	});
 }
 
 export interface ResumeQuery {
@@ -230,7 +328,11 @@ export async function resolveResumeTarget(
 		if (!match) {
 			return { kind: "missing", scopeChecked: "local", searched: local.length };
 		}
-		return { kind: "unique", session: toCandidate(match, "local", pinned), scope: "local" };
+		return {
+			kind: "unique",
+			session: await uniqueCandidate(match, "local", pinned, storage),
+			scope: "local",
+		};
 	}
 
 	// ID / prefix grammar: local first, then the SDK's global fallback rule
@@ -240,7 +342,7 @@ export async function resolveResumeTarget(
 	if (localMatches.length === 1 && localMatches[0]) {
 		return {
 			kind: "unique",
-			session: toCandidate(localMatches[0], "local", pinned),
+			session: await uniqueCandidate(localMatches[0], "local", pinned, storage),
 			scope: "local",
 		};
 	}
@@ -259,7 +361,7 @@ export async function resolveResumeTarget(
 	if (globalMatches.length === 1 && globalMatches[0]) {
 		return {
 			kind: "unique",
-			session: toCandidate(globalMatches[0], "global", pinned),
+			session: await uniqueCandidate(globalMatches[0], "global", pinned, storage),
 			scope: "global",
 		};
 	}
@@ -294,6 +396,17 @@ export interface ListResumeCandidatesOptions {
 	phase?: ResumeListPhase;
 	/** Scans a `preliminary` call started, for the `complete` call that follows it to take over. */
 	heldListings?: HeldListings;
+	/**
+	 * Root session files of automatic-fork families (rewind/edit/retry copies)
+	 * whose copies the picker has opened. Empty (the default) folds each family
+	 * into one row.
+	 */
+	openFamilies?: readonly string[];
+	/**
+	 * The attached session's file: its family shows that session's row instead
+	 * of folding it into the newest copy. Omitted when nothing is attached.
+	 */
+	currentSessionFile?: string;
 }
 
 /** A picker row built from history.db's indexed title, file name and stat alone. */
@@ -423,18 +536,63 @@ export async function listResumeCandidates(
 		Math.max(options.limit ?? RESUME_LIST_DEFAULT_LIMIT, 1),
 		RESUME_LIST_MAX_LIMIT,
 	);
+	const continuedIn = continuedInFiles(ordered);
+	// A search lists every match on its own, as the terminal picker does: a family
+	// folds only in the unfiltered list, where the rows it hides are old copies of
+	// the same conversation. Preliminary rows carry no parent/trigger fields yet,
+	// so nothing folds before the full scan lands.
+	const folded =
+		q.length === 0 && complete
+			? foldSessionFamilies(
+					ordered,
+					new Set(options.openFamilies ?? []),
+					(session) => pinned.has(session.id),
+					options.currentSessionFile,
+				)
+			: undefined;
+	const rows = folded?.rows ?? ordered;
+	const extrasOf = (info: SessionInfo): CandidateExtras => {
+		if (folded === undefined) return {};
+		const root = folded.familyOf.get(info.path);
+		const count = folded.folded.get(info.path);
+		const shape = root === undefined ? undefined : folded.shapes.get(info.path);
+		return {
+			...(root !== undefined ? { familyRoot: root } : {}),
+			...(count !== undefined ? { foldedCount: count } : {}),
+			...(shape !== undefined ? { familyOpen: true, familyDepth: shape.depth } : {}),
+		};
+	};
 	return {
-		candidates: ordered
-			.slice(0, limit)
-			.map((s) =>
-				complete ? toCandidate(s, scopeOf(s), pinned) : toPartialCandidate(s, scopeOf(s), pinned),
-			),
+		candidates: rows.slice(0, limit).map((info) => {
+			if (!complete) return toPartialCandidate(info, scopeOf(info), pinned);
+			const target = continuedIn.get(info.id);
+			return toCandidate(info, scopeOf(info), pinned, {
+				...extrasOf(info),
+				...(target !== undefined ? { continuedInFile: target } : {}),
+			});
+		}),
 		pinnedIds: [...pinned],
 		sessionDir,
-		total: ordered.length,
+		// Folded rows stand for their whole family, so the count matches what the
+		// picker can show (a search counts every session).
+		total: rows.length,
 		allProjects,
 		complete,
 	};
+}
+
+/** Path of the newer copy of each listed conversation, by the older copy's session id. */
+function continuedInFiles(sessions: readonly SessionInfo[]): Map<string, string> {
+	const byId = new Map(sessions.map((session) => [session.id, session]));
+	const newest = new Map<string, SessionInfo>();
+	for (const copy of sessions) {
+		if (copy.continuationOf === undefined) continue;
+		const older = byId.get(copy.continuationOf);
+		if (!older || older.path === copy.path) continue;
+		const known = newest.get(older.id);
+		if (!known || copy.modified.getTime() > known.modified.getTime()) newest.set(older.id, copy);
+	}
+	return new Map([...newest].map(([id, copy]) => [id, copy.path]));
 }
 
 /**
@@ -524,10 +682,14 @@ export function createResumeHandlers(ctx: ResumeContext): ResumeHandlers {
 				agentDir: ctx.agentDir,
 			});
 		},
-		resumeList: async (args) => {
+		resumeList: async (args, entry) => {
 			const obj = argAt(args, 0);
 			const query = strField(obj, "query");
 			const limit = typeof obj.limit === "number" ? obj.limit : undefined;
+			const openFamilies = Array.isArray(obj.openFamilies)
+				? obj.openFamilies.filter((value): value is string => typeof value === "string")
+				: undefined;
+			const currentSessionFile = entry?.session.sessionManager.getSessionFile() ?? undefined;
 			return listResumeCandidates({
 				cwd: ctx.cwd,
 				sessionDir: ctx.sessionDir,
@@ -538,6 +700,8 @@ export function createResumeHandlers(ctx: ResumeContext): ResumeHandlers {
 				heldListings,
 				...(query !== undefined ? { query } : {}),
 				...(limit !== undefined ? { limit } : {}),
+				...(openFamilies !== undefined ? { openFamilies } : {}),
+				...(currentSessionFile !== undefined ? { currentSessionFile } : {}),
 			});
 		},
 		resumeRename: async (args, entry) => {
