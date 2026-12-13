@@ -11,11 +11,13 @@ import {
 } from "@oh-my-pi/pi-coding-agent/session/compaction/registry";
 import type {
 	CompactMode,
+	PendingColdCompaction,
 	ShakeMode,
 	ShakeResult,
 } from "@oh-my-pi/pi-coding-agent/session/compaction/types";
 import { formatShakeSummary } from "@oh-my-pi/pi-coding-agent/session/compaction/types";
 import { cfgCompaction } from "@oh-my-pi/pi-coding-agent/session/context-settings";
+import { resolveRoleModelFull } from "@oh-my-pi/pi-coding-agent/session/role-models";
 
 /**
  * G13 explicit compaction + context maintenance (server-side domain adapter).
@@ -57,6 +59,17 @@ export interface CompactionEligibilityContext {
 	 * background (a running `/compact handoff`): the SDK starts no second pass.
 	 */
 	compacting?: boolean;
+	/**
+	 * The SDK's Spotlight availability verdict (policy allows Spotlight, a
+	 * Stencil credential exists, and the account is not denied). `undefined`
+	 * = unknown: refuse explicitly rather than offer a pass that cannot run.
+	 */
+	spotlightAvailable?: boolean;
+	/**
+	 * A `smol` role resolves to an available model. Smolscan's only extra
+	 * requirement; `undefined` = unknown: refuse explicitly.
+	 */
+	smolRoleAvailable?: boolean;
 }
 
 export interface CompactionEligibility {
@@ -154,6 +167,25 @@ export function eligibilityFor(
 			reason:
 				"snapcompact needs a vision-capable route (history is archived onto bitmap images), " +
 				"and this route has not advertised one. Use soft, or wait for capability advertisement.",
+		};
+	}
+	if (def.name === "spotlight") {
+		if (ctx.spotlightAvailable === true) return { eligible: true, interruptsTurn };
+		return {
+			eligible: false,
+			reason:
+				"Spotlight is unavailable for this session: it needs confirmed Stencil access " +
+				"(a Stencil login or STENCIL_API_KEY that the account's Spotlight verdict grants). " +
+				"Use shake or soft instead.",
+		};
+	}
+	if (def.name === "smolscan") {
+		if (ctx.smolRoleAvailable === true) return { eligible: true, interruptsTurn };
+		return {
+			eligible: false,
+			reason:
+				"smolscan needs a configured @smol model (modelRoles.smol). " +
+				"Assign the smol role to an available model, or use another method.",
 		};
 	}
 	return { eligible: true, interruptsTurn };
@@ -419,6 +451,15 @@ export function abortCompactionRun(session: AgentSession, reason?: unknown): { o
 	return { ok: true };
 }
 
+/**
+ * Cancel a deferred cold-resume or model-switch compaction queued for the next
+ * user turn. Returns whether one was cleared; the next snapshot reflects it.
+ */
+export function cancelPendingColdCompactionRun(session: AgentSession): { cancelled: boolean } {
+	if (typeof session.cancelPendingColdCompaction !== "function") return { cancelled: false };
+	return { cancelled: session.cancelPendingColdCompaction() };
+}
+
 // ---------------------------------------------------------------------------
 // Handoff preview (read-only anchor reconciliation; no mutation)
 // ---------------------------------------------------------------------------
@@ -486,7 +527,34 @@ export function sessionEligibilityContext(session: AgentSession): CompactionElig
 		// The SDK's own snapcompact gate: a route that strips images on the wire
 		// (e.g. a text-only Chat Completions SKU declaring image input) is not vision capable.
 		visionCapable: !!session.model && sendsImageInputOnWire(session.model),
+		// Spotlight's policy/credential/account verdict, and the `smol` role's
+		// resolved model, both straight from the SDK instead of guessed from login state.
+		// A narrowed session double (tests, an older handle) without either probe stays unknown.
+		spotlightAvailable:
+			typeof session.isSpotlightCompactionAvailable === "function"
+				? session.isSpotlightCompactionAvailable()
+				: undefined,
+		smolRoleAvailable:
+			typeof session.getAvailableModels === "function"
+				? resolveRoleModelFull(
+						session.settings,
+						"smol",
+						session.getAvailableModels(),
+						session.model,
+					).model !== undefined
+				: undefined,
 	};
+}
+
+/** The deferred pass queued for the next user turn, or null; a preview failure never fails the snapshot. */
+function pendingColdCompactionOf(session: AgentSession): PendingColdCompaction | null {
+	try {
+		return typeof session.getPendingColdCompaction === "function"
+			? (session.getPendingColdCompaction() ?? null)
+			: null;
+	} catch {
+		return null;
+	}
 }
 
 export interface CompactionSnapshot {
@@ -497,6 +565,8 @@ export interface CompactionSnapshot {
 	active: boolean;
 	handoff: HandoffPreview;
 	remotePolicy: "remote-then-soft";
+	/** Deferred cold-resume or model-switch compaction queued for the next user turn, if any. */
+	pendingColdCompaction: PendingColdCompaction | null;
 }
 
 /** Read-only authoritative capabilities and estimates for a scoped browser refresh. */
@@ -515,5 +585,6 @@ export function compactionSnapshot(session: AgentSession): CompactionSnapshot {
 		active: ctx.compacting === true,
 		handoff: handoffPreview(session, eligibility.handoff),
 		remotePolicy: "remote-then-soft",
+		pendingColdCompaction: pendingColdCompactionOf(session),
 	};
 }

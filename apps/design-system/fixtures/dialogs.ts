@@ -7,6 +7,7 @@ import {
 	createCompactionState,
 	type CompactionSnapshot,
 	type CompactionState,
+	type PendingColdCompactionView,
 } from "../../web/store/compaction";
 import { answerCalls, type CallHandlers } from "../session";
 import type { GraphNode, GraphPage } from "../../web/store/graph";
@@ -900,6 +901,9 @@ export const compactionSnapshotReady: CompactionSnapshot = {
 		remote: { eligible: true, interruptsTurn: false },
 		snapcompact: { eligible: true, interruptsTurn: true },
 		handoff: { eligible: true, interruptsTurn: false },
+		spotlight: { eligible: true, interruptsTurn: false },
+		shake: { eligible: true, interruptsTurn: false },
+		smolscan: { eligible: true, interruptsTurn: false },
 	},
 	context: { usedTokens: 142_000, contextWindow: 200_000 },
 	autoCompactionEnabled: true,
@@ -914,6 +918,46 @@ export const compactionSnapshotReady: CompactionSnapshot = {
 		keepRecentTokens: 20_000,
 	},
 	remotePolicy: "remote-then-soft",
+	pendingColdCompaction: null,
+};
+
+/** Spotlight needs confirmed Stencil access; smolscan needs a configured smol role. */
+export const compactionSnapshotNewModesBlocked: CompactionSnapshot = {
+	...compactionSnapshotReady,
+	eligibility: {
+		...compactionSnapshotReady.eligibility,
+		spotlight: {
+			eligible: false,
+			reason:
+				"Spotlight is unavailable for this session: it needs confirmed Stencil access (a Stencil login or STENCIL_API_KEY that the account's Spotlight verdict grants). Use shake or soft instead.",
+		},
+		smolscan: {
+			eligible: false,
+			reason:
+				"smolscan needs a configured @smol model (modelRoles.smol). Assign the smol role to an available model, or use another method.",
+		},
+	},
+};
+
+/** A model switch queued a prefix-free pass for before the next message. */
+export const pendingColdCompactionFixture = {
+	method: "spotlight",
+	methods: ["spotlight", "shake"],
+	reason: "model-switch",
+	targetTokens: 60_000,
+	contextTokens: 148_000,
+	thresholdTokens: 120_000,
+} satisfies PendingColdCompactionView;
+
+/** The same deferred pass after a cold resume (the prompt cache expired). */
+export const pendingColdResumeCompactionFixture = {
+	...pendingColdCompactionFixture,
+	reason: "expired",
+} satisfies PendingColdCompactionView;
+
+export const compactionSnapshotPendingCold: CompactionSnapshot = {
+	...compactionSnapshotReady,
+	pendingColdCompaction: pendingColdCompactionFixture,
 };
 
 export const compactionSnapshotRemoteBlocked: CompactionSnapshot = {
@@ -929,6 +973,9 @@ export const compactionSnapshotRemoteBlocked: CompactionSnapshot = {
 			reason: "Snapcompact is disabled for models without image input.",
 		},
 		handoff: { eligible: true, interruptsTurn: false },
+		spotlight: { eligible: true, interruptsTurn: false },
+		shake: { eligible: true, interruptsTurn: false },
+		smolscan: { eligible: true, interruptsTurn: false },
 	},
 	context: { usedTokens: 61_400, contextWindow: 200_000 },
 	autoCompactionEnabled: false,
@@ -942,6 +989,9 @@ export const compactionSnapshotStreaming: CompactionSnapshot = {
 		remote: { eligible: true, interruptsTurn: true },
 		snapcompact: { eligible: true, interruptsTurn: true },
 		handoff: { eligible: true, interruptsTurn: false },
+		spotlight: { eligible: true, interruptsTurn: true },
+		shake: { eligible: true, interruptsTurn: true },
+		smolscan: { eligible: true, interruptsTurn: true },
 	},
 };
 

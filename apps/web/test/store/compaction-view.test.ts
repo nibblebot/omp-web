@@ -1,5 +1,35 @@
 import { describe, expect, test } from "bun:test";
-import { compactionItemOf, humanizeCompactionError } from "../../store/compaction-view";
+import {
+	compactionItemOf,
+	humanizeCompactionError,
+	leavesCompactionMarker,
+	pendingColdCompactionReasonLabel,
+} from "../../store/compaction-view";
+
+describe("leavesCompactionMarker", () => {
+	test("spotlight and shake trim in place without a compaction marker", () => {
+		expect(leavesCompactionMarker("spotlight")).toBe(false);
+		expect(leavesCompactionMarker("shake")).toBe(false);
+	});
+
+	test("summary and archive modes leave the marker the dialog promises", () => {
+		for (const method of ["soft", "remote", "snapcompact", "handoff", "smolscan"]) {
+			expect(leavesCompactionMarker(method)).toBe(true);
+		}
+		// A configured-order run that never names a method still leaves a summary.
+		expect(leavesCompactionMarker(undefined)).toBe(true);
+	});
+});
+
+describe("pendingColdCompactionReasonLabel", () => {
+	test("distinguishes a model switch from the cold-resume triggers", () => {
+		expect(pendingColdCompactionReasonLabel("model-switch")).toBe("after a model switch");
+		expect(pendingColdCompactionReasonLabel("expired")).toBe("after the prompt cache expired");
+		expect(pendingColdCompactionReasonLabel("refresh-missed")).toBe("after a missed cache refresh");
+		expect(pendingColdCompactionReasonLabel("idle-timeout")).toBe("after the session sat idle");
+		expect(pendingColdCompactionReasonLabel("unknown")).toBe("after a cold resume");
+	});
+});
 
 describe("humanizeCompactionError", () => {
 	test("replaces the SDK no-op class prefix with a plain sentence (CMD-13)", () => {

@@ -984,6 +984,7 @@ export type WebMethodName =
 	| "shake"
 	| "dropImages"
 	| "abortCompaction"
+	| "cancelPendingColdCompaction"
 	| "handoffPreview"
 	| "switchModel"
 	| "getModelBrowser"

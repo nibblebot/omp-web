@@ -17,7 +17,11 @@ import { upsertRosterEntry } from "./fixtures/command-bus";
 import { appSessions, appWorkspaceSessions } from "./fixtures/app-sessions";
 import { daemonCommands, daemonsPatch } from "./fixtures/activities";
 import { repoFiles, screenPredictions } from "./fixtures/composer";
-import { btwCalls } from "./fixtures/dialogs";
+import {
+	btwCalls,
+	compactionSnapshotReady,
+	pendingColdCompactionFixture,
+} from "./fixtures/dialogs";
 import { extensionStateCalls } from "./fixtures/extensions";
 import { jobCalls, screenJobDetails, screenJobTree } from "./fixtures/jobs";
 import { browserEntries, fast, heavy, shared } from "./fixtures/models";
@@ -266,7 +270,51 @@ function activityCalls(): CallHandlers {
 
 /** Session-level calls: stats, the session name, toggles and a fresh session. */
 function sessionCalls(): CallHandlers {
+	// A model switch before the demo's first prompt queued the SDK's prefix-free pass.
+	let pendingColdCompaction: typeof pendingColdCompactionFixture | null =
+		pendingColdCompactionFixture;
 	return {
+		// The Compact dialog: the session's real snapshot shape, plus runs that settle like an idle session.
+		compactionSnapshot: () => ({ ...compactionSnapshotReady, pendingColdCompaction }),
+		cancelPendingColdCompaction: () => {
+			const cancelled = pendingColdCompaction !== null;
+			pendingColdCompaction = null;
+			return { cancelled };
+		},
+		compactEx: (args) => {
+			const input = argRecord(args);
+			const tokensBefore = state.contextUsage?.tokens;
+			return {
+				ok: true,
+				data: {
+					...(typeof input.mode === "string" ? { mode: input.mode } : {}),
+					...(typeof input.mode === "string" ? { appliedMethod: input.mode } : {}),
+					summary: "Demo compaction: older turns summarized.",
+					firstKeptEntryId: "n04",
+					...(typeof tokensBefore === "number" ? { tokensBefore } : {}),
+					historyRetained: true,
+				},
+			};
+		},
+		handoff: () => ({ document: "# Handoff\nOpen work and decisions carried forward." }),
+		abortCompaction: () => ({ ok: true }),
+		shake: (args) => {
+			const input = argRecord(args);
+			return {
+				ok: true,
+				data: {
+					mode: typeof input.mode === "string" ? input.mode : "elide",
+					summary: "Dropped 9 tool results and 2 thinking blocks",
+					tokensFreed: 12_400,
+					estimated: true,
+					estimateNote: "Token figures are estimates from context samplers, not exact accounting.",
+				},
+			};
+		},
+		dropImages: () => ({
+			ok: true,
+			data: { removed: 3, estimated: true },
+		}),
 		// A bash card's Visualize: the command's own script, replayable; a subagent's call (not in the store) gets the sample run.
 		getShellVisualization: (args) => {
 			const { toolCallId, cursor } = argRecord(args);

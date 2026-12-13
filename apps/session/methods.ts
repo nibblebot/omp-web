@@ -93,6 +93,7 @@ import {
 import { serviceFor, type BtwPageCursor, type BtwTurnOptions } from "./btw-history-adapter";
 import {
 	abortCompactionRun,
+	cancelPendingColdCompactionRun,
 	compactionRequestRefusal,
 	compactionSnapshot,
 	executeCompaction,
@@ -1087,6 +1088,9 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 			const reason = (a[0] as { reason?: unknown } | undefined)?.reason;
 			return abortCompactionRun(entry.session, reason);
 		},
+		// A deferred cold-resume/model-switch pass (SDK 19.6.0) is not a running compaction:
+		// abortCompaction does not clear it, so the dialog cancels it through its own method.
+		cancelPendingColdCompaction: async (entry) => cancelPendingColdCompactionRun(entry.session),
 		btwList: async (entry, a) => {
 			const cursor = a[0] as BtwPageCursor | undefined;
 			// `onBranch` asks for the transcript's notes: only topics asked on the current branch.

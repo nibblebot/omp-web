@@ -3,14 +3,36 @@ import { setState } from "../../../../web/state";
 import { selectCompactionMode, setCompactionFocus } from "../../../../web/store/compaction";
 import {
 	compactionSnapshotHandoffRunning,
+	compactionSnapshotNewModesBlocked,
+	compactionSnapshotPendingCold,
 	compactionSnapshotReady,
 	compactionSnapshotRemoteBlocked,
 	compactionSnapshotStreaming,
+	pendingColdCompactionFixture,
+	pendingColdResumeCompactionFixture,
 } from "../../../fixtures/dialogs";
 import { answerCalls } from "../../../session";
 import { defineStory } from "../../../registry";
 
 const ready = (): void => answerCalls({ compactionSnapshot: () => compactionSnapshotReady });
+
+/** A pending pass whose Cancel clears it, so the story's cancel action is real. */
+const pendingPass = (
+	pending: typeof pendingColdCompactionFixture | typeof pendingColdResumeCompactionFixture,
+): void => {
+	let queued: typeof pending | null = pending;
+	answerCalls({
+		compactionSnapshot: () => ({
+			...compactionSnapshotPendingCold,
+			pendingColdCompaction: queued,
+		}),
+		cancelPendingColdCompaction: () => {
+			const cancelled = queued !== null;
+			queued = null;
+			return { cancelled };
+		},
+	});
+};
 
 export default defineStory({
 	id: "chat-controls-compaction-dialog",
@@ -49,6 +71,48 @@ export default defineStory({
 				ready();
 				selectCompactionMode("snapcompact");
 				setCompactionFocus("keep the vitest migration notes");
+			},
+			render: (ctx) => <CompactionDialog onClose={ctx.close} />,
+		},
+		{
+			name: "Spotlight selected with focus",
+			description:
+				"Spotlight accepts focus text as its ranking query; the pass trims in place and writes no summary.",
+			seed: () => {
+				ready();
+				selectCompactionMode("spotlight");
+				setCompactionFocus("keep the API decisions and the release checklist");
+			},
+			render: (ctx) => <CompactionDialog onClose={ctx.close} />,
+		},
+		{
+			name: "Spotlight unavailable without Stencil access",
+			description:
+				"The snapshot's real availability disables Spotlight and names the missing Stencil access.",
+			seed: () => {
+				answerCalls({ compactionSnapshot: () => compactionSnapshotNewModesBlocked });
+				selectCompactionMode("spotlight");
+			},
+			render: (ctx) => <CompactionDialog onClose={ctx.close} />,
+		},
+		{
+			name: "Shake rejects focus text",
+			description:
+				"Shake is an in-place trim with no LLM call, so the SDK rejects focus; the dialog disables the field and explains the refusal.",
+			seed: () => {
+				ready();
+				selectCompactionMode("shake");
+				setCompactionFocus("keep the release checklist");
+			},
+			render: (ctx) => <CompactionDialog onClose={ctx.close} />,
+		},
+		{
+			name: "Smolscan without a smol role",
+			description:
+				"Smolscan needs the configured @smol model; without one the snapshot disables it with the reason.",
+			seed: () => {
+				answerCalls({ compactionSnapshot: () => compactionSnapshotNewModesBlocked });
+				selectCompactionMode("smolscan");
 			},
 			render: (ctx) => <CompactionDialog onClose={ctx.close} />,
 		},
@@ -113,6 +177,41 @@ export default defineStory({
 					historyRetained: true,
 				});
 			},
+			render: (ctx) => <CompactionDialog onClose={ctx.close} />,
+		},
+		{
+			name: "Spotlight finished in place",
+			description:
+				"Spotlight writes no compaction summary: the dialog confirms the trim and says no marker was written instead of promising one.",
+			seed: () => {
+				ready();
+				selectCompactionMode("spotlight");
+				setState("compaction", "progress", { phase: "done" });
+				setState("compaction", "preEstimate", { usedTokens: 142_000, contextWindow: 200_000 });
+				setState("compaction", "postEstimate", { usedTokens: 58_400, contextWindow: 200_000 });
+				setState("compaction", "result", {
+					mode: "spotlight",
+					appliedMethod: "spotlight",
+					summary: "Trimmed 14 tool results and 3 fenced blocks",
+					tokensBefore: 142_000,
+					tokensAfterEstimate: 58_400,
+					historyRetained: true,
+				});
+			},
+			render: (ctx) => <CompactionDialog onClose={ctx.close} />,
+		},
+		{
+			name: "Pending pass after a model switch",
+			description:
+				"The session queued Spotlight before the next message when the model changed; the banner names the method, budget and trigger, with a Cancel action.",
+			seed: () => pendingPass(pendingColdCompactionFixture),
+			render: (ctx) => <CompactionDialog onClose={ctx.close} />,
+		},
+		{
+			name: "Pending pass after a cold resume",
+			description:
+				"After the prompt cache expired the session previews the same prefix-free pass on the next message; Cancel clears it in the story.",
+			seed: () => pendingPass(pendingColdResumeCompactionFixture),
 			render: (ctx) => <CompactionDialog onClose={ctx.close} />,
 		},
 		{

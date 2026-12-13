@@ -31,6 +31,32 @@ export function isCompactionNoOp(raw: unknown): boolean {
 }
 
 /**
+ * True for the modes that rewrite the branch in place without committing a compaction summary,
+ * so the dialog must not promise a transcript marker they never write. The terminal UI draws no
+ * divider for them either (command-controller.ts `hasDivider`), though the run still names its
+ * method through `completedCompactionMethod`.
+ */
+export function leavesCompactionMarker(method: unknown): boolean {
+	return method !== "spotlight" && method !== "shake";
+}
+
+/** Plain-language trigger for a deferred cold-resume/model-switch pass. */
+export function pendingColdCompactionReasonLabel(reason: unknown): string {
+	switch (reason) {
+		case "model-switch":
+			return "after a model switch";
+		case "expired":
+			return "after the prompt cache expired";
+		case "refresh-missed":
+			return "after a missed cache refresh";
+		case "idle-timeout":
+			return "after the session sat idle";
+		default:
+			return "after a cold resume";
+	}
+}
+
+/**
  * Turns a raw SDK/RPC compaction or handoff failure into one plain sentence.
  * Class prefixes ("ManualCompactionNoOpError: ", "Error: Error: ") never reach
  * the user; an unrecognized message keeps its own text, capitalized.

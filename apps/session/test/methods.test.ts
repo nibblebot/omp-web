@@ -943,6 +943,7 @@ describe("READ_ONLY classification", () => {
 		btwInject: true,
 		btwStart: true,
 		cancelJob: true,
+		cancelPendingColdCompaction: true,
 		clearModelRole: true,
 		clearQueue: true,
 		deleteModelPreset: true,
@@ -1046,6 +1047,24 @@ describe("READ_ONLY classification", () => {
 		const web = webMethods();
 		expect(web.notReadyGated).toHaveProperty("btwInject");
 		expect(web.readOnly).not.toHaveProperty("btwInject");
+	});
+
+	test("cancelPendingColdCompaction answers with the SDK verdict and never broadcasts as read-only", async () => {
+		let cancellations = 0;
+		const entry = {
+			session: {
+				cancelPendingColdCompaction: () => {
+					cancellations++;
+					return true;
+				},
+			},
+		} as unknown as SessionEntry;
+		const web = webMethods();
+		expect(web.readOnly).not.toHaveProperty("cancelPendingColdCompaction");
+		expect(await web.methods.cancelPendingColdCompaction!(entry, [])).toEqual({
+			cancelled: true,
+		});
+		expect(cancellations).toBe(1);
 	});
 
 	test("getToolSchemas answers the live tool list on demand", async () => {

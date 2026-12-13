@@ -3,7 +3,14 @@ import { pushNotice } from "./chat";
 import { humanizeCompactionError, isCompactionCancel, isCompactionNoOp } from "./compaction-view";
 import { call, isSessionSwitchSupersession, MAINTENANCE_CALL_TIMEOUT_MS } from "./transport";
 
-export type CompactionModeName = "soft" | "remote" | "snapcompact" | "handoff";
+export type CompactionModeName =
+	| "soft"
+	| "remote"
+	| "snapcompact"
+	| "handoff"
+	| "spotlight"
+	| "shake"
+	| "smolscan";
 export type ShakeModeName = "elide" | "images" | "thinking";
 export type CompactionPhase = "idle" | "running" | "done" | "error" | "cancelled";
 export interface CompactionEligibility {
@@ -43,6 +50,21 @@ export interface MaintenanceView {
 	removed?: number;
 	error?: string;
 }
+/** Why the session queued a cold-resume/model-switch pass for the next user turn. */
+export type PendingColdCompactionReason =
+	| "expired"
+	| "refresh-missed"
+	| "idle-timeout"
+	| "model-switch";
+/** The deferred pass the session runs before its next prompt (SDK 19.6.0). */
+export interface PendingColdCompactionView {
+	method: string;
+	methods: readonly string[];
+	reason: PendingColdCompactionReason;
+	targetTokens?: number;
+	contextTokens: number;
+	thresholdTokens: number;
+}
 export interface CompactionSnapshot {
 	/** A session process older than the web UI may not list every mode (handoff arrived with SDK 19.0.0). */
 	eligibility: Partial<Record<CompactionModeName, CompactionEligibility>>;
@@ -51,6 +73,8 @@ export interface CompactionSnapshot {
 	active: boolean;
 	handoff: HandoffAnchor;
 	remotePolicy: "remote-then-soft";
+	/** Absent from a session process older than SDK 19.6.0: no pending pass. */
+	pendingColdCompaction?: PendingColdCompactionView | null;
 }
 export interface CompactionState {
 	selectedMode: CompactionModeName;
@@ -68,10 +92,14 @@ export interface CompactionState {
 	autoPending: boolean;
 	snapshotPending: boolean;
 	active: boolean;
+	pendingColdCompaction: PendingColdCompactionView | null;
+	pendingColdCancel: boolean;
 }
 /**
  * The dialog's methods: SDK compact modes (`COMPACT_MODES`), with the same `rejectsFocus` and
- * `background`. The SDK's spotlight, shake and smolscan modes run through `/compact <mode>` only.
+ * `background`. `leavesMarker` is false for modes that rewrite the branch in place without a
+ * compaction summary (spotlight, shake), so the dialog never promises a transcript marker they
+ * do not write.
  */
 export const COMPACTION_MODE_META = [
 	{
@@ -79,6 +107,7 @@ export const COMPACTION_MODE_META = [
 		description: "Recommended. Summarizes older messages with the model you are using now.",
 		rejectsFocus: false,
 		background: false,
+		leavesMarker: true,
 	},
 	{
 		name: "remote",
@@ -86,6 +115,7 @@ export const COMPACTION_MODE_META = [
 			"Asks the provider to compact the conversation on its side. Only some providers support this; others fall back to a local summary.",
 		rejectsFocus: false,
 		background: false,
+		leavesMarker: true,
 	},
 	{
 		name: "snapcompact",
@@ -93,6 +123,7 @@ export const COMPACTION_MODE_META = [
 			"Saves older messages as images the model can read back. No summary is written, and focus text is not used.",
 		rejectsFocus: true,
 		background: false,
+		leavesMarker: true,
 	},
 	{
 		name: "handoff",
@@ -100,6 +131,31 @@ export const COMPACTION_MODE_META = [
 			"Writes a handoff summary in the background, then compacts in place. A streaming reply is not stopped.",
 		rejectsFocus: false,
 		background: true,
+		leavesMarker: true,
+	},
+	{
+		name: "spotlight",
+		description:
+			"Ranks the conversation against the focus text with Spotlight and trims context to the target budget. Trims in place; writes no summary.",
+		rejectsFocus: false,
+		background: false,
+		leavesMarker: false,
+	},
+	{
+		name: "shake",
+		description:
+			"Drops old tool output, images or thinking blocks in place without an LLM call. Trims in place; writes no summary, and focus text is not used.",
+		rejectsFocus: true,
+		background: false,
+		leavesMarker: false,
+	},
+	{
+		name: "smolscan",
+		description:
+			"Has the @smol model mark key turns tailored to the focus text and deliver a grounded digest.",
+		rejectsFocus: false,
+		background: false,
+		leavesMarker: true,
 	},
 ] as const;
 
@@ -148,6 +204,8 @@ export function createCompactionState(): CompactionState {
 		autoPending: false,
 		snapshotPending: false,
 		active: false,
+		pendingColdCompaction: null,
+		pendingColdCancel: false,
 	};
 }
 
@@ -164,6 +222,8 @@ export const anchor = () => state.compaction.anchor;
 export const shakeState = () => state.compaction.shake;
 export const dropImagesState = () => state.compaction.dropImages;
 export const autoPending = () => state.compaction.autoPending;
+export const pendingColdCompaction = () => state.compaction.pendingColdCompaction;
+export const pendingColdCancel = () => state.compaction.pendingColdCancel;
 export const modeEligibility = (mode: CompactionModeName) => state.compaction.modeEligibility[mode];
 export const maintenanceBusy = () =>
 	state.compaction.active ||
@@ -173,11 +233,11 @@ export const maintenanceBusy = () =>
 
 function computeEligibility(): CompactionEligibility {
 	let gate = modeEligibility(selectedMode());
-	if (selectedMode() === "snapcompact" && focusText().trim()) {
+	const meta = COMPACTION_MODE_META.find((mode) => mode.name === selectedMode());
+	if (meta?.rejectsFocus && focusText().trim()) {
 		gate = {
 			eligible: false,
-			reason:
-				"/compact snapcompact does not take focus instructions (it archives history without an LLM summary).",
+			reason: `/compact ${meta.name} does not take focus instructions. Clear the focus text to run it.`,
 		};
 	} else if (maintenanceBusy()) {
 		gate = { eligible: false, reason: "Context maintenance is already in progress." };
@@ -209,6 +269,7 @@ export async function refreshCompactionEligibility(post = false): Promise<void> 
 		);
 		setState("compaction", "active", snapshot.active);
 		setState("compaction", "anchor", snapshot.handoff);
+		setState("compaction", "pendingColdCompaction", snapshot.pendingColdCompaction ?? null);
 		setState("compaction", post ? "postEstimate" : "preEstimate", snapshot.context);
 		setState("autoCompactionEnabled", snapshot.autoCompactionEnabled);
 		computeEligibility();
@@ -417,6 +478,26 @@ export async function cancelCompaction(): Promise<void> {
 		if (state.compaction !== owner || isSessionSwitchSupersession(error)) return;
 		setState("compaction", "error", humanizeCompactionError(error));
 		setState("compaction", "progress", "cancelRequested", false);
+	}
+}
+
+/**
+ * Dismiss the deferred cold-resume/model-switch pass the SDK would run before the
+ * next prompt. Cancelling is not a running compaction, so it has its own method;
+ * the refreshed snapshot clears (or confirms) the banner.
+ */
+export async function cancelPendingColdCompaction(): Promise<void> {
+	if (pendingColdCancel() || !pendingColdCompaction()) return;
+	const owner = state.compaction;
+	setState("compaction", "pendingColdCancel", true);
+	try {
+		await call("cancelPendingColdCompaction", [], 15_000);
+		if (state.compaction === owner) await refreshCompactionEligibility();
+	} catch (error) {
+		if (state.compaction !== owner || isSessionSwitchSupersession(error)) return;
+		setState("compaction", "error", humanizeCompactionError(error));
+	} finally {
+		if (state.compaction === owner) setState("compaction", "pendingColdCancel", false);
 	}
 }
 

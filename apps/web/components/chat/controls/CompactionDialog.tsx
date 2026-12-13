@@ -10,12 +10,15 @@ import {
 	anchor,
 	autoPending,
 	cancelCompaction,
+	cancelPendingColdCompaction,
 	compactionError,
 	dropImagesState,
 	eligibility,
 	focusText,
 	maintenanceBusy,
 	modeEligibility,
+	pendingColdCancel,
+	pendingColdCompaction,
 	postEstimate,
 	preEstimate,
 	progress,
@@ -30,7 +33,13 @@ import {
 	startCompaction,
 	toggleAutoCompaction,
 	type CompactionModeName,
+	type CompactionResultView,
+	type PendingColdCompactionView,
 } from "../../../store/compaction";
+import {
+	leavesCompactionMarker,
+	pendingColdCompactionReasonLabel,
+} from "../../../store/compaction-view";
 
 /** Plain names for the Advanced method list; descriptions come from COMPACTION_MODE_META. */
 const MODE_TITLE: Record<CompactionModeName, string> = {
@@ -38,7 +47,41 @@ const MODE_TITLE: Record<CompactionModeName, string> = {
 	remote: "Provider compaction",
 	snapcompact: "Image archive",
 	handoff: "Handoff summary in the background",
+	spotlight: "Spotlight trim",
+	shake: "Shake trim",
+	smolscan: "Smolscan summary",
 };
+
+/** Method names for the pending-pass banner, matching the SDK's compaction labels. */
+const PENDING_METHOD_LABEL: Record<string, string> = {
+	soft: "Soft compaction",
+	remote: "Server compaction",
+	snapcompact: "Snapcompact",
+	handoff: "Handoff",
+	spotlight: "Spotlight",
+	shake: "Shake",
+	smolscan: "Smolscan",
+};
+
+/** What a completed pass leaves behind: a handoff, an in-place trim, or a summary marker. */
+function resultText(view: CompactionResultView): string {
+	const from = view.tokensBefore !== undefined ? ` from ${formatTokens(view.tokensBefore)}` : "";
+	const method = view.appliedMethod ?? view.mode;
+	if (method === "handoff") {
+		return `Handed off${from}. The summary is in the transcript as a marker you can expand.`;
+	}
+	if (!leavesCompactionMarker(method)) {
+		return `Trimmed context in place${from}. No summary was written; the trimmed history is already in the transcript.`;
+	}
+	return `Compacted${from}. The summary is in the transcript as a marker you can expand.`;
+}
+
+/** The pending pass's budget: its trim target, else the token count it runs from. */
+function pendingBudget(pending: PendingColdCompactionView): string {
+	return pending.targetTokens !== undefined
+		? `to about ${formatTokens(pending.targetTokens)} tokens`
+		: `from about ${formatTokens(pending.thresholdTokens)} tokens`;
+}
 
 /**
  * Compaction dialog (CMD-12): one recommended action with before/after
@@ -46,9 +89,11 @@ const MODE_TITLE: Record<CompactionModeName, string> = {
  * Advanced. Presentation only: every control reads a store signal and fires
  * one store action; no RPC or eligibility logic lives here. ModalHost mounts
  * it for the `compaction` modal. Eligibility refreshes on session/model/
- * streaming changes (effect below). The result lands as a marker card in the
- * transcript, so this dialog only confirms it. A background method (handoff)
- * never stops a streaming reply: it applies when the reply ends.
+ * streaming changes (effect below). A summary-mode result lands as a marker
+ * card in the transcript; spotlight and shake trim in place without one, and
+ * the dialog says so. A background method (handoff) never stops a streaming
+ * reply: it applies when the reply ends. A deferred cold-resume/model-switch
+ * pass queued by the SDK is shown with its own cancel action.
  */
 export const CompactionDialog: Component<{ onClose: () => void }> = (props) => {
 	createEffect(
@@ -69,6 +114,32 @@ export const CompactionDialog: Component<{ onClose: () => void }> = (props) => {
 	return (
 		<Modal title="Compact context" onClose={props.onClose}>
 			<div class="compaction-controls">
+				<Show when={pendingColdCompaction()}>
+					{(pending) => (
+						<section class="compaction-pending" role="status">
+							<p class="compaction-pending-title">
+								{PENDING_METHOD_LABEL[pending().method] ?? pending().method} runs before your next
+								message
+							</p>
+							<p class="picker-detail">
+								Queued {pendingColdCompactionReasonLabel(pending().reason)}. It trims this session{" "}
+								{pendingBudget(pending())}
+								<Show when={pending().methods.length > 1}>
+									, falling back through {pending().methods.slice(1).join(", ")} if needed
+								</Show>
+								. Cancel it to send the next message with the current context.
+							</p>
+							<button
+								type="button"
+								disabled={pendingColdCancel()}
+								onClick={cancelPendingColdCompaction}
+							>
+								{pendingColdCancel() ? "Cancelling…" : "Cancel pending compaction"}
+							</button>
+						</section>
+					)}
+				</Show>
+
 				<Show when={preEstimate()}>
 					{(pre) => (
 						<p class="compaction-estimates">
@@ -164,11 +235,7 @@ export const CompactionDialog: Component<{ onClose: () => void }> = (props) => {
 				<Show when={result()}>
 					{(view) => (
 						<p class="compaction-done" role="status">
-							{view().mode === "handoff" ? "Handed off" : "Compacted"}
-							{view().tokensBefore !== undefined
-								? ` from ${formatTokens(view().tokensBefore!)}`
-								: ""}
-							. The summary is in the transcript as a marker you can expand.
+							{resultText(view())}
 						</p>
 					)}
 				</Show>
