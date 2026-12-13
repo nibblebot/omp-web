@@ -110,6 +110,7 @@ function predictionsSeed(): void {
 	answerCalls({
 		predictWord: () => ({ suffix: "" }),
 		predictNextMessage: () => ({ text: screenPredictions[0], choices: screenPredictions }),
+		restoreComposerPrediction: () => ({ text: null }),
 		predictionShown: () => ({}),
 		predictionAccepted: () => ({}),
 	});

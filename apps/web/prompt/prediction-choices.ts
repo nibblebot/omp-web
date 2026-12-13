@@ -16,9 +16,9 @@ export interface ShownPrediction {
 }
 
 /**
- * The ranked predictions of a `predictNextMessage` reply: its `choices` when it carries two or more,
- * else its `text` as the only one (an older session answers `text` alone), else none. Reads the
- * reply without trusting its shape.
+ * The ranked predictions of a prediction reply (`predictNextMessage` or its resume restore): its
+ * `choices` when it carries two or more, else its `text` as the only one (an older session answers
+ * `text` alone), else none. Reads the reply without trusting its shape.
  */
 export function predictionChoicesOf(reply: unknown): string[] {
 	const body = reply as { text?: unknown; choices?: unknown } | null;

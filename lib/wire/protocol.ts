@@ -973,6 +973,7 @@ export type WebMethodName =
 	| "predictWord"
 	| "predictWordFeedback"
 	| "predictNextMessage"
+	| "restoreComposerPrediction"
 	| "predictionShown"
 	| "predictionAccepted"
 	| "getSessionStats"
@@ -1180,6 +1181,11 @@ export const READ_ONLY_METHODS: Readonly<Partial<Record<WebMethodName, true>>> =
 	getToolSchemas: true,
 	predictWord: true,
 	predictWordFeedback: true,
+	// Restores the prediction the session journaled for the active branch after a resume, without a
+	// side turn (the SDK controller's `restore()`); answers a `PredictNextMessageReply`. It changes no
+	// session state, so no broadcast follows, and it is safe before the readiness gate clears (it
+	// reads the journal and settings only).
+	restoreComposerPrediction: true,
 	// Prediction metrics feedback for the live `predictNextMessage` prediction; neither changes session
 	// state, so neither broadcasts one. `predictionShown` takes no args (the composer painted the ghost or
 	// the `⇥ N more` hint for the first time); `predictionAccepted` takes `[rank]`, a non-negative integer,

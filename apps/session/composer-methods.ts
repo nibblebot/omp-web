@@ -177,6 +177,11 @@ function startNextMessagePrediction(
 const livePredictions = new WeakMap<SessionEntry, LivePrediction>();
 const watchedSessions = new WeakSet<SessionEntry>();
 
+/** The wire shape of a ready prediction: `text` stays the first choice for older clients. */
+function predictionReply(choices: readonly string[]): PredictNextMessageReply {
+	return choices.length > 1 ? { text: choices[0]!, choices: [...choices] } : { text: choices[0]! };
+}
+
 /**
  * Retire the session's live prediction, if any: its metrics resolve as accepted or ignored and a request
  * still waiting answers null. Called when the conversation moves on (a turn or compaction starts, the
@@ -262,7 +267,34 @@ export function createComposerMethods(
 			const ready = await choices;
 			if (!ready?.length) return { text: null };
 			// `choices` rides only when there are alternatives; `text` stays the first for older clients.
-			return ready.length > 1 ? { text: ready[0]!, choices: ready } : { text: ready[0]! };
+			return predictionReply(ready);
+		},
+
+		// The resume half of `composer.predictions`: the last prediction the session journaled for
+		// the active branch, restored without a side turn (the SDK controller's `restore()`, which
+		// the TUI calls at startup). Answers null when there is none, a turn is running or the
+		// setting is off. A restored prediction reports shown/accepted like a fresh one until the
+		// conversation moves on.
+		restoreComposerPrediction: async (entry): Promise<PredictNextMessageReply> => {
+			retireComposerPrediction(entry);
+			const session = entry.session;
+			if (!cfgComposerPredictions.get(session.settings)) return { text: null };
+			if (session.isStreaming || session.isCompacting) return { text: null };
+			const host: PredictionHost = {
+				settings: session.settings,
+				viewSession: session,
+				focusedAgentId: undefined,
+				composer: { text: () => "" },
+			};
+			const controller = new ComposerPredictionController(host as never, {
+				meterProvider: options.meterProvider,
+			});
+			controller.restore();
+			const choices = controller.choices;
+			if (!choices?.length) return { text: null };
+			retireOnWork(entry);
+			livePredictions.set(entry, { controller, retire: () => controller.cancel() });
+			return predictionReply(choices);
 		},
 
 		// The composer painted the live prediction (ghost or `⇥ N more` hint) for the first time: the

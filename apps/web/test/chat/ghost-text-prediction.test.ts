@@ -23,6 +23,7 @@ const originalSettings = { ...settingsModule };
 let clientSolid: typeof solid;
 let useGhostText: typeof GhostModule.useGhostText;
 let setStreaming: (streaming: boolean) => void;
+let setModelSynced: (synced: boolean) => void;
 let savedWindow: PropertyDescriptor | undefined;
 let savedFrame: PropertyDescriptor | undefined;
 
@@ -32,6 +33,7 @@ interface Call {
 }
 const calls: Call[] = [];
 let nextReply: unknown;
+let restoreReply: unknown;
 const settings: Record<string, unknown> = {};
 
 const callsTo = (method: string): unknown[][] =>
@@ -44,16 +46,21 @@ beforeAll(async () => {
 	mock.module("solid-js/store", () => clientStore);
 	const [fakeState, setFakeState] = clientStore.createStore({
 		streaming: false,
+		// Raised by the first state frame after a history load, like the web store.
+		modelSynced: false,
 		currentWorkspaceId: "w1",
 		sessionId: "s1",
 	});
 	setStreaming = (streaming) => setFakeState("streaming", streaming);
+	setModelSynced = (synced) => setFakeState("modelSynced", synced);
 	mock.module("../../state", () => ({
 		...originalState,
 		state: fakeState,
 		call: async (method: string, args: unknown[] = []) => {
 			calls.push({ method, args });
-			return method === "predictNextMessage" ? nextReply : {};
+			if (method === "predictNextMessage") return nextReply;
+			if (method === "restoreComposerPrediction") return restoreReply;
+			return {};
 		},
 	}));
 	mock.module("../../store/settings", () => ({
@@ -87,6 +94,8 @@ afterAll(() => {
 beforeEach(() => {
 	calls.length = 0;
 	setStreaming(false);
+	setModelSynced(false);
+	restoreReply = { text: null };
 	settings["composer.predictions"] = true;
 	settings["spelling.autocomplete"] = "off";
 });
@@ -228,6 +237,87 @@ describe("prediction request", () => {
 		delete settings["composer.predictions"];
 		const view = mount();
 		await endTurn(THREE);
+		expect(callsTo("predictNextMessage")).toEqual([[]]);
+		expect(view.ghost.text()).toBe("Run the tests");
+		view.dispose();
+	});
+});
+
+describe("prediction restore on resume", () => {
+	test("restores the saved prediction once the first state frame after a history load lands", async () => {
+		restoreReply = THREE;
+		const view = mount();
+		setModelSynced(true);
+		await settle();
+		expect(callsTo("restoreComposerPrediction")).toEqual([[]]);
+		expect(callsTo("predictNextMessage")).toEqual([]);
+		expect(view.ghost.text()).toBe("Run the tests");
+		expect(callsTo("predictionShown")).toEqual([[]]);
+		view.dispose();
+	});
+
+	test("restores when the composer mounts after the prime", async () => {
+		restoreReply = { text: "Open a PR" };
+		setModelSynced(true);
+		const view = mount();
+		await settle();
+		expect(callsTo("restoreComposerPrediction")).toEqual([[]]);
+		expect(view.ghost.text()).toBe("Open a PR");
+		view.dispose();
+	});
+
+	test("leaves a draft alone and asks for no prediction", async () => {
+		restoreReply = THREE;
+		const view = mount();
+		view.setMessage("typed already");
+		setModelSynced(true);
+		await settle();
+		expect(callsTo("restoreComposerPrediction")).toEqual([]);
+		expect(view.ghost.text()).toBe("");
+		view.dispose();
+	});
+
+	test("is skipped while a turn is running", async () => {
+		restoreReply = THREE;
+		const view = mount();
+		setStreaming(true);
+		setModelSynced(true);
+		await settle();
+		expect(callsTo("restoreComposerPrediction")).toEqual([]);
+		view.dispose();
+	});
+
+	test("is skipped while Composer Predictions is off", async () => {
+		settings["composer.predictions"] = false;
+		restoreReply = THREE;
+		const view = mount();
+		setModelSynced(true);
+		await settle();
+		expect(callsTo("restoreComposerPrediction")).toEqual([]);
+		view.dispose();
+	});
+
+	test("a history load with nothing saved clears the prediction on screen", async () => {
+		const view = mount();
+		await endTurn(THREE);
+		expect(view.ghost.text()).toBe("Run the tests");
+		restoreReply = { text: null };
+		setModelSynced(false);
+		setModelSynced(true);
+		await settle();
+		expect(callsTo("restoreComposerPrediction")).toHaveLength(1);
+		expect(view.ghost.text()).toBe("");
+		view.dispose();
+	});
+
+	test("the next turn end replaces the restored prediction with a fresh one", async () => {
+		restoreReply = { text: "Open a PR" };
+		const view = mount();
+		setModelSynced(true);
+		await settle();
+		expect(view.ghost.text()).toBe("Open a PR");
+		await endTurn(THREE);
+		expect(callsTo("restoreComposerPrediction")).toHaveLength(1);
 		expect(callsTo("predictNextMessage")).toEqual([[]]);
 		expect(view.ghost.text()).toBe("Run the tests");
 		view.dispose();

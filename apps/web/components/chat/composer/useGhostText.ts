@@ -107,7 +107,8 @@ function suffixOf(reply: unknown): string {
  * Ghost text for the composer. Two sources share one overlay:
  * - `spelling.autocomplete`: word suffix at the end of the draft (`predictWord`).
  * - `composer.predictions`: ranked predictions of the next message, requested once a streamed turn
- *   ends (`predictNextMessage`; several with `composer.predictionAlternatives`). The ghost follows the
+ *   ends (`predictNextMessage`; several with `composer.predictionAlternatives`), and the session's
+ *   last saved prediction restored after a resume (`restoreComposerPrediction`). The ghost follows the
  *   first prediction the draft is a prefix of, like the TUI editor; see `prompt/prediction-choices.ts`.
  * Both are gated by their settings at the point of use, so changes apply live. A prediction wins over
  * a word suffix.
@@ -232,6 +233,34 @@ export function useGhostText(
 			() => `${state.currentWorkspaceId}:${state.sessionId}`,
 			() => retire(),
 			{ defer: true },
+		),
+	);
+
+	// Resume: a history load drops `modelSynced` and the first state frame after it raises it again
+	// (state.ts). Restore the prediction that session journaled for its last turn then, as the TUI
+	// does at startup, instead of asking for a billed prediction. A draft, a running turn or the
+	// setting off leaves it out; the next turn end predicts afresh.
+	createEffect(
+		on(
+			() => state.modelSynced,
+			(synced) => {
+				retire();
+				if (!synced || state.streaming || message() !== "") return;
+				// Unknown until the attach reads it: the SDK default (on); the session gates the call too.
+				if (!(settingValue<boolean>("composer.predictions") ?? true)) return;
+				const seq = predictSeq;
+				void call("restoreComposerPrediction", [], NEXT_TIMEOUT_MS)
+					.then((reply) => {
+						const restored = predictionChoicesOf(reply);
+						if (seq === predictSeq && restored.length > 0) {
+							shownReported = false;
+							setChoices(restored);
+						}
+					})
+					.catch(() => {
+						// Advisory: a failed restore shows no ghost text.
+					});
+			},
 		),
 	);
 

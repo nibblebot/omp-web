@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { Settings } from "@oh-my-pi/pi-coding-agent";
+import { COMPOSER_PREDICTION_USAGE_PURPOSE } from "@oh-my-pi/pi-coding-agent/session/composer-prediction";
 import {
 	cfgComposerPredictionAlternatives,
 	cfgComposerPredictions,
 	cfgSpellingAutocomplete,
 } from "@oh-my-pi/pi-coding-agent/modes/settings";
+import { READ_ONLY_METHODS } from "#lib/wire/protocol";
 import { createComposerMethods, retireComposerPrediction } from "../composer-methods";
 import type { SessionEntry } from "../session-entry";
 
@@ -418,5 +420,170 @@ describe("composer prediction metrics feedback", () => {
 		retireComposerPrediction(entry);
 		expect(meter.named("omp.composer.prediction.shown")).toEqual([]);
 		expect(meter.named("omp.composer.prediction.resolved")).toEqual([]);
+	});
+});
+
+describe("composer prediction restore", () => {
+	/**
+	 * A session whose branch is `branch`, for the restore path only: it must never run a side
+	 * turn or journal new usage, which is what the counters prove.
+	 */
+	function restoringSession(
+		settings: Settings,
+		branch: readonly Record<string, unknown>[],
+		overrides: { isStreaming?: boolean; isCompacting?: boolean } = {},
+	) {
+		const listeners = new Set<(event: { type: string; [key: string]: unknown }) => void>();
+		let ephemeralTurns = 0;
+		let usageWrites = 0;
+		const session = {
+			settings,
+			isStreaming: overrides.isStreaming ?? false,
+			isCompacting: overrides.isCompacting ?? false,
+			messages: [] as unknown[],
+			sessionManager: {
+				getSessionId: () => "sess",
+				getLeafId: () => "leaf",
+				getBranch: () => branch,
+				appendModelUsage: () => {
+					usageWrites++;
+				},
+				recordPredictionOffers: (_leafId: string, choices: readonly string[]) =>
+					choices.map((_, rank) => rank),
+				recordPredictionAcceptance: () => {},
+			},
+			subscribe: (listener: (event: { type: string }) => void) => {
+				listeners.add(listener);
+				return () => listeners.delete(listener);
+			},
+			runEphemeralTurn: async () => {
+				ephemeralTurns++;
+				throw new Error("restore must not run a side turn");
+			},
+		};
+		return {
+			entry: { session } as unknown as SessionEntry,
+			ephemeralTurns: () => ephemeralTurns,
+			usageWrites: () => usageWrites,
+			emit: (type: string, fields: object = {}) => {
+				for (const listener of listeners) listener({ type, ...fields });
+			},
+		};
+	}
+
+	/** A journaled composer-prediction usage row, the record `restore()` revives. */
+	function predictionUsageEntry(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+		return {
+			type: "model_usage",
+			id: "usage-1",
+			parentId: "leaf",
+			purpose: COMPOSER_PREDICTION_USAGE_PURPOSE,
+			provider: "test",
+			model: "model",
+			stopReason: "stop",
+			completion: { offered: true, reply: "Run the tests" },
+			...overrides,
+		};
+	}
+
+	function enabled(alternatives = false): Settings {
+		const settings = Settings.isolated();
+		cfgComposerPredictions.set(settings, true);
+		cfgComposerPredictionAlternatives.set(settings, alternatives);
+		return settings;
+	}
+
+	test("restores the prediction the active branch journaled, without a side turn", async () => {
+		const session = restoringSession(enabled(), [predictionUsageEntry()]);
+		const methods = createComposerMethods();
+		expect(await methods.restoreComposerPrediction!(session.entry, [])).toEqual({
+			text: "Run the tests",
+		});
+		expect(session.ephemeralTurns()).toBe(0);
+		expect(session.usageWrites()).toBe(0);
+	});
+
+	test("restores every journaled alternative, most likely first, when alternatives are on", async () => {
+		const session = restoringSession(enabled(true), [
+			predictionUsageEntry({
+				completion: { offered: true, reply: "Run the tests\nCommit the change\nOpen a PR" },
+			}),
+		]);
+		const methods = createComposerMethods();
+		expect(await methods.restoreComposerPrediction!(session.entry, [])).toEqual({
+			text: "Run the tests",
+			choices: ["Run the tests", "Commit the change", "Open a PR"],
+		});
+	});
+
+	test("looks past journaled advisor rows, as the prediction anchor does", async () => {
+		const session = restoringSession(enabled(), [
+			predictionUsageEntry(),
+			{ type: "custom_message", customType: "advisor", content: "note" },
+		]);
+		const methods = createComposerMethods();
+		expect(await methods.restoreComposerPrediction!(session.entry, [])).toEqual({
+			text: "Run the tests",
+		});
+	});
+
+	test("answers null when the latest row is a user message, so the conversation moved on", async () => {
+		const session = restoringSession(enabled(), [
+			predictionUsageEntry(),
+			{ type: "message", message: { role: "user", content: "typed later" } },
+		]);
+		const methods = createComposerMethods();
+		expect(await methods.restoreComposerPrediction!(session.entry, [])).toEqual({ text: null });
+	});
+
+	test("answers null when the journaled reply was never offered", async () => {
+		const session = restoringSession(enabled(), [
+			predictionUsageEntry({ completion: { offered: false, reply: "Run the tests" } }),
+		]);
+		const methods = createComposerMethods();
+		expect(await methods.restoreComposerPrediction!(session.entry, [])).toEqual({ text: null });
+	});
+
+	test("answers null while a turn is running or a compaction is in progress", async () => {
+		const methods = createComposerMethods();
+		for (const overrides of [{ isStreaming: true }, { isCompacting: true }]) {
+			const session = restoringSession(enabled(), [predictionUsageEntry()], overrides);
+			expect(await methods.restoreComposerPrediction!(session.entry, [])).toEqual({
+				text: null,
+			});
+		}
+	});
+
+	test("answers null when composer.predictions is off", async () => {
+		const settings = Settings.isolated();
+		cfgComposerPredictions.set(settings, false);
+		const session = restoringSession(settings, [predictionUsageEntry()]);
+		const methods = createComposerMethods();
+		expect(await methods.restoreComposerPrediction!(session.entry, [])).toEqual({ text: null });
+		expect(session.ephemeralTurns()).toBe(0);
+	});
+
+	test("a restored prediction reports shown and accepted, then retires at the next turn", async () => {
+		const meter = recordingMeterProvider();
+		const session = restoringSession(enabled(true), [
+			predictionUsageEntry({
+				completion: { offered: true, reply: "Run the tests\nCommit the change\nOpen a PR" },
+			}),
+		]);
+		const methods = createComposerMethods({ meterProvider: meter.provider });
+		await methods.restoreComposerPrediction!(session.entry, []);
+		expect(meter.named("omp.composer.prediction.requests")).toEqual([]);
+		await methods.predictionShown!(session.entry, []);
+		await methods.predictionAccepted!(session.entry, [1]);
+		session.emit("agent_start");
+		expect(meter.named("omp.composer.prediction.shown")).toHaveLength(1);
+		const [resolved] = meter.named("omp.composer.prediction.resolved");
+		expect(resolved?.attributes["omp.composer.prediction.result"]).toBe("accepted");
+		expect(resolved?.attributes["omp.composer.prediction.rank"]).toBe(1);
+	});
+
+	test("is classified read-only so a restore never broadcasts a state resync", () => {
+		// The restore only reads the journal and writes the controller's own metrics later.
+		expect(READ_ONLY_METHODS.restoreComposerPrediction).toBe(true);
 	});
 });

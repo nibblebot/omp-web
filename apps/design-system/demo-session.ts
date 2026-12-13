@@ -401,6 +401,8 @@ function sessionCalls(): CallHandlers {
 			text: screenPredictions[0]!,
 			choices: [...screenPredictions],
 		}),
+		// The demo session has no journaled prediction to restore.
+		restoreComposerPrediction: (): PredictNextMessageReply => ({ text: null }),
 		predictionShown: () => ({}),
 		predictionAccepted: () => ({}),
 	};
