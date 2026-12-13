@@ -1,10 +1,12 @@
-import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanupTempDirs, tempDir } from "#lib/testkit/temp-dir.testkit";
 import type { SkillsState } from "#lib/wire/protocol";
 import { cfgDisabledExtensions } from "@oh-my-pi/pi-coding-agent/extensibility/settings";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { getManagedSkillsDir } from "@oh-my-pi/pi-coding-agent/autolearn/managed-skills";
+import { getAgentDir, setAgentDir } from "@oh-my-pi/pi-utils";
 import { createSkillMethods, unwatchSkills, watchSkills } from "../skill-methods";
 import type { SessionEntry } from "../session-entry";
 
@@ -162,6 +164,107 @@ describe("session skill methods: getSkillDetail", () => {
 			"Unknown skill: missing",
 		);
 		await expect(methods.getSkillDetail(entry, [])).rejects.toThrow("skill name is required");
+	});
+
+	test("reports a skill the session's ctx.hideSkill hid, with the frontmatter hidden state", async () => {
+		const cwd = makeProject();
+		addSkill(
+			cwd,
+			"secret",
+			"---\nname: secret\ndescription: Frontmatter hidden.\nhide: true\n---\n\nBody.\n",
+		);
+		const entry = makeEntry(cwd);
+		// The real AgentSession exposes this getter; the test entry is a minimal double.
+		const session = entry.session as unknown as { hiddenSkillNames: Set<string> };
+		session.hiddenSkillNames = new Set(["demo"]);
+		const state = (await createSkillMethods().getSkillsState(entry, [])) as {
+			skills: Array<{ name: string; hidden: boolean; hiddenByExtension?: boolean }>;
+		};
+		expect(state.skills.find((skill) => skill.name === "demo")).toMatchObject({
+			hidden: true,
+			hiddenByExtension: true,
+		});
+		expect(state.skills.find((skill) => skill.name === "secret")).toMatchObject({ hidden: true });
+		expect(
+			state.skills.find((skill) => skill.name === "secret")?.hiddenByExtension,
+		).toBeUndefined();
+	});
+});
+
+describe("session skill methods: managed skills", () => {
+	const previousAgentDir = getAgentDir();
+	beforeAll(() => setAgentDir(tempDir("managed-skills-agent-")));
+	afterAll(() => setAgentDir(previousAgentDir));
+
+	function addManagedSkill(name: string, updated: string): void {
+		const dir = join(getManagedSkillsDir(), name);
+		mkdirSync(dir, { recursive: true });
+		writeFileSync(
+			join(dir, "SKILL.md"),
+			[
+				"---",
+				`name: ${name}`,
+				`description: Learned ${name}.`,
+				"x-omp-provenance:",
+				"  generator: learn",
+				"  created: 2026-12-01T10:00:00.000Z",
+				`  updated: ${updated}`,
+				"  sessions:",
+				"    - sess_1",
+				"  projects:",
+				"    - /repo/one",
+				"---",
+				"",
+				"Body.",
+				"",
+			].join("\n"),
+		);
+	}
+
+	test("getManagedSkills lists on-disk managed skills newest first with provenance and root", async () => {
+		addManagedSkill("learned-older", "2026-12-02T10:00:00.000Z");
+		addManagedSkill("learned-newer", "2026-12-03T10:00:00.000Z");
+		const state = (await createSkillMethods().getManagedSkills(makeEntry(makeProject()), [])) as {
+			root: string;
+			skills: Array<{
+				name: string;
+				description: string;
+				path: string;
+				provenance?: { generator: string; updated: string; sessions: string[] };
+			}>;
+		};
+		expect(state.root).toBe(getManagedSkillsDir());
+		expect(state.skills.map((skill) => skill.name)).toEqual(["learned-newer", "learned-older"]);
+		expect(state.skills[0]).toMatchObject({
+			description: "Learned learned-newer.",
+			path: join(getManagedSkillsDir(), "learned-newer", "SKILL.md"),
+			provenance: { generator: "learn", updated: "2026-12-03T10:00:00.000Z", sessions: ["sess_1"] },
+		});
+	});
+
+	test("deleteManagedSkill removes the directory, refreshes the session, and returns the new listing", async () => {
+		addManagedSkill("learned-keep", "2026-12-02T10:00:00.000Z");
+		addManagedSkill("learned-drop", "2026-12-03T10:00:00.000Z");
+		const entry = makeEntry(makeProject());
+		const { calls, deps } = makeWatcher(entry);
+		const state = (await createSkillMethods(deps).deleteManagedSkill(entry, ["learned-drop"])) as {
+			skills: Array<{ name: string }>;
+		};
+		expect(calls).toEqual(["refresh", "available_commands", "skills_changed"]);
+		expect(existsSync(join(getManagedSkillsDir(), "learned-drop"))).toBe(false);
+		expect(state.skills.map((skill) => skill.name)).toContain("learned-keep");
+		expect(state.skills.map((skill) => skill.name)).not.toContain("learned-drop");
+	});
+
+	test("deleteManagedSkill rejects a missing or unsafe name", async () => {
+		const methods = createSkillMethods();
+		const entry = makeEntry(makeProject());
+		await expect(methods.deleteManagedSkill(entry, ["learned-absent"])).rejects.toThrow(
+			"does not exist",
+		);
+		await expect(methods.deleteManagedSkill(entry, ["../escape"])).rejects.toThrow(
+			"Invalid skill name",
+		);
 	});
 });
 

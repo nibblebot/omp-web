@@ -355,6 +355,76 @@
 	flex: none;
 }
 
+/* Learned (auto-managed) skills: a review listing above the discovered skills, one Forget per row. */
+.learned-skills {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+	padding-bottom: var(--space-3);
+	border-bottom: 1px solid var(--border);
+}
+.learned-head {
+	display: flex;
+	align-items: baseline;
+	gap: var(--space-2);
+}
+.learned-title {
+	margin: 0;
+	color: var(--text);
+	font-size: var(--fs-sm);
+	font-weight: 500;
+}
+.learned-count {
+	padding: 0 var(--space-2);
+	color: var(--muted);
+	font-size: var(--fs-micro);
+	border: 1px solid var(--border);
+	border-radius: var(--r-md);
+}
+.learned-list {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-1);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.learned-row {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--space-3);
+	min-width: 0;
+	padding: var(--space-2) var(--space-3);
+	border: 1px solid transparent;
+	border-radius: var(--r-xl);
+}
+.learned-row-focus {
+	background: var(--settings-fill);
+	border-color: var(--border);
+}
+.learned-row-main {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	gap: var(--space-1);
+	min-width: 0;
+}
+.learned-row-name {
+	color: var(--text);
+	font-weight: 500;
+	overflow-wrap: anywhere;
+}
+.learned-row-description,
+.learned-row-origin {
+	margin: 0;
+	color: var(--muted);
+	font-size: var(--fs-sm);
+	overflow-wrap: anywhere;
+}
+.extensions-forget {
+	flex: none;
+}
+
 .extension-detail {
 	display: flex;
 	flex-direction: column;

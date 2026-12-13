@@ -40,7 +40,7 @@ import {
 } from "../store/models";
 import { queueManualCompact, runHandoff, runManualCompact } from "../store/compaction";
 import { openDock } from "../store/dock";
-import { openIntegrations } from "../store/integrations";
+import { forgetLearnedSkill, openIntegrations, openLearnedSkills } from "../store/integrations";
 import { askBtw, btwDispatch } from "../store/btw";
 import { downloadArchive, downloadHtml, downloadRequest, downloadText } from "../store/downloads";
 
@@ -565,18 +565,22 @@ export const LOCAL_COMMANDS: Record<string, (args: string) => void> = {
 		if (!text && isFeatureEnabled("plugins")) openIntegrations("plugins");
 		else forwardSlash(text ? `/plugins ${text}` : "/plugins", "plugins", "builtin", text);
 	},
-	// Registry skill install, update, and search are terminal commands (`omp skill ...`), and
-	// learned skills are reviewed in the terminal UI; the dialog covers listing and toggling.
+	// Registry skill install, update, and search are terminal commands (`omp skill ...`). Learned
+	// skills are reviewed and forgotten in the Extensions dialog's Skills tab, where the learned
+	// listing lives; the rest of /skills still points at the terminal.
 	skills: (args) => {
 		const sub = args.trim();
 		const verb = sub.split(/\s/, 1)[0]!.toLowerCase();
 		if (sub === "" || sub === "installed") openIntegrations("skills");
-		else if (verb === "learned" || verb === "forget")
-			pushNotice(
-				"error",
-				`/skills ${verb} is terminal-only. Review or forget learned skills with /skills ${verb} in the omp terminal UI; turn skills on or off in the Extensions dialog.`,
-			);
-		else
+		else if (verb === "learned") openLearnedSkills();
+		else if (verb === "forget") {
+			const name = sub.slice(verb.length).trim().toLowerCase();
+			if (!name || /\s/.test(name)) pushNotice("error", "Usage: /skills forget <name>");
+			else {
+				openLearnedSkills(name);
+				forgetLearnedSkill(name);
+			}
+		} else
 			pushNotice(
 				"error",
 				`/skills ${sub} is terminal-only. Install or update skills with "omp skill ${sub}" in a terminal; turn skills on or off in the Extensions dialog.`,

@@ -87,7 +87,7 @@ const WEB_DESCRIPTIONS: Readonly<Record<string, string>> = {
 	goal: "Goal controls (/goal set|show|pause|resume|drop|budget)",
 	mcp: "MCP servers (/mcp [add|list|remove|test])",
 	plugins: "Plugins (/plugins [list|enable|disable])",
-	skills: "Skills (/skills [installed])",
+	skills: "Skills and learned skills (/skills [installed|learned])",
 	compaction: "Open the context compaction controls",
 	usage: "Show token usage and cost",
 	context: "Open the context usage breakdown",

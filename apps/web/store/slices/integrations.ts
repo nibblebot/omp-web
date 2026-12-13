@@ -1,4 +1,5 @@
 import type {
+	ManagedSkillSummary,
 	McpInspection,
 	McpReplacedServer,
 	McpServerSummary,
@@ -36,6 +37,8 @@ export interface IntegrationState {
 	extensionsFocus: ExtensionKind | null;
 	/** Narrow layout only: true shows the detail instead of the list. */
 	extensionsDrill: boolean;
+	/** A learned skill to reveal in the Skills tab's Learned section (from `/skills forget <name>`). */
+	extensionsLearnedFocus: string | null;
 	/** `kind:name` of every switch with a write in flight. */
 	extensionsBusy: string[];
 	mcpServers: McpServerSummary[];
@@ -52,6 +55,12 @@ export interface IntegrationState {
 	mcpInspectError: { server: string; message: string } | null;
 	skills: SkillSummary[];
 	skillWarnings: string[];
+	/** Auto-learned skills on disk (the `/skills learned` listing). */
+	managedSkills: ManagedSkillSummary[];
+	/** Directory auto-learn writes to; the Learned section names it. */
+	managedSkillsRoot: string;
+	managedSkillsLoading: boolean;
+	managedSkillsError: string | null;
 	/** Bumped whenever a skills state is applied (reply or `skills_changed`); the open detail reloads on it. */
 	skillsRevision: number;
 	skillsLoading: boolean;
@@ -71,6 +80,7 @@ export function createIntegrationState(): IntegrationState {
 		extensionsSelected: null as ExtensionRef | null,
 		extensionsFocus: null as ExtensionKind | null,
 		extensionsDrill: false,
+		extensionsLearnedFocus: null as string | null,
 		extensionsBusy: [] as string[],
 		mcpServers: [] as McpServerSummary[],
 		mcpPaths: null as { user: string; project: string } | null,
@@ -84,6 +94,10 @@ export function createIntegrationState(): IntegrationState {
 		mcpInspectError: null as { server: string; message: string } | null,
 		skills: [] as SkillSummary[],
 		skillWarnings: [] as string[],
+		managedSkills: [] as ManagedSkillSummary[],
+		managedSkillsRoot: "",
+		managedSkillsLoading: false,
+		managedSkillsError: null as string | null,
 		skillsRevision: 0,
 		skillsLoading: false,
 		skillsError: null as string | null,
@@ -102,6 +116,7 @@ export function integrationsOpenPatch(tab: IntegrationTab): Partial<IntegrationS
 		extensionsSelected: null,
 		extensionsFocus: TAB_KIND[tab],
 		extensionsDrill: false,
+		extensionsLearnedFocus: null,
 		skillDetail: null,
 	};
 }

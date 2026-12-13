@@ -4,8 +4,19 @@ import {
 	cfgDisabledExtensions,
 } from "@oh-my-pi/pi-coding-agent/extensibility/settings";
 import { makeExtensionId } from "@oh-my-pi/pi-coding-agent/extensibility/inventory/types";
+import {
+	deleteManagedSkill as removeManagedSkill,
+	getManagedSkillsDir,
+	listManagedSkills,
+} from "@oh-my-pi/pi-coding-agent/autolearn/managed-skills";
 import { parseFrontmatter } from "@oh-my-pi/pi-utils";
-import type { SkillDetail, SkillsState, SkillSummary, WebMethodName } from "#lib/wire/protocol";
+import type {
+	ManagedSkillsState,
+	SkillDetail,
+	SkillsState,
+	SkillSummary,
+	WebMethodName,
+} from "#lib/wire/protocol";
 import type { SessionEntry } from "./session-entry";
 
 // Skill inventory and enable/disable. Enabled state is the TUI's
@@ -25,7 +36,11 @@ export interface SkillMethodsDeps {
 type Handler = (entry: SessionEntry, args: unknown[]) => Promise<unknown>;
 type SkillMethodName = Extract<
 	WebMethodName,
-	"getSkillsState" | "getSkillDetail" | "setSkillEnabled"
+	| "getSkillsState"
+	| "getSkillDetail"
+	| "setSkillEnabled"
+	| "getManagedSkills"
+	| "deleteManagedSkill"
 >;
 
 function skillName(value: unknown): string {
@@ -42,14 +57,19 @@ async function discoverSkills(entry: SessionEntry) {
 		extensionRoots: entry.session.effectiveExtensionRoots,
 	});
 	const disabled = new Set(cfgDisabledExtensions.get(entry.session.settings));
-	const summarize = (skill: (typeof result.skills)[number]): SkillSummary => ({
-		name: skill.name,
-		description: skill.description,
-		source: skill.source,
-		path: skill.filePath,
-		enabled: !disabled.has(makeExtensionId("skill", skill.name)),
-		hidden: Boolean(skill.hide),
-	});
+	const summarize = (skill: (typeof result.skills)[number]): SkillSummary => {
+		// `ctx.hideSkill` hides a skill for this session only; the SDK keeps those names on the session.
+		const extensionHidden = entry.session.hiddenSkillNames?.has(skill.name) === true;
+		return {
+			name: skill.name,
+			description: skill.description,
+			source: skill.source,
+			path: skill.filePath,
+			enabled: !disabled.has(makeExtensionId("skill", skill.name)),
+			hidden: Boolean(skill.hide) || extensionHidden,
+			...(extensionHidden ? { hiddenByExtension: true } : {}),
+		};
+	};
 	return { result, summarize };
 }
 
@@ -59,6 +79,12 @@ export async function readSkillsState(entry: SessionEntry): Promise<SkillsState>
 		skills: result.skills.map(summarize),
 		warnings: result.warnings.map((warning) => `${warning.skillPath}: ${warning.message}`),
 	};
+}
+
+/** Managed (auto-learned) skills on disk, in the order `/skills learned` reviews them. */
+export async function readManagedSkillsState(): Promise<ManagedSkillsState> {
+	const skills = await listManagedSkills();
+	return { root: getManagedSkillsDir(), skills };
 }
 
 /** A frontmatter string or string array as a non-empty string list (the TUI inspector's `stringArray`). */
@@ -87,6 +113,16 @@ export async function readSkillDetail(entry: SessionEntry, name: string): Promis
 	};
 }
 
+/** Rediscover skills after a disk or settings change, then advertise the new inventory. */
+async function refreshSkillState(
+	entry: SessionEntry,
+	deps: Partial<SkillMethodsDeps>,
+): Promise<void> {
+	await entry.session.refreshSkillsAndCommands();
+	await deps.broadcastAvailableCommands?.(entry);
+	deps.broadcastSkillsChanged?.(entry, await readSkillsState(entry));
+}
+
 /**
  * Observes `disabledExtensions` for the entry's session. A change, from any
  * writer, refreshes the SDK's skills and commands (serialized there), then
@@ -97,11 +133,9 @@ export async function readSkillDetail(entry: SessionEntry, name: string): Promis
  */
 export function watchSkills(entry: SessionEntry, deps: SkillMethodsDeps): void {
 	entry.skillsUnlisten?.();
-	entry.skillsUnlisten = cfgDisabledExtensions.listen(entry.session, async () => {
-		await entry.session.refreshSkillsAndCommands();
-		await deps.broadcastAvailableCommands(entry);
-		deps.broadcastSkillsChanged(entry, await readSkillsState(entry));
-	});
+	entry.skillsUnlisten = cfgDisabledExtensions.listen(entry.session, () =>
+		refreshSkillState(entry, deps),
+	);
 }
 
 /** Removes the entry's `disabledExtensions` listener; safe to call twice. */
@@ -110,10 +144,20 @@ export function unwatchSkills(entry: SessionEntry): void {
 	entry.skillsUnlisten = undefined;
 }
 
-export function createSkillMethods(): Record<SkillMethodName, Handler> {
+export function createSkillMethods(
+	deps: Partial<SkillMethodsDeps> = {},
+): Record<SkillMethodName, Handler> {
 	return {
 		getSkillsState: (entry) => readSkillsState(entry),
 		getSkillDetail: async (entry, args) => readSkillDetail(entry, skillName(args[0])),
+		getManagedSkills: () => readManagedSkillsState(),
+		// Forget deletes on disk, so the session rediscovers skills and every tab receives the new
+		// inventory; the reply carries the managed listing without the deleted skill.
+		deleteManagedSkill: async (entry, args) => {
+			await removeManagedSkill(skillName(args[0]));
+			await refreshSkillState(entry, deps);
+			return readManagedSkillsState();
+		},
 		// Only validates and writes: the `watchSkills` listener refreshes and broadcasts.
 		setSkillEnabled: async (entry, args) => {
 			const name = skillName(args[0]);

@@ -946,6 +946,7 @@ describe("READ_ONLY classification", () => {
 		cancelPendingColdCompaction: true,
 		clearModelRole: true,
 		clearQueue: true,
+		deleteManagedSkill: true,
 		deleteModelPreset: true,
 		dropImages: true,
 		exportDownload: true,

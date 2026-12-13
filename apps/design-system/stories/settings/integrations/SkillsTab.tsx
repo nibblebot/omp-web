@@ -42,6 +42,39 @@ export default [
 				),
 			},
 			{
+				name: "Learned focus",
+				description:
+					"A `/skills forget <name>` route opens the tab with that learned row highlighted.",
+				seed: () => {
+					answerCalls(extensionCalls());
+					setState("integrations", "extensionsLearnedFocus", "pdf-tables");
+				},
+				render: () => (
+					<Host>
+						<SkillsTab />
+					</Host>
+				),
+			},
+			{
+				name: "No learned skills",
+				description:
+					"The Learned section says none exist yet; discovered skills still list below it.",
+				seed: () =>
+					answerCalls(
+						extensionCalls({
+							getManagedSkills: () => ({
+								root: "/home/joshua/.omp/agent/managed-skills",
+								skills: [],
+							}),
+						}),
+					),
+				render: () => (
+					<Host>
+						<SkillsTab />
+					</Host>
+				),
+			},
+			{
 				name: "Skill detail",
 				seed: () => {
 					answerCalls(extensionCalls());

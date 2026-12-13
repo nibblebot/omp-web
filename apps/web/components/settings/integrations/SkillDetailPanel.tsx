@@ -45,7 +45,11 @@ export const SkillDetailPanel: Component<{ skill: SkillSummary }> = (props) => {
 				</dd>
 				<Show when={s().hidden}>
 					<dt>Listing</dt>
-					<dd>Hidden from the skill listing the agent receives.</dd>
+					<dd>
+						{s().hiddenByExtension
+							? "An extension hid this skill from the listing for this session."
+							: "Hidden from the skill listing the agent receives."}
+					</dd>
 				</Show>
 				<Show when={loaded()?.detail}>
 					{(detail) => (

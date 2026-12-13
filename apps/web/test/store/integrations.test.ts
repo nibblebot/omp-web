@@ -1,5 +1,16 @@
 import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import type { McpReplacedServer, McpServerSummary, SkillSummary } from "#lib/wire/protocol";
+import type {
+	ManagedSkillSummary,
+	ManagedSkillsState,
+	McpReplacedServer,
+	McpServerSummary,
+	SkillSummary,
+} from "#lib/wire/protocol";
+import {
+	cancelDangerConfirm,
+	confirmDangerConfirm,
+	dangerConfirm,
+} from "../../prompt/danger-confirm";
 import * as transport from "../../store/transport";
 
 // The transport is mocked; the store module is imported after the mock so it binds to it.
@@ -27,6 +38,24 @@ const skill = (name: string, enabled: boolean): SkillSummary => ({
 	path: `/repo/.omp/skills/${name}/SKILL.md`,
 	enabled,
 	hidden: false,
+});
+
+const learned = (name: string): ManagedSkillSummary => ({
+	name,
+	description: `${name} learned skill`,
+	path: `/home/u/.omp/agent/managed-skills/${name}/SKILL.md`,
+	provenance: {
+		generator: "learn",
+		created: "2026-12-01T00:00:00.000Z",
+		updated: "2026-12-02T00:00:00.000Z",
+		sessions: ["sess_1"],
+		projects: ["/repo/one"],
+	},
+});
+
+const managedState = (skills: ManagedSkillSummary[]): ManagedSkillsState => ({
+	root: "/home/u/.omp/agent/managed-skills",
+	skills,
 });
 
 const server = (name: string, enabled: boolean): McpServerSummary => ({
@@ -87,6 +116,90 @@ describe("skill switch", () => {
 		expect(state.integrations.skills[1].enabled).toBe(false);
 		expect(integrations.skillsError()).toBe("settings file is read-only");
 		expect(integrations.extensionBusy("skill", "changelog")).toBe(false);
+	});
+});
+
+describe("learned skills", () => {
+	let savedToasts: typeof state.toasts = [];
+	beforeEach(() => {
+		savedToasts = [...state.toasts];
+		setBrowserGlobal("window", { setTimeout: () => 0 } as unknown as Window & typeof globalThis);
+	});
+	afterEach(() => {
+		cancelDangerConfirm();
+		setState("toasts", savedToasts);
+		restoreBrowserGlobals();
+	});
+
+	test("refresh lists the managed skills and their root", async () => {
+		handler = async (method) => {
+			expect(method).toBe("getManagedSkills");
+			return managedState([learned("pdf-helper")]);
+		};
+		integrations.refreshManagedSkills();
+		expect(integrations.managedSkillsLoading()).toBe(true);
+		await Bun.sleep(0);
+		expect(integrations.managedSkills().map((skill) => skill.name)).toEqual(["pdf-helper"]);
+		expect(integrations.managedSkillsRoot()).toBe("/home/u/.omp/agent/managed-skills");
+		expect(integrations.managedSkillsLoading()).toBe(false);
+		expect(integrations.managedSkillsError()).toBeNull();
+	});
+
+	test("a failed refresh shows why and leaves the listing alone", async () => {
+		setState("integrations", "managedSkills", [learned("pdf-helper")]);
+		handler = async () => {
+			throw new Error("managed skills are unreadable");
+		};
+		integrations.refreshManagedSkills();
+		await Bun.sleep(0);
+		expect(integrations.managedSkillsError()).toBe("managed skills are unreadable");
+		expect(integrations.managedSkills().map((skill) => skill.name)).toEqual(["pdf-helper"]);
+		expect(integrations.managedSkillsLoading()).toBe(false);
+	});
+
+	test("forget confirms, deletes the skill, and applies the new learned and skill lists", async () => {
+		let managed = [learned("drop-me"), learned("keep-me")];
+		let discovered = [skill("drop-me", true), skill("keep-me", true)];
+		handler = async (method, args) => {
+			if (method === "deleteManagedSkill") {
+				expect(args).toEqual(["drop-me"]);
+				managed = managed.filter((entry) => entry.name !== "drop-me");
+				discovered = [skill("keep-me", true)];
+				return managedState(managed);
+			}
+			if (method === "getSkillsState") return { skills: discovered, warnings: [] };
+			throw new Error(`unexpected ${method}`);
+		};
+		setState("integrations", {
+			managedSkills: managed,
+			managedSkillsRoot: "/home/u/.omp/agent/managed-skills",
+			skills: discovered,
+		});
+		integrations.forgetLearnedSkill("drop-me");
+		expect(dangerConfirm()).toMatchObject({
+			title: 'Forget learned skill "drop-me"?',
+			confirmLabel: "Forget skill",
+		});
+		confirmDangerConfirm();
+		await Bun.sleep(0);
+		expect(integrations.managedSkills().map((entry) => entry.name)).toEqual(["keep-me"]);
+		expect(integrations.skills().map((entry) => entry.name)).toEqual(["keep-me"]);
+		expect(integrations.extensionBusy("skill", "drop-me")).toBe(false);
+		expect(integrations.managedSkillsError()).toBeNull();
+	});
+
+	test("a refused forget keeps the skill and shows the error", async () => {
+		const managed = [learned("drop-me")];
+		handler = async () => {
+			throw new Error('Managed skill "drop-me" does not exist.');
+		};
+		setState("integrations", { managedSkills: managed });
+		integrations.forgetLearnedSkill("drop-me");
+		confirmDangerConfirm();
+		await Bun.sleep(0);
+		expect(integrations.managedSkills()).toEqual(managed);
+		expect(integrations.managedSkillsError()).toBe('Managed skill "drop-me" does not exist.');
+		expect(integrations.extensionBusy("skill", "drop-me")).toBe(false);
 	});
 });
 

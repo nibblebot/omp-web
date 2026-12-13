@@ -553,11 +553,36 @@ export interface SkillSummary {
 	enabled: boolean;
 	/** Loaded and invocable but left out of the system prompt listing. */
 	hidden: boolean;
+	/** `hidden` is (also) this session's `ctx.hideSkill` state, not just the skill's frontmatter. */
+	hiddenByExtension?: boolean;
 }
 
 export interface SkillsState {
 	skills: SkillSummary[];
 	warnings: string[];
+}
+
+/** One auto-learned (managed) skill as `/skills learned` lists it. */
+export interface ManagedSkillSummary {
+	name: string;
+	description: string;
+	/** The managed SKILL.md path. */
+	path: string;
+	/** What wrote the skill and when; absent for a hand-placed or pre-provenance skill. */
+	provenance?: {
+		generator: "manage_skill" | "learn";
+		created?: string;
+		updated: string;
+		sessions: string[];
+		projects: string[];
+	};
+}
+
+/** getManagedSkills answer, and what a forget returns: the managed skills on disk and their root. */
+export interface ManagedSkillsState {
+	/** The isolated directory auto-learn writes to (`~/.omp/agent/managed-skills`). */
+	root: string;
+	skills: ManagedSkillSummary[];
 }
 
 /** getSkillDetail answer: the summary plus what the TUI inspector shows. */
@@ -955,6 +980,8 @@ export type WebMethodName =
 	| "getSkillsState"
 	| "setSkillEnabled"
 	| "getSkillDetail"
+	| "getManagedSkills"
+	| "deleteManagedSkill"
 	| "listPlugins"
 	| "getPluginConfig"
 	| "setPluginEnabled"
@@ -1053,6 +1080,7 @@ export const READ_ONLY_METHODS: Readonly<Partial<Record<WebMethodName, true>>> =
 	getSettings: true,
 	getSkillsState: true,
 	getSkillDetail: true,
+	getManagedSkills: true,
 	getMcpState: true,
 	mcpTest: true,
 	mcpInspect: true,

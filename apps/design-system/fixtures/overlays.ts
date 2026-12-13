@@ -607,6 +607,7 @@ export const skillEntries: SkillSummary[] = [
 		path: "/home/joshua/.agents/skills/changelog/SKILL.md",
 		enabled: false,
 		hidden: true,
+		hiddenByExtension: true,
 	},
 ];
 

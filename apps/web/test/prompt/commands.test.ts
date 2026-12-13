@@ -678,17 +678,52 @@ describe("feature-owned commands with arguments (INT-06)", () => {
 		expect(posted.some((c) => c.type === "call" && c.method === "prompt")).toBe(false);
 	});
 
-	test("/skills learned and /skills forget point at the terminal UI, never at omp skill", () => {
+	test("/skills learned opens the Extensions dialog's Learned section", () => {
 		connect();
 		FakeWebSocket.instances.at(-1)!.onopen?.();
-		for (const verb of ["learned", "forget"]) {
+		setState("modal", null);
+		setState("integrations", createIntegrationState());
+		posted.length = 0;
+		dispatchInput("/skills learned", undefined, "enter");
+		expect(state.modal).toBe("integrations");
+		expect(state.integrations.tab).toBe("skills");
+		expect(state.integrations.extensionsLearnedFocus).toBeNull();
+		expect(posted.some((c) => c.type === "call" && c.method === "prompt")).toBe(false);
+		setState("modal", null);
+	});
+
+	test("/skills forget <name> opens the Learned section and asks to forget that skill", () => {
+		connect();
+		FakeWebSocket.instances.at(-1)!.onopen?.();
+		setState("modal", null);
+		setState("integrations", createIntegrationState());
+		posted.length = 0;
+		dispatchInput("/skills forget Learned-PDF", undefined, "enter");
+		expect(state.modal).toBe("integrations");
+		expect(state.integrations.tab).toBe("skills");
+		expect(state.integrations.extensionsLearnedFocus).toBe("learned-pdf");
+		expect(dangerConfirm()).toMatchObject({
+			title: 'Forget learned skill "learned-pdf"?',
+			confirmLabel: "Forget skill",
+		});
+		expect(posted.some((c) => c.type === "call" && c.method === "prompt")).toBe(false);
+		cancelDangerConfirm();
+		expect(dangerConfirm()).toBeNull();
+		setState("modal", null);
+	});
+
+	test("/skills forget without exactly one name shows the usage notice", () => {
+		for (const input of ["/skills forget", "/skills forget one two"]) {
+			setState("modal", null);
+			setState({ items: [] });
 			posted.length = 0;
-			dispatchInput(`/skills ${verb} pdf-tools`, undefined, "enter");
+			dispatchInput(input, undefined, "enter");
 			expect(state.items.at(-1)).toMatchObject({
 				kind: "notice",
-				message: `/skills ${verb} is terminal-only. Review or forget learned skills with /skills ${verb} in the omp terminal UI; turn skills on or off in the Extensions dialog.`,
+				message: "Usage: /skills forget <name>",
 			});
-			expect(posted.some((c) => c.type === "call" && c.method === "prompt")).toBe(false);
+			expect(state.modal).toBeNull();
+			expect(posted.some((c) => c.type === "call")).toBe(false);
 		}
 	});
 

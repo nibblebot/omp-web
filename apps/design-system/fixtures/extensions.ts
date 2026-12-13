@@ -1,4 +1,6 @@
 import type {
+	ManagedSkillSummary,
+	ManagedSkillsState,
 	McpInspection,
 	McpReplacedServer,
 	McpServerInput,
@@ -112,6 +114,36 @@ export const skillsStateFixture: SkillsState = {
 	],
 };
 
+/** The isolated directory auto-learn writes to, named by the Skills tab's Learned section. */
+export const managedSkillsRoot = "/home/joshua/.omp/agent/managed-skills";
+
+/** Learned skills: one with full provenance and one the agent learned before provenance stamping. */
+export const managedSkillEntries: ManagedSkillSummary[] = [
+	{
+		name: "pdf-tables",
+		description: "Extract tables from PDF attachments into markdown.",
+		path: `${managedSkillsRoot}/pdf-tables/SKILL.md`,
+		provenance: {
+			generator: "learn",
+			created: "2026-11-28T16:20:00.000Z",
+			updated: "2026-12-11T09:42:00.000Z",
+			sessions: ["sess_9d2c", "sess_09a41c"],
+			projects: ["/home/joshua/Repos/omp-web"],
+		},
+	},
+	{
+		name: "release-notes",
+		description: "Draft release notes from the commits since the last tag.",
+		path: `${managedSkillsRoot}/release-notes/SKILL.md`,
+	},
+];
+
+/** getManagedSkills answer: the learned fixtures in the managed directory. */
+export const managedSkillsStateFixture: ManagedSkillsState = {
+	root: managedSkillsRoot,
+	skills: managedSkillEntries,
+};
+
 /** The inspection `mcpInspect` answers per server name; any other server reports nothing. */
 const inspections: Record<string, McpInspection> = {
 	filesystem: mcpInspectionTools.inspection,
@@ -145,6 +177,7 @@ export function extensionCalls(overrides: CallHandlers = {}): CallHandlers {
 	return {
 		getMcpState: () => mcpStateFixture,
 		getSkillsState: () => skillsStateFixture,
+		getManagedSkills: () => structuredClone(managedSkillsStateFixture),
 		getSkillDetail: (args) => {
 			const detail = skillDetails[String(args[0])];
 			if (!detail) throw new Error(`Unknown skill: ${String(args[0])}`);
@@ -172,6 +205,7 @@ function connectedServers(): McpServerSummary[] {
 export function extensionStateCalls(): CallHandlers {
 	let servers = connectedServers();
 	let skills = structuredClone(skillEntries);
+	let managed = structuredClone(managedSkillEntries);
 	let plugins: PluginSummary[] = structuredClone(pluginSummaries);
 	const details = new Map<string, PluginDetail>([
 		[pluginDetail.name, structuredClone(pluginDetail)],
@@ -261,6 +295,18 @@ export function extensionStateCalls(): CallHandlers {
 				skill.name === String(args[0]) ? { ...skill, enabled: args[1] === true } : skill,
 			);
 			return { skills: structuredClone(skills), warnings: [] } satisfies SkillsState;
+		},
+		getManagedSkills: () => ({
+			root: managedSkillsRoot,
+			skills: structuredClone(managed),
+		}),
+		deleteManagedSkill: (args) => {
+			const name = String(args[0]);
+			if (!managed.some((entry) => entry.name === name))
+				throw new Error(`Managed skill "${name}" does not exist.`);
+			managed = managed.filter((entry) => entry.name !== name);
+			skills = skills.filter((skill) => skill.name !== name);
+			return { root: managedSkillsRoot, skills: structuredClone(managed) };
 		},
 		reloadIntegrations: () => done("Reloaded skills, commands and MCP servers."),
 		listPlugins: () => structuredClone(plugins),

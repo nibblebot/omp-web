@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import type { McpServerSummary, SkillSummary } from "#lib/wire/protocol";
+import type { ManagedSkillSummary, McpServerSummary, SkillSummary } from "#lib/wire/protocol";
 import { McpTab } from "../../components/settings/integrations/McpTab";
 import { SkillsTab } from "../../components/settings/integrations/SkillsTab";
 import { FEATURE_IDS, type FeatureId } from "../../features/manifest";
@@ -26,6 +26,18 @@ const skill: SkillSummary = {
 	hidden: false,
 };
 
+const learned: ManagedSkillSummary = {
+	name: "pdf-tables",
+	description: "Extract tables from PDFs",
+	path: "/home/u/.omp/agent/managed-skills/pdf-tables/SKILL.md",
+	provenance: {
+		generator: "learn",
+		updated: "2026-12-11T09:42:00.000Z",
+		sessions: ["sess_9d2c"],
+		projects: ["/repo/one"],
+	},
+};
+
 const server: McpServerSummary = {
 	name: "filesystem-server",
 	transport: "stdio",
@@ -42,7 +54,12 @@ beforeEach(async () => {
 	installJsxShim();
 	await activateFeatures([]);
 	setState("integrations", createIntegrationState());
-	setState("integrations", { skills: [skill], mcpServers: [server] });
+	setState("integrations", {
+		skills: [skill],
+		managedSkills: [learned],
+		managedSkillsRoot: "/home/u/.omp/agent/managed-skills",
+		mcpServers: [server],
+	});
 });
 
 afterAll(async () => {
@@ -56,6 +73,15 @@ describe("SkillsTab", () => {
 		const html = renderToString(() => createComponent(SkillsTab, {}));
 		expect(html).toContain("pdf-skill");
 		expect(html).not.toContain("filesystem-server");
+	});
+
+	test("lists learned skills above the discovered list, each with a Forget action", () => {
+		const html = renderToString(() => createComponent(SkillsTab, {}));
+		expect(html).toContain("Learned skills");
+		expect(html).toContain("pdf-tables");
+		expect(html).toContain("Extract tables from PDFs");
+		expect(html).toContain("Forget pdf-tables");
+		expect(html).toContain("/home/u/.omp/agent/managed-skills");
 	});
 });
 

@@ -1,4 +1,6 @@
 import type {
+	ManagedSkillSummary,
+	ManagedSkillsState,
 	McpActionResult,
 	McpConnectionState,
 	McpInspection,
@@ -36,6 +38,10 @@ export const mcpInspecting = () => state.integrations.mcpInspecting;
 export const mcpInspectError = () => state.integrations.mcpInspectError;
 export const skills = () => state.integrations.skills;
 export const skillWarnings = () => state.integrations.skillWarnings;
+export const managedSkills = () => state.integrations.managedSkills;
+export const managedSkillsRoot = () => state.integrations.managedSkillsRoot;
+export const managedSkillsLoading = () => state.integrations.managedSkillsLoading;
+export const managedSkillsError = () => state.integrations.managedSkillsError;
 export const skillsRevision = () => state.integrations.skillsRevision;
 export const skillsLoading = () => state.integrations.skillsLoading;
 export const skillsError = () => state.integrations.skillsError;
@@ -44,6 +50,8 @@ export const integrationsTab = () => state.integrations.tab;
 export const extensionsQuery = () => state.integrations.extensionsQuery;
 export const extensionsSelected = () => state.integrations.extensionsSelected;
 export const extensionsDrill = () => state.integrations.extensionsDrill;
+/** A learned skill the Skills tab reveals and highlights (a `/skills forget <name>` route). */
+export const extensionsLearnedFocus = () => state.integrations.extensionsLearnedFocus;
 
 /**
  * Shows `tab` in the dialog without opening it: a fresh search, the list showing (narrow
@@ -57,6 +65,15 @@ export function selectIntegrationsTab(tab: IntegrationTab): void {
 export function openIntegrations(tab: IntegrationTab): void {
 	selectIntegrationsTab(tab);
 	setState("modal", "integrations");
+}
+
+/**
+ * Opens the Skills tab on its Learned section, optionally revealing one learned skill (the
+ * `/skills learned` and `/skills forget <name>` routes).
+ */
+export function openLearnedSkills(focus?: string): void {
+	openIntegrations("skills");
+	setState("integrations", "extensionsLearnedFocus", focus ?? null);
 }
 
 const MCP_STATUS_LABEL: Record<McpConnectionState, string> = {
@@ -82,6 +99,18 @@ function matchesQuery(query: string, ...fields: Array<string | undefined>): bool
 export const visibleSkills = (): SkillSummary[] =>
 	skills().filter((skill) =>
 		matchesQuery(extensionsQuery(), skill.name, skill.description, skill.source),
+	);
+
+/** Learned skills matching the Skills tab's search text (name, description, provenance). */
+export const visibleManagedSkills = (): ManagedSkillSummary[] =>
+	managedSkills().filter((skill) =>
+		matchesQuery(
+			extensionsQuery(),
+			skill.name,
+			skill.description,
+			skill.provenance?.generator,
+			skill.provenance?.projects.join(" "),
+		),
 	);
 
 /** MCP servers matching the MCP tab's search text (name, source, transport). */
@@ -364,6 +393,26 @@ function applySkills(data: unknown): void {
 	setState("integrations", skillsPatch(state.integrations, data as SkillsState));
 }
 
+function applyManagedSkills(data: ManagedSkillsState): void {
+	setState("integrations", { managedSkills: data.skills, managedSkillsRoot: data.root });
+}
+
+/** Re-reads the managed (auto-learned) skills on disk; the Learned section shows the listing. */
+export function refreshManagedSkills(): void {
+	setState("integrations", "managedSkillsLoading", true);
+	setState("integrations", "managedSkillsError", null);
+	void request("getManagedSkills")
+		.then((data) => applyManagedSkills(data as ManagedSkillsState))
+		.catch((error) =>
+			setState(
+				"integrations",
+				"managedSkillsError",
+				error instanceof Error ? error.message : String(error),
+			),
+		)
+		.finally(() => setState("integrations", "managedSkillsLoading", false));
+}
+
 export function refreshSkills(): void {
 	setState("integrations", "skillsLoading", true);
 	setState("integrations", "skillsError", null);
@@ -425,6 +474,39 @@ export function setSkillEnabled(name: string, enabled: boolean): void {
 			fail("skills", error);
 		})
 		.finally(() => setBusy("skill", name, false));
+}
+
+/**
+ * Forgets one learned skill after a confirm. The reply carries the new managed listing; the
+ * server also refreshes the session's skills and broadcasts the inventory, which this tab reloads.
+ */
+export function forgetLearnedSkill(name: string): void {
+	requestDangerConfirm({
+		title: `Forget learned skill "${name}"?`,
+		body: `This deletes the auto-learned skill's folder from the managed skills directory. The agent stops seeing it, and this cannot be undone.`,
+		confirmLabel: "Forget skill",
+		onConfirm: () => {
+			if (extensionBusy("skill", name)) return;
+			setState("integrations", "managedSkillsError", null);
+			setBusy("skill", name, true);
+			void request("deleteManagedSkill", [name])
+				.then((data) => {
+					applyManagedSkills(data as ManagedSkillsState);
+					if (state.integrations.extensionsLearnedFocus === name)
+						setState("integrations", "extensionsLearnedFocus", null);
+					pushToast(`Forgot learned skill "${name}".`);
+					refreshSkills();
+				})
+				.catch((error) =>
+					setState(
+						"integrations",
+						"managedSkillsError",
+						error instanceof Error ? error.message : String(error),
+					),
+				)
+				.finally(() => setBusy("skill", name, false));
+		},
+	});
 }
 
 /** Trust copy for code-bearing installs; the plugin toggle in the Plugins tab calls it too. */

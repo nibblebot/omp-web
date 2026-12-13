@@ -1045,7 +1045,11 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 		...createMcpMethods({
 			broadcastAvailableCommands: (entry) => deps.broker.broadcastAvailableCommands(entry),
 		}),
-		...createSkillMethods(),
+		...createSkillMethods({
+			broadcastAvailableCommands: (entry) => deps.broker.broadcastAvailableCommands(entry),
+			broadcastSkillsChanged: (entry, state) =>
+				broadcastTo(entry.handle, { type: "skills_changed", state }),
+		}),
 		...createDownloadMethods({
 			manifestDeps: (entry) => ({
 				sessionId: entry.session.sessionId,
