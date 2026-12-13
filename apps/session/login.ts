@@ -1,10 +1,91 @@
-import { getOAuthProviders } from "@oh-my-pi/pi-ai/oauth";
+import {
+	getOAuthCredentialProvider,
+	getOAuthProviders,
+	isLoginListed,
+} from "@oh-my-pi/pi-ai/oauth";
+import {
+	authPolicyFor,
+	providerConnectedName,
+	providerLogo,
+} from "@oh-my-pi/pi-catalog/compat/auth";
 import type { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import type { LoginProviderInfo } from "#lib/wire/protocol";
 import type { SessionEntry } from "./session-entry";
 import { broadcastAnswer, notifyEvent, pendingCodeInputs, streams } from "./client-delivery";
 import { hasBrowserUiClient } from "./ui-context";
 
 let nextLoginRequestId = 1;
+
+/**
+ * Every login the SDK's `/login` picker currently lists, as the web dialog
+ * shows it: `isLoginListed` keeps a login whose `listed-from` instant is ahead
+ * of now hidden until it holds a credential here, and `loginGroup`,
+ * `providerLogo` and `connected-name` carry the TUI's grouping, borrowed
+ * vendor mark and linked-account label. `accountCount` says how many stored
+ * logins a sign-out would remove, so a runtime/env-only login offers none.
+ */
+export function listLoginProviders(
+	authStorage: Pick<AuthStorage, "credentials" | "keys">,
+): LoginProviderInfo[] {
+	return getOAuthProviders()
+		.filter((provider) => isLoginListed(provider, authStorage.credentials))
+		.map((provider) => {
+			// An alias login (`openai-codex-device`) authenticates the provider it stores under.
+			const storedProvider = provider.storeCredentialsAs ?? provider.id;
+			const policy = authPolicyFor(provider.id);
+			const logo = providerLogo(provider.id);
+			const connectedName = providerConnectedName(provider.id);
+			return {
+				id: provider.id,
+				name: provider.name,
+				available: provider.available,
+				authenticated: authStorage.keys.source(storedProvider) !== undefined,
+				...(provider.loginGroup !== undefined ? { loginGroup: provider.loginGroup } : {}),
+				...(logo !== undefined ? { logo } : {}),
+				...(connectedName !== undefined ? { connectedName } : {}),
+				accountCount: authStorage.credentials.list(storedProvider).length,
+				...(policy?.signOut !== undefined
+					? {
+							signOut: {
+								revokes: true,
+								...(policy.signOut.label !== undefined ? { label: policy.signOut.label } : {}),
+							},
+						}
+					: {}),
+			} satisfies LoginProviderInfo;
+		});
+}
+
+/** Outcome of {@link signOutLogins}: the stored provider to refresh plus the removed count. */
+export interface SignOutLoginsOutcome {
+	/** The credential provider the logins were stored under (alias resolved). */
+	provider: string;
+	removed: number;
+	signOutError?: string;
+}
+
+/**
+ * Remove every stored login for `loginProviderId` (OAuth logins and API keys
+ * a `/login` persisted), revoking OAuth grants through the SDK's provider
+ * `sign-out` hook. Reloads first so a row another process stored is found.
+ * The caller refreshes the provider's models; a hook failure removes the login
+ * anyway and reports `signOutError`.
+ */
+export async function signOutLogins(
+	authStorage: Pick<AuthStorage, "credentials" | "oauth">,
+	loginProviderId: string,
+): Promise<SignOutLoginsOutcome> {
+	const provider = getOAuthCredentialProvider(loginProviderId);
+	await authStorage.credentials.reload();
+	let removed = 0;
+	let signOutError: string | undefined;
+	for (const row of authStorage.credentials.list(provider)) {
+		const result = await authStorage.oauth.signOut(provider, row.id);
+		if (result.removed) removed++;
+		if (result.signOutError !== undefined) signOutError = result.signOutError;
+	}
+	return { provider, removed, ...(signOutError !== undefined ? { signOutError } : {}) };
+}
 
 /**
  * Run a provider login with the browser as its terminal: the sign-in URL goes out as

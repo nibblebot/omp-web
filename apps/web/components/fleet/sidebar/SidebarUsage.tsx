@@ -11,15 +11,9 @@ import {
 	usageAccountTitle,
 	usageBrand,
 	usageLimitTitle,
-	type UsageBrand,
 } from "../../../usage/usage";
-import {
-	AnthropicLogoIcon,
-	OpenAILogoIcon,
-	OpenCodeLogoIcon,
-	RefreshIcon,
-	type IconProps,
-} from "../../ui/icons";
+import { BRAND_LOGOS } from "../../ui/brand-logos";
+import { RefreshIcon } from "../../ui/icons";
 import { showTouchHint } from "../../../store/touch-hint";
 
 /**
@@ -28,12 +22,6 @@ import { showTouchHint } from "../../../store/touch-hint";
  * while the tab is hidden and ticks once when it returns.
  */
 const CLOCK_TICK_MS = 5_000;
-
-const BRAND_LOGOS: Record<UsageBrand, Component<IconProps>> = {
-	anthropic: AnthropicLogoIcon,
-	openai: OpenAILogoIcon,
-	opencode: OpenCodeLogoIcon,
-};
 
 /**
  * One limit: utilization bar, then time left in its window. Label and percent

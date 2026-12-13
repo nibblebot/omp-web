@@ -11,7 +11,11 @@ import {
 import { answerCalls } from "../../session";
 import { defineStory } from "../../registry";
 
-const answerProviders = (): void => answerCalls({ getLoginProviders: () => loginProviders });
+const answerProviders = (): void =>
+	answerCalls({
+		getLoginProviders: () => loginProviders,
+		signOutProvider: () => ({ removed: 1 }),
+	});
 
 export default defineStory({
 	id: "models-provider-login-dialog",

@@ -1003,6 +1003,7 @@ describe("READ_ONLY classification", () => {
 		setSkillEnabled: true,
 		setTaskModel: true,
 		setThinkingLevel: true,
+		signOutProvider: true,
 		shake: true,
 		steer: true,
 		subagentAbort: true,

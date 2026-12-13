@@ -1,6 +1,5 @@
 import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import { getBlobsDir } from "@oh-my-pi/pi-utils";
-import { getOAuthProviders, isLoginListed } from "@oh-my-pi/pi-ai/oauth";
 import { toolWireSchema } from "@oh-my-pi/pi-ai/utils/schema";
 import { formatModelSelectorValue } from "@oh-my-pi/pi-coding-agent/config/model-selector";
 import { getSupportedEfforts } from "@oh-my-pi/pi-catalog/model-thinking";
@@ -42,6 +41,7 @@ import { hasQueuedCompaction, removeQueuedCommand } from "./command-queue";
 import { holdsFollowUps, queuedCompactionCommand } from "./queued-compaction";
 import type { DaemonBroker } from "./daemon-broker";
 import { repinModelRole, retakeModelRolePin } from "./model-role-pin";
+import { listLoginProviders, signOutLogins } from "./login";
 import { parseSwitchLevel } from "./model-switch-levels";
 import { holdWebDefaults } from "./default-pins";
 import type { SessionEntry } from "./session-entry";
@@ -955,16 +955,21 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 		getSessionStats: async (entry) => entry.session.getSessionStats(),
 		// As the SDK's login pickers list them (rpc-mode.ts get_login_providers): a provider listed
 		// only from a later date shows before then only when it already holds a credential here.
-		getLoginProviders: async () =>
-			getOAuthProviders()
-				.filter((provider) => isLoginListed(provider, deps.authStorage.credentials))
-				.map((provider) => ({
-					id: provider.id,
-					name: provider.name,
-					available: provider.available,
-					authenticated:
-						deps.authStorage.keys.source(provider.storeCredentialsAs ?? provider.id) !== undefined,
-				})),
+		getLoginProviders: async () => listLoginProviders(deps.authStorage),
+		// Removes every stored login for one login picker entry (OAuth and persisted API keys),
+		// revoking OAuth grants through the provider's `sign-out` hook, then re-discovers its models
+		// as the SDK's logout path does. A hook failure still removes the login and is reported.
+		signOutProvider: async (entry, a) => {
+			const providerId = a[0];
+			if (typeof providerId !== "string" || providerId === "")
+				throw new Error("signOutProvider expects a provider id");
+			const { provider, removed, signOutError } = await signOutLogins(deps.authStorage, providerId);
+			if (removed > 0) {
+				await entry.session.modelRegistry.refreshProvider(provider, "online");
+				await entry.session.refreshScopedModels();
+			}
+			return { removed, ...(signOutError !== undefined ? { signOutError } : {}) };
+		},
 		login: () => Promise.reject(new Error("login is handled per-socket")),
 		getSubagents: async (entry) => {
 			// Roster from the per-session lifecycle mirror (the global registry holds every

@@ -169,15 +169,22 @@ export function resolveElapsedFraction(limit: UsageLimit, nowMs: number): number
 export type UsageBrand = "anthropic" | "openai" | "opencode";
 
 /**
- * Logo brand for a usage provider id: `anthropic`, the `openai*` family
- * (`openai-codex`), and the `opencode*` family (`opencode-go`). Undefined for
- * any other provider, which renders a lettered fallback.
+ * Logo brand for a usage provider id or a provider's borrowed logo id (SDK
+ * `providerLogo`): `anthropic`, the `openai*` family (`openai-codex`), and the
+ * `opencode*` family (`opencode-go`). Undefined for any other id, which renders
+ * a lettered fallback.
  */
-export function usageBrand(provider: string): UsageBrand | undefined {
-	if (provider === "anthropic") return "anthropic";
+export function logoBrand(provider: string | undefined): UsageBrand | undefined {
+	if (provider === undefined) return undefined;
+	if (provider === "anthropic" || provider.startsWith("anthropic-")) return "anthropic";
 	if (provider === "openai" || provider.startsWith("openai-")) return "openai";
 	if (provider === "opencode" || provider.startsWith("opencode-")) return "opencode";
 	return undefined;
+}
+
+/** Brand whose logo marks a usage provider id; regional logins map through {@link logoBrand}. */
+export function usageBrand(provider: string): UsageBrand | undefined {
+	return logoBrand(provider);
 }
 
 const TURN_STAMP_FIELDS: Intl.DateTimeFormatOptions = {

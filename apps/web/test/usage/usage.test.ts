@@ -12,6 +12,7 @@ import {
 	formatUnitAmount,
 	formatUsageRow,
 	formatTimeRemaining,
+	logoBrand,
 	resolveElapsedFraction,
 	resolveUsedPercent,
 	usageAccountTitle,
@@ -199,11 +200,23 @@ describe("formatTimeRemaining", () => {
 describe("usageBrand", () => {
 	test("maps provider families to logos, others to none", () => {
 		expect(usageBrand("anthropic")).toBe("anthropic");
+		expect(usageBrand("anthropic-long-lived")).toBe("anthropic");
 		expect(usageBrand("openai-codex")).toBe("openai");
 		expect(usageBrand("openai")).toBe("openai");
 		expect(usageBrand("opencode-go")).toBe("opencode");
 		expect(usageBrand("openrouter")).toBeUndefined();
 		expect(usageBrand("github-copilot")).toBeUndefined();
+	});
+});
+
+describe("logoBrand", () => {
+	test("maps a borrowed providerLogo or regional family to a shipped mark", () => {
+		expect(logoBrand("anthropic")).toBe("anthropic");
+		expect(logoBrand("openai-codex")).toBe("openai");
+		expect(logoBrand("opencode")).toBe("opencode");
+		expect(logoBrand("kimi-code")).toBeUndefined();
+		expect(logoBrand("google")).toBeUndefined();
+		expect(logoBrand(undefined)).toBeUndefined();
 	});
 });
 

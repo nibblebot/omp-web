@@ -952,6 +952,7 @@ export type WebMethodName =
 	| "getBranchMessages"
 	| "getLoginProviders"
 	| "login"
+	| "signOutProvider"
 	| "getSubagents"
 	| "getSubagentMessages"
 	| "getSubagentImage"
@@ -1882,6 +1883,36 @@ const RINGED_FRAME_TYPES: Record<string, true> = {
 /** Whether a frame `type` is a ringed delta (see RINGED_FRAME_TYPES). */
 export function isRingedFrameType(type: string): boolean {
 	return RINGED_FRAME_TYPES[type] === true;
+}
+
+/**
+ * One OAuth provider as `getLoginProviders` lists it for the login dialog.
+ * The optional fields are additive: an older session omits them, and the
+ * dialog renders that provider flat, without a logo or sign-out action.
+ */
+export interface LoginProviderInfo {
+	id: string;
+	name: string;
+	available: boolean;
+	/** A credential serves the provider now (stored, env, config or runtime). */
+	authenticated: boolean;
+	/** Vendor group the provider's login methods share (SDK `loginGroup`). */
+	loginGroup?: { title: string; label: string; order: number };
+	/** Brand logo id the provider borrows (SDK `providerLogo`), e.g. `openai-codex`. */
+	logo?: string;
+	/** How a linked account is labelled (SDK `connected-name`), e.g. `Google AI Ultra plan`. */
+	connectedName?: string;
+	/** Stored login rows a `signOutProvider` call removes; 0 when auth is only env/config/runtime. */
+	accountCount: number;
+	/** The provider's own sign-out wording, when its auth policy declares a revoking hook. */
+	signOut?: { label?: string; revokes: boolean };
+}
+
+/** `signOutProvider` answer: how many stored logins were removed and whether revocation was confirmed. */
+export interface SignOutProviderResult {
+	removed: number;
+	/** The sign-out hook failed (the provider did not confirm revocation); logins are removed regardless. */
+	signOutError?: string;
 }
 
 // Server → browser. Session-scoped frames on a bare omp-session carry NO

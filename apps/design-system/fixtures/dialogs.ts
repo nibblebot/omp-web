@@ -1110,19 +1110,83 @@ export interface LoginProviderRow {
 	name: string;
 	available: boolean;
 	authenticated: boolean;
+	loginGroup?: { title: string; label: string; order: number };
+	logo?: string;
+	connectedName?: string;
+	accountCount?: number;
+	signOut?: { label?: string; revokes: boolean };
 }
 
 export const loginProviders: LoginProviderRow[] = [
-	{ id: "anthropic", name: "Anthropic", available: true, authenticated: true },
-	{ id: "openai-codex", name: "OpenAI Codex", available: true, authenticated: false },
-	{ id: "github-copilot", name: "GitHub Copilot", available: true, authenticated: false },
 	{
-		id: "antigravity-cli",
-		name: "Antigravity CLI (Gemini, Claude, GPT-OSS) (at your own risk)",
-		available: false,
-		authenticated: false,
+		id: "anthropic",
+		name: "Anthropic (Claude Pro/Max)",
+		available: true,
+		authenticated: true,
+		loginGroup: { title: "Anthropic", label: "Anthropic (Claude Pro/Max)", order: 1 },
+		accountCount: 1,
 	},
-	{ id: "kiro", name: "Kiro", available: true, authenticated: false },
+	{
+		id: "anthropic-long-lived",
+		name: "Anthropic (Claude Pro/Max, 1-year token)",
+		available: true,
+		authenticated: false,
+		loginGroup: { title: "Anthropic", label: "Anthropic (Claude Pro/Max)", order: 2 },
+		logo: "anthropic",
+		accountCount: 0,
+	},
+	{
+		id: "google-ai-ultra",
+		name: "Sign in with Google (AI Ultra)",
+		available: true,
+		authenticated: true,
+		loginGroup: {
+			title: "Google",
+			label: "Google (Google AI Ultra plan or Gemini API key)",
+			order: 1,
+		},
+		logo: "google",
+		connectedName: "Google AI Ultra plan",
+		accountCount: 1,
+		signOut: { label: "Disconnect Google Account", revokes: true },
+	},
+	{
+		id: "google",
+		name: "Gemini API key",
+		available: true,
+		authenticated: false,
+		loginGroup: {
+			title: "Google",
+			label: "Google (Google AI Ultra plan or Gemini API key)",
+			order: 2,
+		},
+		accountCount: 1,
+	},
+	{
+		id: "openai-codex",
+		name: "ChatGPT Plus/Pro (Codex Subscription)",
+		available: true,
+		authenticated: false,
+		loginGroup: { title: "OpenAI", label: "OpenAI (ChatGPT Plus/Pro subscription)", order: 1 },
+		accountCount: 0,
+	},
+	{
+		id: "openai-codex-device",
+		name: "ChatGPT Plus/Pro (Codex, headless/device)",
+		available: true,
+		authenticated: false,
+		loginGroup: { title: "OpenAI", label: "OpenAI (ChatGPT Plus/Pro subscription)", order: 2 },
+		logo: "openai-codex",
+		accountCount: 0,
+	},
+	{
+		id: "github-copilot",
+		name: "GitHub Copilot",
+		available: true,
+		authenticated: false,
+		accountCount: 0,
+	},
+	{ id: "kiro", name: "Kiro", available: true, authenticated: false, accountCount: 0 },
 ];
 
 export const loginBrowserUrl: NonNullable<AppState["loginUrl"]> = {

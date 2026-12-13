@@ -210,6 +210,52 @@ button.danger-confirm-btn:not(:disabled) {
 	letter-spacing: var(--ls-micro);
 	padding: var(--space-3) var(--space-4) var(--space-1);
 }
+/* Login dialog: a vendor heading over its login methods, the borrowed brand
+   logo before each row, and the row's actions at the right edge. */
+.login-provider-group + .login-provider-group {
+	margin-top: var(--space-2);
+}
+.login-vendor {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: var(--space-2);
+	padding: var(--space-3) var(--space-4) var(--space-1);
+}
+.login-vendor-name {
+	color: var(--text);
+	font-size: var(--fs-sm);
+	font-weight: 600;
+}
+.login-provider-row {
+	align-items: center;
+}
+.login-provider-logo {
+	width: 18px;
+	height: 18px;
+	flex: none;
+}
+.login-provider-logo--initial {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: var(--r-pill);
+	background: var(--btn);
+	color: var(--muted-2);
+	font-size: var(--fs-sm);
+	font-weight: 600;
+}
+.login-provider-text {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+.login-provider-actions {
+	display: flex;
+	gap: var(--space-2);
+	margin-left: auto;
+}
 .picker-row {
 	display: flex;
 	gap: var(--space-4);

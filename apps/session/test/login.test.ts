@@ -10,7 +10,7 @@ import {
 import { cleanupTempDirs, tempDir } from "#lib/testkit/temp-dir.testkit";
 import { parseServerMessage } from "#lib/wire/browser-socket";
 import type { ServerFrame } from "#lib/wire/protocol";
-import { loginWithCallbacks } from "../login";
+import { listLoginProviders, loginWithCallbacks, signOutLogins } from "../login";
 import { createWebMethods } from "../methods";
 import type { SessionEntry } from "../session-entry";
 import {
@@ -418,4 +418,120 @@ test("login-provider auth availability includes runtime keys without claiming st
 		authenticated: boolean;
 	}>;
 	expect(providers.find((item) => item.id === PROVIDER)?.authenticated).toBe(true);
+});
+
+/** The METHODS table over the test store; only a dead broker/collab is ever touched here. */
+function webMethods() {
+	return createWebMethods({
+		settings: {} as never,
+		authStorage: auth,
+		collab: {} as never,
+		broker: {} as never,
+		materializeSession: async () => ({ alreadyPresent: true }),
+		sessionsDir: "",
+		cwd: "/tmp/fleet-test-cwd",
+		hasCallbackPair: () => false,
+	}).methods;
+}
+
+test("login rows carry the vendor group, borrowed logo, connected label and stored count", async () => {
+	// An alias login (`openai-codex-device` ⇒ `openai-codex`) counts the credential it shares.
+	await auth.credentials.set("openai-codex", {
+		type: "oauth",
+		access: "alias-access",
+		refresh: "alias-refresh",
+		expires: Date.now() + 60_000,
+	});
+	const rows = listLoginProviders(auth);
+	const ultra = rows.find((row) => row.id === "google-ai-ultra");
+	expect(ultra).toMatchObject({
+		loginGroup: { title: "Google", order: 1 },
+		logo: "google",
+		connectedName: "Google AI Ultra plan",
+		accountCount: 0,
+		signOut: { revokes: true, label: "Disconnect Google Account" },
+	});
+	const alias = rows.find((row) => row.id === "openai-codex-device");
+	expect(alias).toMatchObject({ authenticated: true, accountCount: 1 });
+});
+
+test("signOutLogins reloads and removes every stored row through the SDK's OAuthApi.signOut", async () => {
+	provider(async () => "");
+	const calls: Array<[string, number]> = [];
+	const fake = {
+		credentials: {
+			reload: async () => {},
+			list: (provider: string) => [
+				{ id: 7, provider, credential: { type: "oauth" }, disabledCause: null },
+				{ id: 9, provider, credential: { type: "api_key", key: "k" }, disabledCause: null },
+			],
+		},
+		oauth: {
+			signOut: async (provider: string, credentialId: number) => {
+				calls.push([provider, credentialId]);
+				return credentialId === 7
+					? { removed: true, signOutError: "revocation timed out" }
+					: { removed: true };
+			},
+		},
+	} as unknown as Parameters<typeof signOutLogins>[0];
+	const result = await signOutLogins(fake, PROVIDER);
+	expect(result).toEqual({
+		provider: CREDENTIAL_PROVIDER,
+		removed: 2,
+		signOutError: "revocation timed out",
+	});
+	expect(calls).toEqual([
+		[CREDENTIAL_PROVIDER, 7],
+		[CREDENTIAL_PROVIDER, 9],
+	]);
+});
+
+test("signOutProvider removes the stored login and refreshes the provider's models", async () => {
+	provider(async () => "");
+	await auth.credentials.set(CREDENTIAL_PROVIDER, {
+		type: "oauth",
+		access: "offline-access",
+		refresh: "offline-refresh",
+		expires: Date.now() + 60_000,
+	});
+	const refreshed: string[] = [];
+	let scopedRefreshes = 0;
+	const signOutEntry = {
+		handle: "s1",
+		session: {
+			modelRegistry: {
+				refreshProvider: async (provider: string) => {
+					refreshed.push(provider);
+				},
+			},
+			refreshScopedModels: async () => {
+				scopedRefreshes++;
+			},
+		},
+	} as unknown as SessionEntry;
+	const methods = webMethods();
+	const before = (await methods.getLoginProviders!(signOutEntry, [])) as Array<{
+		id: string;
+		authenticated: boolean;
+		accountCount: number;
+	}>;
+	expect(before.find((row) => row.id === PROVIDER)).toMatchObject({
+		authenticated: true,
+		accountCount: 1,
+	});
+	expect(await methods.signOutProvider!(signOutEntry, [PROVIDER])).toEqual({ removed: 1 });
+	expect(auth.credentials.list(CREDENTIAL_PROVIDER)).toEqual([]);
+	expect(refreshed).toEqual([CREDENTIAL_PROVIDER]);
+	expect(scopedRefreshes).toBe(1);
+	const after = (await methods.getLoginProviders!(signOutEntry, [])) as Array<{
+		id: string;
+		authenticated: boolean;
+		accountCount: number;
+	}>;
+	expect(after.find((row) => row.id === PROVIDER)).toMatchObject({
+		authenticated: false,
+		accountCount: 0,
+	});
+	await expect(methods.signOutProvider!(signOutEntry, [])).rejects.toThrow("provider id");
 });
