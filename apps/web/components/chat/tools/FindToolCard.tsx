@@ -167,6 +167,7 @@ export const FindToolCard: Component<{ item: ToolItem }> = (props) => {
 	};
 	return (
 		<ToolCardShell
+			item={props.item}
 			name="find"
 			arg={query() ? `"${query()}"` : undefined}
 			status={props.item.status}

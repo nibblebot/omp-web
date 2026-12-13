@@ -136,6 +136,7 @@ export const WaitToolCard: Component<{
 		<ToolCallIdContext.Provider value={props.calls[0]?.toolCallId}>
 			<ToolCardShell
 				name="wait"
+				item={props.calls[0]}
 				arg={hasRows() ? waitSummary(view()) : undefined}
 				status={last()?.status}
 				class="wait-tool"

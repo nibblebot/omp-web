@@ -88,6 +88,7 @@ export const ReadToolCard: Component<{ item: ToolItem }> = (props) => {
 
 	return (
 		<ToolCardShell
+			item={props.item}
 			name="read"
 			arg={path()}
 			status={props.item.status}

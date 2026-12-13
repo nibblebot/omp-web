@@ -15,15 +15,18 @@ import {
 import { Dynamic } from "solid-js/web";
 import { effectiveStatus, type BackgroundJob } from "../../../chat/background-job";
 import { toolActivity } from "../../../chat/display-prefs";
+import { callElapsedMs, conciseRow } from "../../../chat/tool-concise";
 import { toolKind, type ToolIconKey } from "../../../chat/tool-kinds";
 import { capRows, toolRowLimit } from "../../../chat/tool-rows";
-import { state, type ToolItem } from "../../../state";
+import { createVisibleInterval } from "../../../page-visibility";
+import { state, type ToolItem, type ToolStatus } from "../../../state";
 import { Card } from "../../ui/Card";
 import { createLazyOpen } from "../../ui/lazy-open";
 import { BackgroundBadge } from "./BackgroundBadge";
 import {
 	BotIcon,
 	BracesIcon,
+	CheckIcon,
 	CodeIcon,
 	FileTextIcon,
 	GlobeIcon,
@@ -94,12 +97,14 @@ export const RunMemberContext = createContext(false);
 interface ToolShellProps {
 	/** Tool name: the header label, also the key for the category color and icon (chat/tool-kinds.ts). */
 	name: string;
+	/** The call this card renders: the concise row's clock, intent and elapsed (`display.toolActivity: concise`). */
+	item?: ToolItem;
 	/** One-line argument shown after the name, in the monospace arg slot (command, path, pattern...). */
 	arg?: JSX.Element;
 	/** Replaces the icon, name and arg with custom header content (bash shows its `$ command`). */
 	title?: JSX.Element;
 	/** Tool status ("running" | "done" | "error" | "interrupted"): drives the card border and the right-edge status slot. */
-	status?: string;
+	status?: ToolStatus;
 	/** Extra card class, e.g. "bash-tool". */
 	class?: string;
 	/** Extra header content between the arg and the status slot (diff +n −m). */
@@ -141,17 +146,41 @@ export const ToolCardShell: Component<ToolShellProps> = (props) => {
 			{ defer: true },
 		),
 	);
-	const cardClass = () => (props.class ? `tool-card ${props.class}` : "tool-card");
+	const cardClass = () => {
+		const base = props.class ? `tool-card ${props.class}` : "tool-card";
+		return concise() ? `${base} tool-concise` : base;
+	};
 	const kind = createMemo(() => toolKind(props.name));
 	const toolCallId = useContext(ToolCallIdContext);
-	// Collapsed mode, `display.toolActivity: concise` (the TUI's one row per call, opened by the
-	// tool-output toggle) and a consolidated run's cards draw every card header-only: a
-	// <details> closed until clicked (or running, or Ctrl+O), whatever the card's body.
+	const item = props.item;
+	// `display.toolActivity: concise` draws one row per call (the TUI's status row,
+	// opened by a click or the tool-output toggle) instead of the full header. A
+	// consolidated run's cards and Collapsed mode draw header-only: a <details>
+	// closed until clicked (or running, or Ctrl+O), whatever the card's body.
+	const concise = () => toolActivity() === "concise";
 	const inRun = useContext(RunMemberContext);
-	const headerOnly = () =>
-		inRun || state.display.toolCards === "collapsed" || toolActivity() === "concise";
-	const collapsible = () => props.collapsible || headerOnly();
-	const isOpen = () => userOpen() ?? (state.toolsExpanded || props.status === "running");
+	const headerOnly = () => inRun || state.display.toolCards === "collapsed";
+	const collapsible = () => props.collapsible || headerOnly() || concise();
+	// The status the card shows (a folded wait card passes its run's last call).
+	const rowStatus = (): ToolStatus | undefined =>
+		props.status ?? (item === undefined ? undefined : effectiveStatus(item));
+	// The open state without a user choice: Ctrl+O, and a running card except in
+	// concise mode, where a running call stays one row and its elapsed ticks.
+	const defaultOpen = () => state.toolsExpanded || (!concise() && props.status === "running");
+	const isOpen = () => userOpen() ?? defaultOpen();
+	// The row's clock, intent and elapsed. The clock only needs a re-render when the
+	// call settles; a running call ticks once a second while the page is visible.
+	const [now, setNow] = createSignal(Date.now());
+	createEffect(() => {
+		if (!concise() || rowStatus() !== "running") return;
+		setNow(Date.now());
+		createVisibleInterval(() => setNow(Date.now()), 1000);
+	});
+	const row = createMemo(() => {
+		const status = rowStatus();
+		if (!concise() || isOpen() || item === undefined || status === undefined) return undefined;
+		return conciseRow(item, now(), status, callElapsedMs(item));
+	});
 	// A <details> card that has never been open has no body in the DOM: it mounts on
 	// the first open (click, Ctrl+O, running) and stays mounted after a close. Most
 	// cards of a long session are never opened.
@@ -170,49 +199,86 @@ export const ToolCardShell: Component<ToolShellProps> = (props) => {
 			onClick={lazy.onClick}
 			onToggle={(e) => {
 				lazy.onToggle(e);
-				if (
-					e.isTrusted &&
-					e.currentTarget.open !== (state.toolsExpanded || props.status === "running")
-				)
-					setUserOpen(e.currentTarget.open);
+				if (!e.isTrusted) return;
+				// In concise mode a click on the row opens the card and a click on the
+				// open card's summary folds it back to the row; store the user's choice.
+				if (concise()) setUserOpen(e.currentTarget.open);
+				else if (e.currentTarget.open !== defaultOpen()) setUserOpen(e.currentTarget.open);
 			}}
 			header={
-				<>
-					<Show
-						when={props.title}
-						fallback={
-							<>
-								<span class="tool-kind" data-kind={kind().category}>
-									<Dynamic component={TOOL_ICONS[kind().icon]} />
-									<span class="tool-name">{props.name}</span>
+				<Show
+					when={row()}
+					fallback={
+						<>
+							<Show
+								when={props.title}
+								fallback={
+									<>
+										<span class="tool-kind" data-kind={kind().category}>
+											<Dynamic component={TOOL_ICONS[kind().icon]} />
+											<span class="tool-name">{props.name}</span>
+										</span>
+										<Show when={props.arg}>
+											<span class="tool-arg">{props.arg}</span>
+										</Show>
+									</>
+								}
+							>
+								{(title) => title()}
+							</Show>
+							{props.meta}
+							<Show when={props.background}>{(job) => <BackgroundBadge job={job()} />}</Show>
+							<Show when={props.status}>
+								<span class="tool-state" data-status={props.status} title={props.status}>
+									<Switch>
+										<Match when={props.status === "running"}>
+											<LoaderIcon class="tool-spin" />
+										</Match>
+										<Match when={props.status === "error"}>
+											<WarningIcon />
+										</Match>
+										<Match when={props.status === "interrupted"}>
+											<StopIcon />
+										</Match>
+									</Switch>
+									<span class="visually-hidden">{props.status}</span>
 								</span>
-								<Show when={props.arg}>
-									<span class="tool-arg">{props.arg}</span>
-								</Show>
-							</>
-						}
-					>
-						{(title) => title()}
-					</Show>
-					{props.meta}
-					<Show when={props.background}>{(job) => <BackgroundBadge job={job()} />}</Show>
-					<Show when={props.status}>
-						<span class="tool-state" data-status={props.status} title={props.status}>
-							<Switch>
-								<Match when={props.status === "running"}>
-									<LoaderIcon class="tool-spin" />
-								</Match>
-								<Match when={props.status === "error"}>
-									<WarningIcon />
-								</Match>
-								<Match when={props.status === "interrupted"}>
-									<StopIcon />
-								</Match>
-							</Switch>
-							<span class="visually-hidden">{props.status}</span>
+							</Show>
+						</>
+					}
+				>
+					{(line) => (
+						<span class="tool-concise-row">
+							<Show when={line().clock}>
+								{(clock) => <span class="tool-concise-clock">{clock()}</span>}
+							</Show>
+							<span class="tool-concise-state" data-status={line().status} title={props.status}>
+								<Switch>
+									<Match when={line().status === "pending"}>
+										<LoaderIcon class="tool-spin" />
+									</Match>
+									<Match when={line().status === "success"}>
+										<CheckIcon />
+									</Match>
+									<Match when={line().status === "error"}>
+										<WarningIcon />
+									</Match>
+									<Match when={line().status === "aborted"}>
+										<StopIcon />
+									</Match>
+								</Switch>
+								<span class="visually-hidden">{line().status}</span>
+							</span>
+							<span class="tool-concise-name">{line().name}</span>
+							<span class="tool-concise-summary" title={line().summary}>
+								{line().summary}
+							</span>
+							<Show when={line().elapsed}>
+								{(elapsed) => <span class="tool-concise-elapsed">{elapsed()}</span>}
+							</Show>
 						</span>
-					</Show>
-				</>
+					)}
+				</Show>
 			}
 		>
 			<Show when={bodyMounted()}>{props.children}</Show>

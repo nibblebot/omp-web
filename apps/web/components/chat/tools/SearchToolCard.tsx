@@ -80,6 +80,7 @@ export const SearchToolCard: Component<{ item: ToolItem }> = (props) => {
 	});
 	return (
 		<ToolCardShell
+			item={props.item}
 			name={props.item.name}
 			arg={summary()}
 			status={props.item.status}

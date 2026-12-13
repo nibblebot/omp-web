@@ -15,6 +15,7 @@ import { compactionItemOf } from "../store/compaction-view";
 import { extractText, scanImages } from "#lib/wire/tool-result";
 import { slimWaitJobs } from "#lib/wire/tool-live";
 import { isAbortRelabelable, toolResultStatus } from "./tool-interrupt";
+import { noteCallElapsed } from "./tool-concise";
 import { assistantBlocks, capTail, tabsToSpaces, userText } from "../store/chat";
 import type { UsageLike } from "../usage/usage";
 import { answeringModel, promptTimestamp } from "./turn-usage";
@@ -140,6 +141,9 @@ export function createHistoryBuilder(nextId: () => number = sequence()): History
 						item.details = msg.details;
 						const parked = backgroundOf(item.name, msg.details, msg.timestamp);
 						if (parked !== undefined) item.background = parked;
+						// The toolResult message's stamp is the call's settle time: the concise
+						// row's elapsed, as the live store records it on tool_execution_end.
+						if (item.startedAt !== undefined) noteCallElapsed(item, msg.timestamp - item.startedAt);
 						if (!fresh.has(item)) patched.add(item);
 					} else {
 						const parkedUnmatched = backgroundOf(msg.toolName, msg.details, msg.timestamp);

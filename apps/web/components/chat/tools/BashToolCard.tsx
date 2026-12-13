@@ -20,6 +20,7 @@ export const BashToolCard: Component<{ item: ToolItem }> = (props) => {
 	};
 	return (
 		<ToolCardShell
+			item={props.item}
 			name="bash"
 			title={
 				<ShellCommand

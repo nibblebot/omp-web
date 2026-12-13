@@ -22,6 +22,7 @@ export const GenericToolCard: Component<{ item: ToolItem }> = (props) => {
 	});
 	return (
 		<ToolCardShell
+			item={props.item}
 			name={props.item.name}
 			arg={summary() ? <HighlightedText code={summary()} lang="json" /> : undefined}
 			status={props.item.status}

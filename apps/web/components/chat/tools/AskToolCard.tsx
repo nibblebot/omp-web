@@ -51,7 +51,7 @@ export const AskToolCard: Component<{ item: ToolItem }> = (props) => {
 	const structured = () =>
 		answers().length > 0 || formAnswers().length > 0 || details()?.chatRedirect === true;
 	return (
-		<ToolCardShell name="ask" status={props.item.status} class="ask-tool">
+		<ToolCardShell item={props.item} name="ask" status={props.item.status} class="ask-tool">
 			<For each={prompts()}>
 				{(prompt) => (
 					<section class="ask-tool-item">

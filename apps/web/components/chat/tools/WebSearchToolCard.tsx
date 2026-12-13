@@ -69,6 +69,7 @@ export const WebSearchToolCard: Component<{ item: ToolItem }> = (props) => {
 			fallback={<GenericToolCard item={props.item} />}
 		>
 			<ToolCardShell
+				item={props.item}
 				name="web_search"
 				arg={query()}
 				status={props.item.status}

@@ -15,6 +15,7 @@ import { extractText, scanImages } from "#lib/wire/tool-result";
 import { bashCallBlocks, commandOf, pendingBashItem, runnableCalls } from "../chat/pending-call";
 import { answeringModel, promptTimestamp } from "../chat/turn-usage";
 import { abortedTools, toolResultStatus } from "../chat/tool-interrupt";
+import { noteCallElapsed } from "../chat/tool-concise";
 import {
 	applyAsyncResults,
 	asyncResultJobsOf,
@@ -1015,6 +1016,11 @@ export function applyEvent(e: WireSessionEvent): void {
 						}
 					}),
 				);
+				// The result's receipt is the call's settle time, as the history rebuild
+				// reads it from the toolResult stamp: the concise row's elapsed.
+				const card = state.items[index];
+				if (card?.kind === "tool" && card.startedAt !== undefined)
+					noteCallElapsed(card, Date.now() - card.startedAt);
 			}
 			// finding #P1: announce the settled rung (failed/complete/interrupted),
 			// never the tool output itself.

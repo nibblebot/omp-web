@@ -1,4 +1,5 @@
 import { TranscriptStream } from "../../../../web/components/chat/transcript/TranscriptStream";
+import { noteCallElapsed } from "../../../../web/chat/tool-concise";
 import type { DisplayPrefs } from "../../../../web/prefs/display";
 import { setState, state, type ChatItem } from "../../../../web/state";
 import { assistantBlocks } from "../../../../web/store/chat";
@@ -350,9 +351,12 @@ export default defineStory({
 		{
 			name: "Session: tool activity concise",
 			description:
-				"The SDK's Tool Activity set to Concise (one row per call in the TUI) with tool cards Expanded: every call draws header-only, as Collapsed does. A click or Ctrl+O opens one; the running call stays open.",
+				"The SDK's Tool Activity set to Concise: one status row per call (clock, status, tool, intent, elapsed), as the TUI draws it. A click or Ctrl+O unfolds a row into the call's full card; a running call stays a row whose elapsed ticks.",
 			seed: () => {
 				seedToolRuns({ toolCards: "expanded" });
+				// The transcript saw each settled call run: its row's elapsed.
+				for (const item of state.items)
+					if (item.kind === "tool" && item.status !== "running") noteCallElapsed(item, 4_200);
 				setState("settingValues", { "display.toolActivity": "concise" });
 			},
 			render: () => (

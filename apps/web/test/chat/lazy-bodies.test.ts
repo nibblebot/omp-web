@@ -8,6 +8,7 @@ import { renderToString } from "solid-js/web";
 import { EvalTable } from "../../components/chat/tools/EvalTable";
 import { ToolCard } from "../../components/chat/tools/ToolCard";
 import { JsonTree } from "../../components/ui/JsonTree";
+import { noteCallElapsed } from "../../chat/tool-concise";
 import { setState, state, type ToolItem } from "../../state";
 import { installJsxShim, restoreJsxShim } from "../web.testkit";
 
@@ -70,12 +71,23 @@ describe("tool card bodies", () => {
 		expect(render(bashCall())).toContain("ZZ-BASH-NEEDLE");
 	});
 
-	test("Concise tool activity draws every card header-only, as Collapsed mode does", () => {
+	test("Concise tool activity draws one status row per call, opening into the card on Ctrl+O", () => {
+		const call = bashCall({ startedAt: Date.UTC(2026, 4, 6, 21, 59, 20) });
+		noteCallElapsed(call, 4_200);
 		setState("settingValues", "display.toolActivity", "concise");
 		try {
-			expect(render(bashCall())).not.toContain("ZZ-BASH-NEEDLE");
+			const row = render(call);
+			expect(row).toContain("tool-concise-row");
+			expect(row).toContain("tool-concise-clock");
+			expect(row).toContain("bash");
+			expect(row).toContain("echo hi");
+			expect(row).toContain("4s");
+			expect(row).not.toContain("ZZ-BASH-NEEDLE");
+			// Ctrl+O unfolds the row into the card, body included.
 			setState("toolsExpanded", true);
-			expect(render(bashCall())).toContain("ZZ-BASH-NEEDLE");
+			const open = render(call);
+			expect(open).toContain("ZZ-BASH-NEEDLE");
+			expect(open).not.toContain("tool-concise-row");
 		} finally {
 			setState("settingValues", "display.toolActivity", undefined);
 		}

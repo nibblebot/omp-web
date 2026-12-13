@@ -11,6 +11,7 @@ export const editToolItem: ToolItem = {
 	id: 1,
 	toolCallId: "call_edit_1",
 	name: "edit",
+	startedAt: Date.now() - 12_000,
 	args: {
 		path: "apps/web/components/ui/CopyButton.tsx",
 		old_string: [
@@ -200,6 +201,9 @@ function tool(
 		name,
 		args,
 		status,
+		// A call the transcript saw run: the concise row's clock and running elapsed
+		// (display.toolActivity: concise). Settled rows get their run time in the story.
+		startedAt: Date.now() - 12_000,
 		output,
 		...(images ? { images } : {}),
 	};

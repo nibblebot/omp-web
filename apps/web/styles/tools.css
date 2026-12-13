@@ -171,6 +171,66 @@
 .tool-state[data-status="running"] {
 	color: var(--muted-2);
 }
+/* display.toolActivity: concise: one status row per call (clock, status, tool, intent,
+   elapsed) that unfolds into the full card. Closed rows sit flat on the transcript;
+   open, the card is the ordinary bordered card. */
+.tool-card.tool-concise:not([open]) {
+	background: transparent;
+	border-color: transparent;
+}
+.tool-card.tool-concise:not([open]) > summary.card-header {
+	padding: var(--space-2) var(--space-5);
+	border-radius: var(--r-lg);
+}
+.tool-card.tool-concise:not([open]) > summary.card-header:hover {
+	background: var(--hover);
+}
+.tool-concise-row {
+	display: flex;
+	align-items: baseline;
+	gap: var(--space-3);
+	width: 100%;
+	min-width: 0;
+	font-size: var(--fs-sm);
+}
+.tool-concise-clock,
+.tool-concise-elapsed {
+	flex: none;
+	font-family: var(--font-mono);
+	color: var(--muted-3);
+	font-variant-numeric: tabular-nums;
+}
+.tool-concise-state {
+	display: inline-flex;
+	align-self: center;
+	flex: none;
+	color: var(--muted-2);
+}
+.tool-concise-state[data-status="success"] {
+	color: var(--success);
+}
+.tool-concise-state[data-status="error"] {
+	color: var(--error);
+}
+.tool-concise-state[data-status="aborted"] {
+	color: var(--warning);
+}
+.tool-concise-name {
+	flex: none;
+	font-weight: 600;
+	color: var(--muted);
+}
+.tool-concise-summary {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--text);
+}
+.tool-concise-elapsed {
+	margin-left: auto;
+}
 /* Badge of a call whose job runs in the background: label and clock, tinted by the job's state. */
 .tool-background {
 	display: inline-flex;

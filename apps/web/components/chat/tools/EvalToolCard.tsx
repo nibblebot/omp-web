@@ -82,6 +82,7 @@ export const EvalToolCard: Component<{ item: ToolItem }> = (props) => {
 	};
 	return (
 		<ToolCardShell
+			item={props.item}
 			name="eval"
 			arg={language() ? `(${language()})` : undefined}
 			status={effectiveStatus(props.item)}

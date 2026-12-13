@@ -36,6 +36,7 @@ export const TaskToolCard: Component<{ item: ToolItem }> = (props) => {
 	const totals = createMemo(() => fanoutTotals(props.item.toolCallId));
 	return (
 		<ToolCardShell
+			item={props.item}
 			name="task"
 			arg={description()}
 			status={effectiveStatus(props.item)}

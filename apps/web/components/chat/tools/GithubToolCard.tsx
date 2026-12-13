@@ -230,6 +230,7 @@ export const GithubToolCard: Component<{ item: ToolItem }> = (props) => {
 			fallback={<GenericToolCard item={props.item} />}
 		>
 			<ToolCardShell
+				item={props.item}
 				name="github"
 				arg={<GithubWatchArg watch={watch()} />}
 				status={props.item.status}
