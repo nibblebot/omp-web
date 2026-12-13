@@ -266,6 +266,15 @@ export interface QueueCompactionArgs {
 	mode?: string;
 	instructions?: string;
 }
+/**
+ * Answer of Stop (`abort`) when it withdrew a turn that produced no output: the SDK's rewind moved
+ * the leaf past the turn's prompt, whose draft goes back to the composer. Absent on a normal stop.
+ */
+export interface AbortAnswer {
+	withdrawn: true;
+	editorText?: string;
+	editorImages?: ImageArg[];
+}
 
 // ---------------------------------------------------------------------------
 // Settings panel (TUI /settings parity). The server builds the model from the

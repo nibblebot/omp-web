@@ -1,4 +1,4 @@
-import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
+import { type AgentMessage, ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import { IntegrationsMentionSource } from "@oh-my-pi/pi-coding-agent/autocomplete/mentions/sources/integrations";
 import { getBlobsDir } from "@oh-my-pi/pi-utils";
 import { toolWireSchema } from "@oh-my-pi/pi-ai/utils/schema";
@@ -24,8 +24,10 @@ import {
 	toRestoredQueuedMessage,
 } from "@oh-my-pi/pi-coding-agent/session/queued-messages";
 import { resolveRoleModelFull } from "@oh-my-pi/pi-coding-agent/session/role-models";
+import { isUserRequestEntry } from "@oh-my-pi/pi-coding-agent/session/transcript/transcript-entry";
 import { cfgTaskAgentModelOverrides } from "@oh-my-pi/pi-coding-agent/task/settings";
 import type {
+	AbortAnswer,
 	IntegrationMentionEntry,
 	ModelBrowserEntry,
 	ModelLockReason,
@@ -237,7 +239,7 @@ export interface WebMethods {
 }
 
 /**
- * Interrupt a streaming turn to deliver queued input now, as the SDK's
+/** * Interrupt a streaming turn to deliver queued input now, as the SDK's
  * `abort_and_deliver_queue` (RPC mode) and collab host do: a running bash or
  * eval call detaches into a background job instead of being killed, because
  * the operator is redirecting the agent, not stopping its work. Plain Stop
@@ -245,6 +247,59 @@ export interface WebMethods {
  */
 function interruptToDeliver(entry: SessionEntry): Promise<void> {
 	return entry.session.abort({ reason: USER_INTERRUPT_LABEL, detachTools: true });
+}
+
+/**
+ * Whether the running turn emitted any assistant content yet: text, reasoning, a tool call, an
+ * image. Mirrors the TUI's Esc check: the streamed message first, then the transcript back to the
+ * last user message (a tool result counts even when its call is not the last message).
+ */
+function turnProducedOutput(session: AgentSession): boolean {
+	const hasOutput = (message: AgentMessage | null): boolean =>
+		message?.role === "assistant" &&
+		message.content.some((block) => {
+			switch (block.type) {
+				case "text":
+					return block.text.trim().length > 0;
+				case "thinking":
+					return block.thinking.trim().length > 0;
+				case "fallback":
+					return false;
+				default:
+					return true;
+			}
+		});
+	const state = session.state;
+	// A host without agent state cannot prove the turn is empty: keep the normal stop.
+	if (!state) return true;
+	if (hasOutput(state.streamMessage)) return true;
+	for (let i = state.messages.length - 1; i >= 0; i--) {
+		const message = state.messages[i]!;
+		if (message.role === "assistant") return hasOutput(message);
+		if (message.role === "toolResult") return true;
+		if (message.role === "user") return false;
+	}
+	return false;
+}
+
+/**
+ * Stop on a turn the model has not answered yet withdraws it as the TUI's Esc does: the SDK's own
+ * rewind (`navigateTree`) moves the leaf past the turn's prompt and returns that prompt's draft,
+ * which the browser puts back in the composer. The abort row is not a static HISTORY_RELOAD, so
+ * this branch resyncs the rebuilt transcript itself before it answers.
+ */
+async function withdrawUnstartedTurn(entry: SessionEntry): Promise<AbortAnswer> {
+	const { session } = entry;
+	const prompt = session.sessionManager.getBranch().findLast((item) => isUserRequestEntry(item));
+	let editorText: string | undefined;
+	let editorImages: AbortAnswer["editorImages"];
+	if (prompt) {
+		const result = await session.navigateTree(prompt.id, { summarize: false, requireIdle: true });
+		editorText = result.editorText;
+		editorImages = result.editorImages;
+	}
+	await broadcastHistory(entry.handle, transcriptHistoryFrames(session));
+	return { withdrawn: true, editorText, editorImages };
 }
 
 export function createWebMethods(deps: WebMethodsDeps): WebMethods {
@@ -545,6 +600,9 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 			return entry.session.clearQueue();
 		},
 		abort: async (entry) => {
+			// Mirror the TUI's Esc: a turn whose model has not answered yet (no text, reasoning,
+			// tool call, or result) is withdrawn below instead of left as an empty interrupted turn.
+			const withdraw = entry.session.isStreaming && !turnProducedOutput(entry.session);
 			// Stop always cancels a pending ask, even when the SDK's signal never reaches it.
 			cancelEntryUiRequests(entry);
 			holdQueuedMessages(entry.session, entry.pausedQueue);
@@ -557,6 +615,7 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 					await deps.collab.abortSubagent(entry, id).catch(() => {});
 				}
 			}
+			if (withdraw) return withdrawUnstartedTurn(entry);
 		},
 		resumeQueue: async (entry) => {
 			entry.queuedCommands.paused = false;

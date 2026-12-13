@@ -3,6 +3,7 @@ import { produce, unwrap } from "solid-js/store";
 import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
 import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session-events";
 import type {
+	AbortAnswer,
 	ImageArg,
 	QueuedCommandRef,
 	QueuedMessageRef,
@@ -39,6 +40,7 @@ import {
 	type PromptInsert,
 } from "../state";
 import { splitTextAttachments } from "../prompt/attachments";
+import { composerContent } from "./drafts";
 import { isReady } from "./session";
 import { call } from "./transport";
 import { currentNotifyPermission } from "./notify";
@@ -1257,10 +1259,36 @@ export function dequeueLastQueued(): void {
 }
 
 /** Stop the turn (Esc, Stop button) and its running subagents. Queued
- *  messages pause for Resume queue. */
+ *  messages pause for Resume queue. A turn that produced no output yet is
+ *  withdrawn by the session: its prompt comes back ahead of anything typed
+ *  or attached since Enter, as the TUI's Esc does. */
 export function stopTurn(): Promise<void> {
 	return call("abort")
-		.then(() => undefined)
+		.then((answer) => {
+			const withdrawn = answer as AbortAnswer | undefined;
+			if (!withdrawn?.withdrawn) return;
+			const images = withdrawn.editorImages ?? [];
+			// A continue shortcut has no prompt to take back: the transcript still resyncs, the draft stays.
+			if (withdrawn.editorText === undefined && images.length === 0) return;
+			const restored = splitTextAttachments(withdrawn.editorText ?? "");
+			const later = composerContent();
+			setPromptInsert({
+				// The prompt the turn took, then whatever was typed since Enter.
+				text:
+					later.text.length > 0
+						? restored.text
+							? `${restored.text}\n${later.text}`
+							: later.text
+						: restored.text,
+				...(images.length > 0 || later.images.length > 0
+					? { images: [...images, ...later.images] }
+					: {}),
+				...(restored.files.length > 0 || later.files.length > 0
+					? { files: [...restored.files, ...later.files] }
+					: {}),
+				replace: true,
+			});
+		})
 		.catch(reportError);
 }
 

@@ -4,7 +4,6 @@ import { rowActivity } from "../../../fleet-ui/row-activity";
 import type { SessionActivity } from "../../../fleet-ui/session-activity";
 import { canStartRow, sessionChip } from "../../../fleet-ui/workspace-status";
 import {
-	call,
 	closeDrawers,
 	fetchCloneIntoProject,
 	openSessionDetails,
@@ -15,6 +14,7 @@ import {
 	startWorkspaceNewSession,
 	state,
 	stopSessionById,
+	stopTurn,
 	wakeAndAttach,
 } from "../../../state";
 import { deletePendingIds } from "../../../store/projects";
@@ -557,7 +557,7 @@ export const WorkspaceRow: Component<{
 										disabled={paused()}
 										onClick={() => {
 											setMenuOpenId(null);
-											void call("abort").catch(reportError);
+											void stopTurn();
 										}}
 									>
 										<StopIcon />
