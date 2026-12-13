@@ -11,22 +11,18 @@ export interface PromptCacheIndicator {
 	expired: boolean;
 }
 
-/** Epoch ms the entry lapses; undefined when the provider never expires it. */
-export function promptCacheExpiresAt(status: PromptCacheStatusDto): number | undefined {
-	return status.ttlMs === undefined ? undefined : status.touchedAt + status.ttlMs;
-}
-
 /**
- * The segment's state at `nowMs`. A warm status flips to cold once `touchedAt + ttlMs` passes: nothing
- * announces a lapse, and the status itself was read earlier. The SDK's own text (brief, details) is never
- * recomputed here; a flip asks the session for a fresh read instead.
+ * The segment's state at `nowMs`. A warm status flips to cold once `expiresAt` passes (the lifetime after
+ * the last touch, or later while a provider keepalive holds the entry): nothing announces a lapse, and the
+ * status itself was read earlier. The SDK's own text (brief, details) is never recomputed here; a flip asks
+ * the session for a fresh read instead.
  */
 export function promptCacheIndicator(
 	status: PromptCacheStatusDto,
 	nowMs: number,
 ): PromptCacheIndicator {
 	if (status.state === "cold") return { tone: "cold", label: "cold", expired: false };
-	const expiresAt = promptCacheExpiresAt(status);
+	const { expiresAt } = status;
 	if (expiresAt !== undefined && nowMs >= expiresAt)
 		return { tone: "cold", label: "cold", expired: true };
 	return status.inferred

@@ -1,10 +1,11 @@
 /**
- * Two-phase resume list (resume-adapter `phase`): the preliminary answer holds
- * only the rows history.db indexes a title for (file name, stat and title; no
- * cwd, first prompt or status), the complete answer is the full scan with empty
- * sessions dropped (pins kept), and the full scan writes the titles it read back
- * to history.db so the next open lists them at once. Every test points the agent
- * dir at a scratch dir, so the real `~/.omp/agent/history.db` is never touched.
+ * Two-phase resume list (resume-adapter `phase`): on a first open the preliminary answer holds
+ * only the rows history.db indexes a title for (file name, stat and title; no cwd, first prompt or
+ * status), the complete answer is the full scan with empty sessions dropped (pins kept), and the
+ * full scan writes the titles it read back to history.db. The SDK keeps scanned rows in a
+ * process-wide cache, so a reopen after a full scan is complete at once. Each check that needs a
+ * first open seeds its own session files. Every test points the agent dir at a scratch dir, so the
+ * real `~/.omp/agent/history.db` is never touched.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
@@ -133,7 +134,7 @@ describe("preliminary phase", () => {
 		expect(full).not.toHaveProperty("partial");
 	});
 
-	test("the full scan saves the titles it read, so the next open lists them at once", async () => {
+	test("the full scan saves the titles it read, and a reopen lists the full rows at once", async () => {
 		const { root, list } = scratch();
 		const known = crypto.randomUUID();
 		const legacy = crypto.randomUUID();
@@ -147,8 +148,12 @@ describe("preliminary phase", () => {
 		expect(listSessionTitles().get(legacy)).toBe("Legacy title");
 
 		const reopened = await list({ phase: "preliminary" });
+		expect(reopened.complete).toBe(true);
 		expect(ids(reopened).sort()).toEqual([known, legacy].sort());
-		expect(reopened.complete).toBe(false);
+		expect(reopened.candidates.find((c) => c.id === legacy)).toMatchObject({
+			title: "Legacy title",
+			firstMessage: "b",
+		});
 	});
 
 	test("with nothing indexed the preliminary answer is already the full list", async () => {
@@ -163,35 +168,56 @@ describe("preliminary phase", () => {
 	});
 
 	test("keeps pinned-first, the limit, and the search over what the rows carry", async () => {
-		const { root, list } = scratch();
-		const newest = crypto.randomUUID();
-		const middle = crypto.randomUUID();
-		const pinnedOld = crypto.randomUUID();
-		journal({ root, project: "projA", id: newest, userTexts: ["alpha"], ageMin: 1 });
-		journal({ root, project: "projA", id: middle, userTexts: ["needle in the prompt"], ageMin: 2 });
-		journal({ root, project: "projA", id: pinnedOld, userTexts: ["gamma"], ageMin: 30 });
-		recordSessionTitles(
-			new Map([
-				[newest, "Newest work"],
-				[middle, "Middle work"],
-				[pinnedOld, "Pinned old work"],
-			]),
-		);
-		await toggleResumePin(pinnedOld, agentDir);
-		const pins = await list({ phase: "preliminary" });
+		/** Three titled sessions, the oldest pinned, opened for the first time. */
+		async function seeded() {
+			const { root, list } = scratch();
+			const newest = crypto.randomUUID();
+			const middle = crypto.randomUUID();
+			const pinnedOld = crypto.randomUUID();
+			journal({ root, project: "projA", id: newest, userTexts: ["alpha"], ageMin: 1 });
+			journal({
+				root,
+				project: "projA",
+				id: middle,
+				userTexts: ["needle in the prompt"],
+				ageMin: 2,
+			});
+			journal({ root, project: "projA", id: pinnedOld, userTexts: ["gamma"], ageMin: 30 });
+			recordSessionTitles(
+				new Map([
+					[newest, "Newest work"],
+					[middle, "Middle work"],
+					[pinnedOld, "Pinned old work"],
+				]),
+			);
+			await toggleResumePin(pinnedOld, agentDir);
+			return { list, newest, middle, pinnedOld };
+		}
 
-		expect(pins.pinnedIds).toContain(pinnedOld);
-		expect(ids(pins)).toEqual([pinnedOld, newest, middle]);
-		expect(ids(await list({ phase: "preliminary", limit: 1 }))).toHaveLength(1);
-		expect((await list({ phase: "preliminary", limit: 1 })).total).toBe(3);
+		const ordered = await seeded();
+		const pins = await ordered.list({ phase: "preliminary" });
+		expect(pins.complete).toBe(false);
+		expect(pins.pinnedIds).toContain(ordered.pinnedOld);
+		expect(ids(pins)).toEqual([ordered.pinnedOld, ordered.newest, ordered.middle]);
+
+		const limited = await (await seeded()).list({ phase: "preliminary", limit: 1 });
+		expect(limited.complete).toBe(false);
+		expect(ids(limited)).toHaveLength(1);
+		expect(limited.total).toBe(3);
 
 		// A title matches in the preliminary rows; a word only the prompt holds does not, until the full list.
-		expect(ids(await list({ phase: "preliminary", query: "middle work" }))).toEqual([middle]);
-		expect(ids(await list({ phase: "preliminary", query: "needle" }))).toEqual([]);
-		expect(ids(await list({ query: "needle" }))).toEqual([middle]);
+		const byTitle = await seeded();
+		expect(ids(await byTitle.list({ phase: "preliminary", query: "middle work" }))).toEqual([
+			byTitle.middle,
+		]);
+		const byPrompt = await seeded();
+		const partial = await byPrompt.list({ phase: "preliminary", query: "needle" });
+		expect(partial.complete).toBe(false);
+		expect(ids(partial)).toEqual([]);
+		expect(ids(await byPrompt.list({ query: "needle" }))).toEqual([byPrompt.middle]);
 	});
 
-	test("every project's titled rows list at once, other projects labelled global", async () => {
+	test("this project's titled rows list at once; all projects label other projects global", async () => {
 		const { root, list } = scratch();
 		const here = crypto.randomUUID();
 		const there = crypto.randomUUID();
@@ -207,7 +233,9 @@ describe("preliminary phase", () => {
 		const local = await list({ phase: "preliminary" });
 		expect(ids(local)).toEqual([here]);
 
-		const all = await list({ phase: "preliminary", allProjects: true });
+		// All projects group rows by folder, which an indexed title alone does not carry: the SDK
+		// lists such a row once its header is read, so the scopes are checked on the full list.
+		const all = await list({ allProjects: true });
 		expect(all.allProjects).toBe(true);
 		expect(Object.fromEntries(all.candidates.map((c) => [c.id, c.scope]))).toEqual({
 			[here]: "local",

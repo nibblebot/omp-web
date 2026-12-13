@@ -6,12 +6,13 @@
  * calls {@link createResumeHandlers}; the fleet edge, protocol, state and web
  * prompt command table are NEVER touched here.
  *
- * SDK reuse (installed @oh-my-pi/pi-coding-agent 19.0.0; revalidate on bump):
+ * SDK reuse (installed @oh-my-pi/pi-coding-agent 19.6.0; revalidate on bump):
  * - session/session-listing.ts: `listSessionsForPicker` and
- *   `listAllSessionsForPicker` (the picker's two-pass listing: history.db-
- *   titled rows at once, then the full scan with empties dropped and pins
- *   kept, which also writes the scanned titles back to history.db; the
- *   `filterSessionsForPicker` they apply is module-private), `PickerListing`,
+ *   `listAllSessionsForPicker` (the picker's two-pass listing: cached and
+ *   history.db-titled rows at once, then the full scan with sessions another
+ *   client started (header `origin`) and unpinned empties dropped, which also
+ *   writes the scanned titles back to history.db; the `visibleInPicker`
+ *   filter they apply is module-private), `PickerListing`,
  *   and `listSessions` / `listAllSessions` (the full scans that
  *   {@link resolveResumeTarget} matches against). The matcher
  *   `sessionMatchesResumeArg` and `sessionIdFromSessionPath` are
@@ -357,7 +358,10 @@ function toPartialCandidate(
  * `complete: false`, while the SDK's full scan keeps running. The `complete`
  * call that follows takes that scan over (and the scan has already written the
  * titles it read back to history.db). A preliminary answer is already
- * `complete: true` when the SDK had nothing indexed to show first.
+ * `complete: true` when the SDK had nothing indexed to show first, or when
+ * every file is in its process-wide scan cache (a reopen after a full scan).
+ * With `allProjects`, a titled row whose folder the SDK's transcript index
+ * does not know waits for the full scan.
  */
 export async function listResumeCandidates(
 	options: ListResumeCandidatesOptions,

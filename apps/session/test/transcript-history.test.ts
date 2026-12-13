@@ -87,9 +87,13 @@ describe("settingWriteReloadsHistory", () => {
 	});
 
 	test("other settings, other methods, and missing args do not resync history", () => {
-		expect(settingWriteReloadsHistory("setSetting", ["display.hideToolActivity", true])).toBe(
-			false,
-		);
+		// The web applies these display rows to the transcript it already holds.
+		for (const [path, value] of [
+			["display.toolActivity", "hidden"],
+			["display.usage.enabled", false],
+			["display.usage.items", ["request.input"]],
+		] as const)
+			expect(settingWriteReloadsHistory("setSetting", [path, value])).toBe(false);
 		expect(settingWriteReloadsHistory("getSettings", ["display.collapseCompacted"])).toBe(false);
 		expect(settingWriteReloadsHistory("setSetting", [])).toBe(false);
 		expect(settingWriteReloadsHistory("setSetting", undefined)).toBe(false);

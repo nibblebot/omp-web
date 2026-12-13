@@ -1,15 +1,21 @@
 import { loadSkills } from "@oh-my-pi/pi-coding-agent/extensibility/skills";
-import { cfgDisabledExtensions } from "@oh-my-pi/pi-coding-agent/extensibility/settings";
+import {
+	cfgDisabledExtensionList,
+	cfgDisabledExtensions,
+} from "@oh-my-pi/pi-coding-agent/extensibility/settings";
+import { makeExtensionId } from "@oh-my-pi/pi-coding-agent/extensibility/inventory/types";
 import { parseFrontmatter } from "@oh-my-pi/pi-utils";
-import { makeExtensionId } from "@oh-my-pi/pi-tui/overlays/extensions/types";
 import type { SkillDetail, SkillsState, SkillSummary, WebMethodName } from "#lib/wire/protocol";
 import type { SessionEntry } from "./session-entry";
 
 // Skill inventory and enable/disable. Enabled state is the TUI's
-// `disabledExtensions` setting keyed `skill:<name>`, so both UIs agree.
-// Invocation stays `/skill:<name>` in the composer. Every change to that
-// setting (this module's write, a TUI write, an on-disk edit) is observed by
-// `watchSkills`, the single owner of refresh + broadcast.
+// `disabledExtensions` setting keyed `skill:<name>`, so both UIs agree: the
+// effective list (`cfgDisabledExtensions`, the configured lists minus
+// `enabledExtensions`) is read, the global list is written one member at a
+// time as the TUI's extensions dashboard does. Invocation stays
+// `/skill:<name>` in the composer. Every change to that setting (this
+// module's write, a TUI write, an on-disk edit) is observed by `watchSkills`,
+// the single owner of refresh + broadcast.
 
 export interface SkillMethodsDeps {
 	broadcastAvailableCommands(entry: SessionEntry): Promise<void>;
@@ -116,10 +122,9 @@ export function createSkillMethods(): Record<SkillMethodName, Handler> {
 			const state = await readSkillsState(entry);
 			if (!state.skills.some((skill) => skill.name === name))
 				throw new Error(`Unknown skill: ${name}`);
-			const id = makeExtensionId("skill", name);
-			const current = cfgDisabledExtensions.get(entry.session.settings);
-			const next = enabled ? current.filter((item) => item !== id) : [...new Set([...current, id])];
-			cfgDisabledExtensions.set(entry.session.settings, next);
+			cfgDisabledExtensionList.setMember(entry.session.settings, makeExtensionId("skill", name), {
+				member: !enabled,
+			});
 			return readSkillsState(entry);
 		},
 	};

@@ -13,7 +13,7 @@ import type {
 	CodeReviewAnnotation,
 	TextReviewAnnotation,
 	TextReviewSource,
-} from "@oh-my-pi/pi-tui/overlays/annotation-types";
+} from "@oh-my-pi/pi-coding-agent/extensibility/custom-commands/bundled/annotate/annotation-types";
 import type { ReviewAnchor, ReviewAnnotationDto } from "#lib/wire/protocol";
 import type { SessionEntry } from "./session-entry";
 

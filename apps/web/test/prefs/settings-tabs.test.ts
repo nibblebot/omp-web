@@ -167,7 +167,7 @@ describe("changedCountsByTab and tabBadgeCount", () => {
 					groups: [
 						{
 							name: "Display",
-							items: [item("display.showTokenUsage", true), item("images.autoResize", true)],
+							items: [item("display.usage.enabled", true), item("images.noAutoResize", true)],
 						},
 					],
 				},

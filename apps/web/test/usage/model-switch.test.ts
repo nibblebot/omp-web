@@ -140,13 +140,49 @@ describe("stepSwitchLevel", () => {
 	});
 });
 
+describe("persistent thinking", () => {
+	const astra: ModelBrowserEntry = {
+		provider: "openai-codex",
+		id: "astra",
+		kind: "chat",
+		contextWindow: 1,
+		reasoning: true,
+		thinkingEfforts: ["low", "medium", "high", "xhigh", "persistent"],
+		thinkingDefault: "medium",
+	};
+
+	test("is a step after the depths on a model that offers it", () => {
+		expect(switchThinking(astra, undefined, "persistent")).toEqual({
+			steps: ["auto", "off", "low", "medium", "high", "xhigh", "persistent"],
+			value: "persistent",
+		});
+	});
+
+	test("is never a clamp target for a depth above the ladder", () => {
+		expect(switchThinking(astra, undefined, "max").value).toBe("xhigh");
+		expect(pendingSwitchLevel(astra, "max")).toBe("xhigh");
+	});
+
+	test("a session level the model lacks falls to the model's default, else off", () => {
+		expect(switchThinking(opus, undefined, "persistent").value).toBe("medium");
+		expect(switchThinking(gemini, undefined, "persistent").value).toBe("off");
+	});
+
+	test("a pending choice applies only to a model that offers it", () => {
+		expect(pendingSwitchLevel(astra, "persistent")).toBe("persistent");
+		expect(pendingSwitchLevel(opus, "persistent")).toBeUndefined();
+		expect(switchThinking(opus, "persistent", "low").value).toBe("low");
+	});
+});
+
 describe("labels", () => {
 	test("match the SDK picker", () => {
-		expect(["auto", "minimal", "medium", "xhigh"].map(switchStepLabel)).toEqual([
+		expect(["auto", "minimal", "medium", "xhigh", "persistent"].map(switchStepLabel)).toEqual([
 			"Auto",
 			"Min",
 			"Med",
 			"XHigh",
+			"Persistent",
 		]);
 	});
 });

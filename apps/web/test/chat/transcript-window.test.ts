@@ -66,12 +66,11 @@ function tool(name: string, over: Partial<ToolItem> = {}): ToolItem {
 
 const OPTIONS: IndexModule.TranscriptIndexOptions = {
 	consolidated: true,
-	hideToolActivity: false,
+	toolActivityHidden: false,
 	hideActivityCards: false,
 	hideThinking: false,
 	proseOnlyThinking: true,
-	showTokenUsage: false,
-	turnTime: false,
+	usageItems: new Set(),
 	cacheMiss: false,
 };
 

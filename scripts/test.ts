@@ -19,10 +19,18 @@
  * `...process.env` would otherwise dial the live fleet as that session.
  * Tests set the session variables they need explicitly.
  *
+ * `OMP_DAEMON_DIR` points at a fresh directory for the run, removed after it:
+ * sessions join the per-user agent mesh by default (`task.crossInstance`),
+ * and the SDK's mesh, provider slots and session ownership all go through the
+ * per-user daemon, so a test session would otherwise register in the mesh the
+ * user's real omp sessions share. A test that needs its own daemon still sets
+ * the variable itself.
+ *
  * Extra CLI args are forwarded to `bun test` (`bun scripts/test.ts --bail 1`).
  */
-import { readFileSync } from "node:fs";
-import { availableParallelism } from "node:os";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { availableParallelism, tmpdir } from "node:os";
+import { join } from "node:path";
 
 /** Unique (physical id, core id) pairs = physical core count on Linux. */
 function physicalCores(): number {
@@ -52,6 +60,8 @@ const env: Record<string, string> = {};
 for (const [key, value] of Object.entries(process.env)) {
 	if (value !== undefined && !key.startsWith("OMP_SESSION_")) env[key] = value;
 }
+const daemonDir = mkdtempSync(join(tmpdir(), "omp-test-daemon-"));
+env.OMP_DAEMON_DIR = daemonDir;
 const child = Bun.spawn(
 	[
 		"bun",
@@ -68,4 +78,6 @@ const child = Bun.spawn(
 		stdio: ["inherit", "inherit", "inherit"],
 	},
 );
-process.exit((await child.exited) ?? 1);
+const code = (await child.exited) ?? 1;
+rmSync(daemonDir, { recursive: true, force: true });
+process.exit(code);

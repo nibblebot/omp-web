@@ -17,7 +17,7 @@ import { slimWaitJobs } from "#lib/wire/tool-live";
 import { isAbortRelabelable, toolResultStatus } from "./tool-interrupt";
 import { assistantBlocks, capTail, tabsToSpaces, userText } from "../store/chat";
 import type { UsageLike } from "../usage/usage";
-import { promptTimestamp } from "./turn-usage";
+import { answeringModel, promptTimestamp } from "./turn-usage";
 
 /** Tail kept of a tool result or shell run's output when a settled transcript is built. */
 export const TOOL_OUTPUT_CAP = 8000;
@@ -90,6 +90,7 @@ export function createHistoryBuilder(nextId: () => number = sequence()): History
 						completedAt?: number;
 						stopReason?: string;
 					};
+					const model = answeringModel(msg);
 					items.push({
 						kind: "assistant",
 						id: nextId(),
@@ -100,6 +101,7 @@ export function createHistoryBuilder(nextId: () => number = sequence()): History
 						...(meta.completedAt !== undefined ? { completedAt: meta.completedAt } : {}),
 						...(typeof msg.timestamp === "number" ? { timestamp: msg.timestamp } : {}),
 						...(meta.stopReason === "aborted" ? { interrupted: true } : {}),
+						...(model !== undefined ? { model } : {}),
 					});
 					const calls: ToolItem[] = [];
 					for (const c of msg.content) {

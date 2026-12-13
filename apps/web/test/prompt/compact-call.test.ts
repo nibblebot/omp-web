@@ -59,11 +59,32 @@ describe("manual compaction call", () => {
 		expect(calls[0]!.timeoutMs ?? DEFAULT_CALL_TIMEOUT_MS).toBeGreaterThan(DEFAULT_CALL_TIMEOUT_MS);
 	});
 
-	test("a refused run reports the humanized reason", async () => {
+	test("a no-op run is a humanized warning notice, not the session error (SDK 19.4.2)", async () => {
+		const notices = () =>
+			state.items.flatMap((item) =>
+				item.kind === "notice" ? [{ level: item.level, message: item.message }] : [],
+			);
+		const before = notices().length;
 		outcome = { ok: false, error: "ManualCompactionNoOpError: nothing to compact" };
 		await runManualCompact({ mode: "soft" });
+		expect(state.error).toBeNull();
+		expect(notices().slice(before)).toEqual([
+			{
+				level: "warning",
+				message:
+					"Nothing to compact yet. The whole session still fits inside the recent messages that compaction keeps.",
+			},
+		]);
+	});
+
+	test("a failed run reports the humanized reason as the session error", async () => {
+		outcome = {
+			ok: false,
+			error: "Error: Handoff generation failed: model output ended incomplete (stopReason: length)",
+		};
+		await runManualCompact({ mode: "soft" });
 		expect(state.error).toBe(
-			"Nothing to compact yet. The whole session still fits inside the recent messages that compaction keeps.",
+			"The model hit its output limit before the summary was finished. Try again, or try another method under Advanced.",
 		);
 	});
 });

@@ -1296,7 +1296,7 @@ describe("fleet settings fallback (no session attached)", () => {
 		FakeWebSocket.instances.at(-1)!.onopen?.();
 		setState({ currentWorkspaceId: "workspace-a" });
 
-		updateSetting("display.hideToolActivity", true, 3);
+		updateSetting("display.toolActivity", "hidden", 3);
 		await settle();
 		const sent = posted.filter(
 			(c): c is Extract<ClientCommand, { type: "call" }> => c.type === "call",

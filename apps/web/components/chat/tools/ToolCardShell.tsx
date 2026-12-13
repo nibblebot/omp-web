@@ -14,6 +14,7 @@ import {
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { effectiveStatus, type BackgroundJob } from "../../../chat/background-job";
+import { toolActivity } from "../../../chat/display-prefs";
 import { toolKind, type ToolIconKey } from "../../../chat/tool-kinds";
 import { capRows, toolRowLimit } from "../../../chat/tool-rows";
 import { state, type ToolItem } from "../../../state";
@@ -143,10 +144,12 @@ export const ToolCardShell: Component<ToolShellProps> = (props) => {
 	const cardClass = () => (props.class ? `tool-card ${props.class}` : "tool-card");
 	const kind = createMemo(() => toolKind(props.name));
 	const toolCallId = useContext(ToolCallIdContext);
-	// Collapsed mode, and a consolidated run's cards, draw every card header-only: a
+	// Collapsed mode, `display.toolActivity: concise` (the TUI's one row per call, opened by the
+	// tool-output toggle) and a consolidated run's cards draw every card header-only: a
 	// <details> closed until clicked (or running, or Ctrl+O), whatever the card's body.
 	const inRun = useContext(RunMemberContext);
-	const headerOnly = () => inRun || state.display.toolCards === "collapsed";
+	const headerOnly = () =>
+		inRun || state.display.toolCards === "collapsed" || toolActivity() === "concise";
 	const collapsible = () => props.collapsible || headerOnly();
 	const isOpen = () => userOpen() ?? (state.toolsExpanded || props.status === "running");
 	// A <details> card that has never been open has no body in the DOM: it mounts on

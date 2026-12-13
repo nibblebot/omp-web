@@ -12,6 +12,7 @@ import { themeDoc } from "#lib/themes/test/fixtures.testkit";
 import type { ThemesPayload } from "#lib/themes/types";
 import type { RegistryEntry } from "../registry";
 import type { FleetServer } from "../server";
+import type { FleetUsageRequest } from "../usage";
 import {
 	cleanupTempDirs,
 	fleetPaths,
@@ -547,14 +548,14 @@ describe("fleet control plane", () => {
 describe("GET /ctl/usage", () => {
 	let usageServer: FleetServer;
 	// Swapped per test; the injected source never touches the real auth DB.
-	let source: () => Promise<UsageReport[] | null> = async () => [];
+	let source: (request: FleetUsageRequest) => Promise<UsageReport[] | null> = async () => [];
 
 	beforeAll(async () => {
 		const { statePath, configPath } = fleetPaths();
 		usageServer = await startTestFleet(
 			{ statePath, configPath },
 			{},
-			{ usage: { source: () => source() } },
+			{ usage: { source: (request: FleetUsageRequest) => source(request) } },
 		);
 	});
 
@@ -568,6 +569,19 @@ describe("GET /ctl/usage", () => {
 		const res = await fetch(`http://127.0.0.1:${usageServer.port}/ctl/usage`);
 		expect(res.status).toBe(200);
 		expect(await res.json()).toEqual([report]);
+	});
+
+	test("only ?background=1 asks for a background refresh", async () => {
+		const requests: FleetUsageRequest[] = [];
+		source = async (request) => {
+			requests.push(request);
+			return [];
+		};
+		for (const query of ["", "?background=1", "?background=0"]) {
+			const res = await fetch(`http://127.0.0.1:${usageServer.port}/ctl/usage${query}`);
+			expect(res.status).toBe(200);
+		}
+		expect(requests).toEqual([{ background: false }, { background: true }, { background: false }]);
 	});
 
 	test("a null source (no usage support) answers an empty array", async () => {

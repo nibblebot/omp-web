@@ -19,6 +19,7 @@ import { getSessionSlashCommands } from "@oh-my-pi/pi-coding-agent/extensibility
 import { parseSkillInvocation } from "@oh-my-pi/pi-coding-agent/extensibility/skills";
 import { copyForReplication } from "@oh-my-pi/pi-coding-agent/collab/replication-shrink";
 import { reconnectMcpManagerServer } from "@oh-my-pi/pi-coding-agent/mcp/oauth-reauth";
+import { cfgContinueShortcuts } from "@oh-my-pi/pi-coding-agent/modes/settings";
 import { AgentRegistry, MAIN_AGENT_ID } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
 import { AgentLifecycleManager } from "@oh-my-pi/pi-coding-agent/registry/agent-lifecycle";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
@@ -65,6 +66,7 @@ import { cancelEntryUiRequests } from "./ui-context";
 import { handleSubagentLifecycle, handleSubagentProgress } from "./subagent-mirror";
 import { wireJobWidgets } from "./job-widgets";
 import { buildUiContext } from "./ui-context";
+import { scopeWidgetsToConversation } from "./browser-ui";
 import { refreshKnownPlugins } from "./plugin-attribution";
 import { watchSkills } from "./skill-methods";
 import { ensureWorkerReviver } from "./worker-lifecycle";
@@ -144,10 +146,13 @@ export function createCollabSession(deps: CollabSessionDeps): CollabSession {
 			getSessionName: () => session.sessionName,
 			isStreaming: () => session.isStreaming,
 			isAborting: () => session.isAborting,
+			isCompacting: () => session.isCompacting,
+			isRetrying: () => session.isRetrying,
 			queuedMessageCount: () => session.queuedMessageCount,
 			getModel: () => session.model,
 			getThinkingLevel: () => session.thinkingLevel,
 			getContextUsage: () => session.getContextUsage(),
+			getContinueShortcuts: () => [...cfgContinueShortcuts.get(session.settings)],
 			// The SDK returns the live header/entries (no copy since 18.8). The host
 			// strips welcome images in place, so hand it the SDK's depth-bounded copy.
 			snapshot: () => {
@@ -157,6 +162,7 @@ export function createCollabSession(deps: CollabSessionDeps): CollabSession {
 					entries: copyForReplication(live.entries as SdkSessionEntry[]),
 				};
 			},
+			getEntry: (id) => session.sessionManager.getEntry(id),
 			subscribe: (cb) => session.subscribe(cb),
 			// Single slot; the adapter restores it (with null) on teardown.
 			onEntryAppended: (cb) => {
@@ -188,7 +194,7 @@ export function createCollabSession(deps: CollabSessionDeps): CollabSession {
 			// 18.x returns whether the prompt was picked up; the guest port is
 			// fire-and-forget (collab-host only observes rejections), so the
 			// disposition is discarded.
-			promptFromGuest: async (text, images, fromName) => {
+			promptFromGuest: async (text, images, fromName, followUp) => {
 				await session.promptCustomMessage(
 					{
 						customType: COLLAB_PROMPT_MESSAGE_TYPE,
@@ -197,12 +203,24 @@ export function createCollabSession(deps: CollabSessionDeps): CollabSession {
 						details: { from: fromName } satisfies CollabPromptDetails,
 						attribution: "user",
 					},
-					{ streamingBehavior: "steer", queueChipText: text },
+					{ streamingBehavior: followUp ? "followUp" : "steer", queueChipText: text },
 				);
 			},
 			abort: () => {
 				cancelEntryUiRequests(entry);
 				return session.abort({ reason: USER_INTERRUPT_LABEL });
+			},
+			resume: () => session.resume(),
+			// Interrupt-and-deliver, as the SDK's own collab host and RPC mode do it: tools that can
+			// move to the background keep running, since the guest redirects the agent, not stops it.
+			deliverQueue: async () => {
+				if (!session.isStreaming || !session.hasInterruptibleInput) return false;
+				await session.abort({
+					reason: USER_INTERRUPT_LABEL,
+					deliverQueuedMessages: true,
+					detachTools: true,
+				});
+				return true;
 			},
 			listAgents: () => {
 				const refs: CollabAgentRef[] = [];
@@ -418,6 +436,8 @@ export function createCollabSession(deps: CollabSessionDeps): CollabSession {
 		bindSessionMesh(entry);
 		// One browser UI context for the tools and the extension runner.
 		const uiContext = buildUiContext(entry);
+		// Its widgets belong to one conversation, as in the SDK's terminal host (browser-ui.ts).
+		scopeWidgetsToConversation(entry);
 		// Feeds the tool UI context; without hasUI the ask tool never registers.
 		result.setToolUIContext(uiContext, true);
 		// LSP follows the CLI default (main.ts: sessionOptions.enableLsp ?? true); omp-session sessions set no override.
@@ -511,6 +531,8 @@ export function createCollabSession(deps: CollabSessionDeps): CollabSession {
 				shutdown: () => {},
 				getContextUsage: () => session.getContextUsage(),
 				getSystemPrompt: () => session.systemPrompt,
+				getSkills: () => session.skills,
+				setSkillHidden: (name, hidden) => session.setSkillHidden(name, hidden),
 				runEphemeralTurn: (args) => session.runEphemeralTurn(args),
 				compact: (instructionsOrOptions) => runExtensionCompact(session, instructionsOrOptions),
 			},

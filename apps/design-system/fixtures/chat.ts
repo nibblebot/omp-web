@@ -445,32 +445,45 @@ export const chatAssistantStampedItem: Extract<ChatItem, { kind: "assistant" }> 
 	completedAt: new Date(2026, 9, 20, 14, 32).getTime(),
 };
 
-/** Settings the AssistantCard usage row reads: token usage and turn time on. */
+/** Settings the AssistantCard usage row reads: usage lines on, with every request fact the row draws. */
 export const chatTokenUsageSettingsModel: SettingsModel = {
 	revision: 1,
 	target: "current-session",
 	tabs: [
 		{
-			id: "display",
-			label: "Display",
+			id: "appearance",
+			label: "Appearance",
 			groups: [
 				{
-					name: "Transcript",
+					name: "Display",
 					items: [
 						{
-							path: "display.showTokenUsage",
-							label: "Show token usage",
-							description: "Per-turn usage row under assistant messages.",
+							path: "display.usage.enabled",
+							label: "Usage Lines",
+							description: "Show usage under assistant replies; Usage Items picks what they hold",
 							type: "boolean",
 							value: true,
-							changed: true,
+							changed: false,
 						},
 						{
-							path: "display.showTurnTime",
-							label: "Turn time",
-							description: "Prompt-to-completion time on the usage row.",
-							type: "boolean",
-							value: true,
+							path: "display.usage.items",
+							label: "Usage Items",
+							description:
+								"Turn items draw one line under the answer that ends a turn; request items draw a row under each request",
+							type: "multiselect",
+							ordered: false,
+							value: [
+								"turn.time",
+								"turn.tokens",
+								"turn.cost",
+								"request.stamp",
+								"request.delta",
+								"request.input",
+								"request.output",
+								"request.cache",
+								"request.ttft",
+								"request.rate",
+							],
 							changed: true,
 						},
 					],

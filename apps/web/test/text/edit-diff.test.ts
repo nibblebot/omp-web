@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
 	capDiffSections,
 	cheapEditStats,
+	editInputPaths,
 	editPreview,
 	highlightDiffRows,
 } from "../../text/edit-diff";
@@ -101,6 +102,51 @@ describe("editPreview", () => {
 		expect(editPreview("edit", null)).toBeNull();
 		expect(editPreview("write", { path: "x" })).toBeNull();
 		expect(editPreview("hashline", { input: "@@" })).toBeNull();
+	});
+});
+
+describe("editInputPaths", () => {
+	const sloppy = [
+		"@@:open src/a.ts",
+		"@@:find",
+		"old",
+		"@@:rep",
+		"new",
+		'@@:open "dir with space/b.ts"',
+		"@@:find",
+		"x",
+		"@@:rep",
+		"y",
+		"@@:open src/a.ts",
+		"@@:find",
+		"more",
+		"@@:rep",
+		"",
+	].join("\n");
+
+	test("a sloppy payload names each opened file once, in order", () => {
+		expect(editInputPaths({ input: sloppy })).toEqual(["src/a.ts", "dir with space/b.ts"]);
+	});
+
+	test("an apply_patch payload names its file headers", () => {
+		const input = "*** Begin Patch\n*** Update File: lib/x.ts\n@@\n-a\n+b\n*** End Patch";
+		expect(editInputPaths({ input })).toEqual(["lib/x.ts"]);
+	});
+
+	test("args without a recognized payload name nothing", () => {
+		expect(editInputPaths({ path: "a.ts", old_string: "x", new_string: "y" })).toEqual([]);
+		expect(editInputPaths({ input: "*** Begin Patch" })).toEqual([]);
+		expect(editInputPaths(null)).toEqual([]);
+	});
+
+	test("the payload's file fills in the path only when neither args nor details name one", () => {
+		const input = "@@:open src/a.ts\n@@:find\nold\n@@:rep\nnew";
+		expect(editPreview("edit", { input }, { diff: "-1|old\n+1|new" })?.path).toBe("src/a.ts");
+		expect(cheapEditStats("edit", { input }, { diff: "-1|old\n+1|new" })?.path).toBe("src/a.ts");
+		// The result's path is the file after a rename, so it wins once the call settles.
+		expect(editPreview("edit", { input }, { diff: "+1|new", path: "src/renamed.ts" })?.path).toBe(
+			"src/renamed.ts",
+		);
 	});
 });
 

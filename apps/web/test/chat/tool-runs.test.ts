@@ -425,21 +425,25 @@ describe("indexToolRuns", () => {
 	const waitRuns = new Map<number, WaitRun>();
 
 	test("maps every call to its run and lists the assistants whose thinking was folded", () => {
-		const index = indexToolRuns(items, { consolidated: true, hideToolActivity: false, waitRuns });
+		const index = indexToolRuns(items, { consolidated: true, toolActivityHidden: false, waitRuns });
 		expect(index.runOf.get(2)).toBe(index.runOf.get(3));
 		expect(index.runOf.get(5)).not.toBe(index.runOf.get(2));
 		expect(index.runOf.get(5)!.key).toBe(5);
 		expect([...index.consumedAssistantIds]).toEqual([1]);
 	});
 
-	test("hideToolActivity means no grouping, so thinking stays on its own card", () => {
-		const index = indexToolRuns(items, { consolidated: true, hideToolActivity: true, waitRuns });
+	test("hidden tool activity means no grouping, so thinking stays on its own card", () => {
+		const index = indexToolRuns(items, { consolidated: true, toolActivityHidden: true, waitRuns });
 		expect(index.runOf.size).toBe(0);
 		expect(index.consumedAssistantIds.size).toBe(0);
 	});
 
 	test("other modes do not group", () => {
-		const index = indexToolRuns(items, { consolidated: false, hideToolActivity: false, waitRuns });
+		const index = indexToolRuns(items, {
+			consolidated: false,
+			toolActivityHidden: false,
+			waitRuns,
+		});
 		expect(index.runOf.size).toBe(0);
 		expect(index.consumedAssistantIds.size).toBe(0);
 	});

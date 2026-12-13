@@ -17,8 +17,19 @@ import { dirname, join } from "node:path";
  */
 
 const TEMPLATE_PATH = "prompts/system/system-prompt.md";
-const SECTION_OPEN = "{{#ifAny renderMermaid renderSvg renderEmbeds autoGraph}}";
-const SECTION_CLOSE = "{{/ifAny}}";
+const SECTION_OPEN = "{% if renderMermaid or renderSvg or renderEmbeds or autoGraph %}";
+/** The template's `if` and `endif` tags: the section ends at the `endif` that closes its own `if`. */
+const IF_TAG = /\{%-?\s*(if|endif)\b.*?-?%\}/g;
+
+/** End offset of the `if` block opening at `open`, or -1 when it is never closed. */
+function blockEnd(template: string, open: number): number {
+	let depth = 0;
+	for (const tag of template.slice(open).matchAll(IF_TAG)) {
+		depth += tag[1] === "if" ? 1 : -1;
+		if (depth === 0) return open + tag.index + tag[0].length;
+	}
+	return -1;
+}
 
 interface Guidance {
 	/** The section rendered with only the embed guidance on. */
@@ -37,9 +48,9 @@ export function loadEmbedGuidance(): Guidance | null {
 		const entry = Bun.resolveSync("@oh-my-pi/pi-coding-agent", import.meta.dir);
 		const template = readFileSync(join(dirname(entry), TEMPLATE_PATH), "utf8");
 		const open = template.indexOf(SECTION_OPEN);
-		const close = open < 0 ? -1 : template.indexOf(SECTION_CLOSE, open);
-		if (open >= 0 && close >= 0) {
-			const section = template.slice(open, close + SECTION_CLOSE.length);
+		const end = open < 0 ? -1 : blockEnd(template, open);
+		if (end >= 0) {
+			const section = template.slice(open, end);
 			const text = prompt.render(section, { renderEmbeds: true }).trim();
 			const lines = text.split("\n");
 			// First line is the section heading, last the "Otherwise" fallback: the lines between are the embed guidance.

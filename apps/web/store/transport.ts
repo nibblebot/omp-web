@@ -431,9 +431,12 @@ export function isSessionSwitchSupersession(err: unknown): boolean {
 /**
  * Call timeout for session methods that run an LLM summarizer to completion
  * (`compactEx`, `handoff`). The session answers only after the run settles,
- * which routinely outlasts the 30 s default.
+ * which routinely outlasts the 30 s default. It outlasts the SDK's provider
+ * stream watchdog (pi-ai `utils/idle-iterator.ts`, 15 minutes idle or to the
+ * first event since 19.1.0) by a minute, so a stalled summarizer reports the
+ * SDK's own error before the browser gives up on the call.
  */
-export const MAINTENANCE_CALL_TIMEOUT_MS = 300_000;
+export const MAINTENANCE_CALL_TIMEOUT_MS = 960_000;
 
 export function call(
 	method: WebMethodName,

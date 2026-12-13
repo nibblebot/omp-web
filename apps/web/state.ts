@@ -205,12 +205,14 @@ export type ChatItem =
 			usage?: UsageLike;
 			ttft?: number;
 			duration?: number;
-			/** Epoch ms the session stamped at message_end; the usage row's turn stamp and display.showTurnTime anchor. */
+			/** Epoch ms the session stamped at message_end; the usage row's `request.stamp` and the end of its `request.delta`. */
 			completedAt?: number;
 			/** The message's own `timestamp` (epoch ms): with the role, it names the turn a turn action acts on. */
 			timestamp?: number;
 			/** Stop aborted this turn; the card shows an Interrupted footer. */
 			interrupted?: boolean;
+			/** `provider/model` that answered; a change of it explains the next turn's cold cache (chat/turn-usage.ts). */
+			model?: string;
 	  }
 	| {
 			kind: "tool";

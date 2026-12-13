@@ -1,10 +1,10 @@
 /**
  * Markdown structure awareness for the composer's magic-keyword highlighting.
  *
- * Port of `@oh-my-pi/pi-tui` `prompt/markdown-prose.ts` (`maskNonProse`). A
- * keyword must only fire on prose the user is addressing to the model, never on
- * a word inside a fenced code block, an inline code span, or an HTML/XML
- * section. {@link maskNonProse} returns a length-preserving copy of the text
+ * Port of `@oh-my-pi/pi-coding-agent` `modes/view-model/prompt/markdown-prose.ts`
+ * (`maskNonProse`). A keyword must only fire on prose the user is addressing to
+ * the model, never on a word inside a fenced code block, an inline code span, or
+ * an HTML/XML section. {@link maskNonProse} returns a length-preserving copy of the text
  * where every such region is blanked to spaces, so a word-bounded match run
  * against the mask never lands inside code or markup while its indices still
  * address the original text.

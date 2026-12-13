@@ -1,5 +1,5 @@
 import { For, Show, type Component } from "solid-js";
-import { QrCode, renderQrText } from "@oh-my-pi/pi-tui/chrome/qrcode";
+import { encodeQr, qrHalfBlocks } from "@oh-my-pi/pi-coding-agent/ui/transcript/figures/qr";
 import { state } from "../../state";
 import {
 	PUBLIC_RELAY_URL,
@@ -135,7 +135,7 @@ const LinkRow: Component<{ label: string; value: string }> = (props) => (
 
 const QrBlock: Component<{ label: string; text: string }> = (props) => (
 	<pre class="share-qr" role="img" aria-label={props.label}>
-		{renderQrText(QrCode.encodeText(props.text, "M"), false).join("\n")}
+		{qrHalfBlocks(encodeQr(props.text, "M"), "dark").join("\n")}
 	</pre>
 );
 

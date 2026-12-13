@@ -6,7 +6,7 @@
  * The inline relay stub is intentionally self-contained (slices run in
  * parallel; Slice A's relay is not imported).
  */
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -17,7 +17,7 @@ import {
 	TASK_SUBAGENT_LIFECYCLE_CHANNEL,
 	TASK_SUBAGENT_PROGRESS_CHANNEL,
 } from "@oh-my-pi/pi-coding-agent/task";
-import type { BusChannel } from "@oh-my-pi/pi-wire";
+import type { BusChannel, TranscriptFileIdentity } from "@oh-my-pi/pi-wire";
 import { importRoomKey } from "@oh-my-pi/pi-coding-agent/collab/crypto";
 import {
 	COLLAB_PROTO,
@@ -28,6 +28,7 @@ import {
 	rewriteEnvelopePeer,
 } from "@oh-my-pi/pi-coding-agent/collab/protocol";
 import { CollabSocket } from "@oh-my-pi/pi-coding-agent/collab/relay-client";
+import { MAX_REPLICATED_PAYLOAD_BYTES } from "@oh-my-pi/pi-coding-agent/collab/replication-shrink";
 import type {
 	SessionEntry,
 	SessionHeader,
@@ -38,6 +39,9 @@ import {
 	type CollabHostStatus,
 	type CollabSessionPort,
 } from "../collab-host";
+import { cleanupTempDirs, tempDir } from "#lib/testkit/temp-dir.testkit";
+
+afterAll(cleanupTempDirs);
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Minimal inline relay stub
@@ -221,10 +225,23 @@ function fakeEntry(id: string, thinkingLevel: string): SessionEntry {
 class FakePort implements CollabSessionPort {
 	sessionId = "session-1";
 	streaming = false;
+	compacting = false;
+	retrying = false;
+	continueShortcuts = ["."];
 	notices: { level: "info" | "warning" | "error"; message: string; source?: string }[] = [];
-	prompts: { text: string; images: ImageContent[] | undefined; fromName: string }[] = [];
+	prompts: {
+		text: string;
+		images: ImageContent[] | undefined;
+		fromName: string;
+		followUp: boolean;
+	}[] = [];
 	agentCmds: { cmd: "chat" | "kill" | "revive"; agentId: string; text: string | undefined }[] = [];
 	aborts = 0;
+	resumes = 0;
+	resumeError: Error | undefined;
+	deliverQueueCalls = 0;
+	/** What deliverQueue reports: whether a turn with queued input was interrupted. */
+	deliverQueueInterrupts = true;
 	transcriptFiles = new Map<string, string>();
 	snapshotEntries: SessionEntry[] = [fakeEntry("e1", "medium"), fakeEntry("e2", "high")];
 	entryAppendedCb: ((entry: SessionEntry) => void) | null = null;
@@ -251,6 +268,14 @@ class FakePort implements CollabSessionPort {
 		return false;
 	}
 
+	isCompacting(): boolean {
+		return this.compacting;
+	}
+
+	isRetrying(): boolean {
+		return this.retrying;
+	}
+
 	queuedMessageCount(): number {
 		return 0;
 	}
@@ -267,8 +292,17 @@ class FakePort implements CollabSessionPort {
 		return undefined;
 	}
 
+	getContinueShortcuts(): string[] {
+		return this.continueShortcuts;
+	}
+
 	snapshot(): { header: SessionHeader; entries: SessionEntry[] } {
 		return { header: FAKE_HEADER, entries: this.snapshotEntries };
+	}
+
+	/** The snapshot holds every entry, including those guests never receive (as the SDK's does). */
+	getEntry(id: string): SessionEntry | undefined {
+		return this.snapshotEntries.find((entry) => entry.id === id);
 	}
 
 	subscribe(cb: (event: AgentSessionEvent) => void): () => void {
@@ -297,12 +331,23 @@ class FakePort implements CollabSessionPort {
 		text: string,
 		images: ImageContent[] | undefined,
 		fromName: string,
+		followUp: boolean,
 	): Promise<void> {
-		this.prompts.push({ text, images, fromName });
+		this.prompts.push({ text, images, fromName, followUp });
 	}
 
 	async abort(): Promise<void> {
 		this.aborts++;
+	}
+
+	async resume(): Promise<void> {
+		this.resumes++;
+		if (this.resumeError) throw this.resumeError;
+	}
+
+	async deliverQueue(): Promise<boolean> {
+		this.deliverQueueCalls++;
+		return this.deliverQueueInterrupts;
 	}
 
 	listAgents() {
@@ -707,7 +752,7 @@ describe("CollabHostAdapter", () => {
 		expect(await promise).toMatchObject({ kind: "answered", value: "B", by: "Stayer" });
 	});
 
-	test("guest prompt routes to port.promptFromGuest with (text, images, name)", async () => {
+	test("guest prompt routes to port.promptFromGuest with (text, images, name, followUp)", async () => {
 		const guest = await connectGuest(adapter.status!.link, "Bob");
 		guestSockets.push(guest.socket);
 		await waitForWelcome(guest);
@@ -718,12 +763,86 @@ describe("CollabHostAdapter", () => {
 			text: "hello from collab",
 			images: undefined,
 			fromName: "Bob",
+			followUp: false,
 		});
 
 		const image: ImageContent = { type: "image", data: "AAAA", mimeType: "image/png" };
 		guest.socket.send({ t: "prompt", text: "with image", images: [image] });
 		await waitFor(() => port.prompts[1]);
-		expect(port.prompts[1]).toEqual({ text: "with image", images: [image], fromName: "Bob" });
+		expect(port.prompts[1]).toEqual({
+			text: "with image",
+			images: [image],
+			fromName: "Bob",
+			followUp: false,
+		});
+
+		// The guest's follow-up key waits for the running turn instead of steering it.
+		guest.socket.send({ t: "prompt", text: "after this turn", followUp: true });
+		await waitFor(() => port.prompts[2]);
+		expect(port.prompts[2]).toEqual({
+			text: "after this turn",
+			images: undefined,
+			fromName: "Bob",
+			followUp: true,
+		});
+	});
+
+	test("a guest's continue shortcut resumes the agent; a failed resume reaches only that guest", async () => {
+		const guest = await connectGuest(adapter.status!.link, "Bob");
+		const other = await connectGuest(adapter.status!.link, "Other");
+		guestSockets.push(guest.socket, other.socket);
+		await waitForWelcome(guest);
+		await waitForWelcome(other);
+
+		guest.socket.send({ t: "resume" });
+		await waitFor(() => (port.resumes === 1 ? true : undefined));
+
+		port.resumeError = new Error("Nothing to resume");
+		guest.socket.send({ t: "resume" });
+		const err = await waitFor(() => guest.frames.find((f) => f.t === "error"));
+		expect(err).toEqual({ t: "error", message: "Nothing to resume" });
+		expect(port.resumes).toBe(2);
+		expect(other.frames.some((f) => f.t === "error")).toBe(false);
+	});
+
+	test("a guest's empty Enter delivers queued input, announcing only a real interrupt", async () => {
+		const guest = await connectGuest(adapter.status!.link, "Bob");
+		guestSockets.push(guest.socket);
+		await waitForWelcome(guest);
+
+		guest.socket.send({ t: "deliver-queue" });
+		await waitFor(() =>
+			port.notices.find((n) => n.message === "Bob interrupted" && n.source === "collab"),
+		);
+		expect(port.deliverQueueCalls).toBe(1);
+
+		// Nothing queued behind a running turn: no interrupt, so no notice.
+		port.deliverQueueInterrupts = false;
+		guest.socket.send({ t: "deliver-queue" });
+		await waitFor(() => (port.deliverQueueCalls === 2 ? true : undefined));
+		// A later frame on the same FIFO is the barrier: the second delivery has settled before it lands.
+		guest.socket.send({ t: "resume" });
+		await waitFor(() => (port.resumes === 1 ? true : undefined));
+		expect(port.notices.filter((n) => n.message === "Bob interrupted")).toHaveLength(1);
+	});
+
+	test("a read-only guest cannot resume or deliver the queue", async () => {
+		const viewer = await connectGuest(adapter.status!.viewLink, "Viewer");
+		guestSockets.push(viewer.socket);
+		await waitForWelcome(viewer);
+
+		viewer.socket.send({ t: "resume" });
+		viewer.socket.send({ t: "deliver-queue" });
+		const errors = await waitFor(() => {
+			const found = viewer.frames.filter((f) => f.t === "error");
+			return found.length === 2 ? found : undefined;
+		});
+		expect(errors).toEqual([
+			{ t: "error", message: "resuming is disabled on a read-only link" },
+			{ t: "error", message: "interrupting is disabled on a read-only link" },
+		]);
+		expect(port.resumes).toBe(0);
+		expect(port.deliverQueueCalls).toBe(0);
 	});
 
 	test("view-link guest is read-only: welcome.readOnly + targeted prompt rejection", async () => {
@@ -809,6 +928,32 @@ describe("CollabHostAdapter", () => {
 		).toHaveLength(1);
 	});
 
+	test("one subagent's progress frames supersede each other instead of filling the send backlog", async () => {
+		const guest = await connectGuest(adapter.status!.link, "Eve");
+		guestSockets.push(guest.socket);
+		await waitForWelcome(guest);
+
+		// Emitted synchronously, faster than the socket can seal and write: each frame is the
+		// subagent's whole progress so far, so only the newest still queued matters.
+		for (let i = 0; i < 400; i++) {
+			port.emitBus(TASK_SUBAGENT_PROGRESS_CHANNEL, {
+				index: 0,
+				progress: { id: "sub-1", step: i },
+			});
+		}
+		// Lifecycle frames are never superseded and queue behind the newest progress frame.
+		port.emitBus(TASK_SUBAGENT_LIFECYCLE_CHANNEL, { id: "sub-1", status: "completed" });
+		await waitFor(() =>
+			guest.frames.find((f) => f.t === "bus" && f.channel === TASK_SUBAGENT_LIFECYCLE_CHANNEL),
+		);
+		const progress = guest.frames.flatMap((f) =>
+			f.t === "bus" && f.channel === TASK_SUBAGENT_PROGRESS_CHANNEL ? [f.data] : [],
+		);
+		expect(progress.length).toBeLessThan(400);
+		expect(progress.at(-1)).toEqual({ index: 0, progress: { id: "sub-1", step: 399 } });
+		expect(adapter.isLive).toBe(true);
+	});
+
 	test("onEntryAppended fires → guest receives an entry frame", async () => {
 		const guest = await connectGuest(adapter.status!.link, "Eve");
 		guestSockets.push(guest.socket);
@@ -827,6 +972,53 @@ describe("CollabHostAdapter", () => {
 		if (entry.t !== "entry") throw new Error("expected entry frame");
 		expect(entry.entry.type).toBe("custom_message");
 		expect(entry.entry.id).toBe("e3");
+	});
+
+	test("entries guests receive link past entries they never get, in the join snapshot and live", async () => {
+		const at = FAKE_HEADER.timestamp;
+		port.snapshotEntries = [
+			fakeEntry("e1", "medium"),
+			{ type: "label", id: "h1", parentId: "e1", timestamp: at, targetId: "e1", label: "x" },
+			{ ...fakeEntry("e2", "high"), parentId: "h1" },
+			// The host's context starts after a /clear boundary; guests never receive it.
+			{ type: "reset_boundary", id: "r1", parentId: "e2", timestamp: at },
+			{ type: "label", id: "h2", parentId: "r1", timestamp: at, targetId: "e2", label: undefined },
+			{ ...fakeEntry("e3", "low"), parentId: "h2" },
+		];
+		const guest = await connectGuest(adapter.status!.link, "Eve");
+		guestSockets.push(guest.socket);
+		const welcome = await waitForWelcome(guest);
+		expect(welcome.entryCount).toBe(3);
+		const chunks = await waitFor(() => {
+			const all = guest.frames.filter((f) => f.t === "snapshot-chunk");
+			return all.at(-1)?.final ? all : undefined;
+		});
+		const entries = chunks.flatMap((c) => (c.t === "snapshot-chunk" ? c.entries : []));
+		expect(entries.map((e) => [e.id, e.parentId])).toEqual([
+			["e1", null],
+			["e2", "e1"],
+			["e3", null],
+		]);
+
+		// Live: an `activeLeafId` naming a hidden entry follows it too, and the host's entry stays as written.
+		port.snapshotEntries.push({
+			type: "label",
+			id: "h3",
+			parentId: "e3",
+			timestamp: at,
+			targetId: "e3",
+			label: "y",
+		});
+		const appended: SessionEntry = {
+			...fakeEntry("e4", "high"),
+			parentId: "h3",
+			activeLeafId: "h3",
+		};
+		port.fireEntryAppended(appended);
+		const frame = await waitFor(() => guest.frames.find((f) => f.t === "entry"));
+		if (frame.t !== "entry") throw new Error("expected entry frame");
+		expect(frame.entry).toMatchObject({ id: "e4", parentId: "e3", activeLeafId: "e3" });
+		expect(appended).toMatchObject({ parentId: "h3", activeLeafId: "h3" });
 	});
 
 	test("agent_end event → debounced state frame including the guest participant", async () => {
@@ -854,6 +1046,89 @@ describe("CollabHostAdapter", () => {
 		expect(state.state.isStreaming).toBe(true);
 		expect(state.state.sessionName).toBe("Fake Session");
 		expect(state.state.cwd).toBe("/fake/cwd");
+	});
+
+	/** The newest `state` frame the guest holds, once `match` accepts it. */
+	function latestState(
+		guest: { frames: CollabFrame[] },
+		match: (state: CollabSessionState) => boolean,
+	): Promise<CollabSessionState> {
+		return waitFor(() => {
+			const last = guest.frames.findLast((f) => f.t === "state");
+			return last?.t === "state" && match(last.state) ? last.state : undefined;
+		});
+	}
+
+	test("state carries the host's continue shortcuts, and compaction and retry edges refresh it", async () => {
+		port.continueShortcuts = ["c"];
+		const guest = await connectGuest(adapter.status!.link, "Eve");
+		guestSockets.push(guest.socket);
+		const welcome = await waitForWelcome(guest);
+		expect(welcome.state).toMatchObject({
+			continueShortcuts: ["c"],
+			isCompacting: false,
+			isRetrying: false,
+		});
+		await waitFor(() => guest.frames.find((f) => f.t === "state"));
+
+		port.compacting = true;
+		port.emitEvent({ type: "manual_compaction_start" });
+		await latestState(guest, (state) => state.isCompacting === true);
+		port.compacting = false;
+		port.emitEvent({ type: "manual_compaction_end", aborted: false });
+		await latestState(guest, (state) => state.isCompacting === false);
+
+		port.retrying = true;
+		port.emitEvent({
+			type: "auto_retry_start",
+			attempt: 1,
+			maxAttempts: 3,
+			delayMs: 1000,
+			errorMessage: "overloaded",
+		});
+		await latestState(guest, (state) => state.isRetrying === true);
+		port.retrying = false;
+		port.emitEvent({ type: "auto_retry_end", success: true, attempt: 1 });
+		const settled = await latestState(guest, (state) => state.isRetrying === false);
+		expect(settled.continueShortcuts).toEqual(["c"]);
+	});
+
+	test("a compaction that starts and ends inside one debounce window still sends a settled state", async () => {
+		const guest = await connectGuest(adapter.status!.link, "Eve");
+		guestSockets.push(guest.socket);
+		await waitForWelcome(guest);
+		await waitFor(() => guest.frames.find((f) => f.t === "state"));
+		const before = guest.frames.filter((f) => f.t === "state").length;
+
+		// The snapshot never changes, but the guest saw the mirrored start event and
+		// has only a settled state frame to clear its compaction row.
+		port.emitEvent({ type: "auto_compaction_start", reason: "threshold", action: "context-full" });
+		port.emitEvent({
+			type: "auto_compaction_end",
+			action: "context-full",
+			result: undefined,
+			aborted: false,
+			willRetry: false,
+		});
+		const states = await waitFor(() => {
+			const all = guest.frames.filter((f) => f.t === "state");
+			return all.length > before ? all : undefined;
+		});
+		expect(states.at(-1)).toMatchObject({ t: "state", state: { isCompacting: false } });
+	});
+
+	test("a retry end that precedes its flag falling is followed by the settled state", async () => {
+		const guest = await connectGuest(adapter.status!.link, "Eve");
+		guestSockets.push(guest.socket);
+		await waitForWelcome(guest);
+		await waitFor(() => guest.frames.find((f) => f.t === "state"));
+
+		port.retrying = true;
+		port.emitEvent({ type: "auto_retry_end", success: true, attempt: 1 });
+		await latestState(guest, (state) => state.isRetrying === true);
+		// No further event: the host polls until the flag falls.
+		port.retrying = false;
+		await latestState(guest, (state) => state.isRetrying === false);
 	});
 
 	test("agent_pause and the run's agent_end reach guests as flagged agent_end events", async () => {
@@ -1079,6 +1354,84 @@ describe("CollabHostAdapter", () => {
 		} finally {
 			await fs.rm(dir, { recursive: true, force: true });
 		}
+	});
+
+	test("fetch-transcript names the file it read and restarts a guest whose transcript was rewritten", async () => {
+		const guest = await connectGuest(adapter.status!.link, "Eve");
+		guestSockets.push(guest.socket);
+		await waitForWelcome(guest);
+		const fetchTranscript = async (
+			reqId: number,
+			fromByte: number,
+			cursor: { atRecordStart?: true; file?: TranscriptFileIdentity } = {},
+		) => {
+			guest.socket.send({ t: "fetch-transcript", reqId, agentId: "main", fromByte, ...cursor });
+			const reply = await waitFor(() =>
+				guest.frames.find((f) => f.t === "transcript" && f.reqId === reqId),
+			);
+			if (reply.t !== "transcript") throw new Error("expected transcript frame");
+			return reply;
+		};
+		const file = path.join(tempDir("collab-host-transcript-"), "main.jsonl");
+		await fs.writeFile(file, "line1\nline2\n");
+		port.transcriptFiles.set("main", file);
+
+		const first = await fetchTranscript(1, 0);
+		expect(first).toMatchObject({ text: "line1\nline2\n", newSize: 12 });
+		const identity = first.file;
+		expect(identity?.ino).toBeDefined();
+
+		// An append keeps the file, and a record still ends at the cursor.
+		await fs.appendFile(file, "line3\n");
+		const appended = await fetchTranscript(2, 12, { atRecordStart: true, file: identity });
+		expect(appended).toMatchObject({ text: "line3\n", newSize: 18, file: identity });
+
+		// Rewritten in place: no record ends at the cursor any more, so the guest starts over.
+		await fs.writeFile(file, "rewritten-record\n");
+		const misaligned = await fetchTranscript(3, 6, { atRecordStart: true, file: identity });
+		expect(misaligned).toMatchObject({ text: "", newSize: 0 });
+		expect(misaligned.file).toBeUndefined();
+
+		// Replaced by a rename: another file, so the guest starts over even where a record ends at its cursor.
+		const replacement = `${file}.next`;
+		await fs.writeFile(replacement, "line1\nother\n");
+		await fs.rename(replacement, file);
+		const replaced = await fetchTranscript(4, 6, { atRecordStart: true, file: identity });
+		expect(replaced).toMatchObject({ text: "", newSize: 0 });
+		expect(replaced.file).toBeUndefined();
+
+		const restarted = await fetchTranscript(5, 0);
+		expect(restarted.text).toBe("line1\nother\n");
+		expect(restarted.file).toBeDefined();
+		expect(restarted.file).not.toEqual(identity);
+	});
+
+	test("a dialog too large to share stays local with a warning, and guests never see it", async () => {
+		const guest = await connectGuest(adapter.status!.link, "Uli");
+		guestSockets.push(guest.socket);
+		await waitForWelcome(guest);
+
+		const huge = "x".repeat(MAX_REPLICATED_PAYLOAD_BYTES);
+		expect(
+			adapter.requestGuestUi({ kind: "select", title: `${huge}x`, options: ["A"] }),
+		).toBeNull();
+		// Measured on the encoded frame: a short title with oversized options is refused too.
+		expect(adapter.requestGuestUi({ kind: "select", title: "Pick", options: [huge] })).toBeNull();
+		expect(
+			port.notices.filter(
+				(n) =>
+					n.level === "warning" &&
+					n.message === "Prompt too large to share with collab guests; answer it here.",
+			),
+		).toHaveLength(2);
+
+		const promise = adapter.requestGuestUi({ kind: "select", title: "Small", options: ["A"] });
+		const req = await waitFor(() => guest.frames.find((f) => f.t === "ui-request"));
+		if (req.t !== "ui-request") throw new Error("expected ui-request frame");
+		expect(req.request.title).toBe("Small");
+		expect(guest.frames.filter((f) => f.t === "ui-request")).toHaveLength(1);
+		guest.socket.send({ t: "ui-response", reqId: req.request.reqId, value: "A" });
+		expect(await promise!).toMatchObject({ kind: "answered", value: "A" });
 	});
 
 	test("agent-cmd routes to the port; read-only peers are rejected", async () => {

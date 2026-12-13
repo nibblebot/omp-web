@@ -29,6 +29,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import type { ProviderErrorResponse, ProviderOkResponse } from "#lib/runtime/provider-protocol";
+import { procIdentity } from "../bwrap-identity";
 import { hostCloneRuntimeProvider } from "../host-clone-provider";
 import { SESSION_LOG_MAX_BYTES } from "../session-log";
 import type { ExecutableRequest } from "../runtime-provider";
@@ -257,6 +258,20 @@ function alive(pid: number): boolean {
 	try {
 		process.kill(pid, 0);
 		return true;
+	} catch {
+		return false;
+	}
+}
+
+/** Alive and not a zombie: an exited process its new parent has not reaped yet is gone. */
+function running(pid: number): boolean {
+	const identity = procIdentity(pid);
+	return identity !== null && identity.state !== "Z" && identity.state !== "X";
+}
+
+function cmdlineHas(pid: number, arg: string): boolean {
+	try {
+		return readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").includes(arg);
 	} catch {
 		return false;
 	}
@@ -587,6 +602,102 @@ describe("host clone provider ops", () => {
 		// Delete of what is already gone, and inspect of what never ran, are idempotent.
 		expect(okOf(await run(requestFor(root, "delete"))).observed).toBe("missing");
 		expect(okOf(await run(requestFor(root, "inspect"))).observed).toBe("missing");
+	}, 30_000);
+
+	test("stop and delete prove the clone's own omp daemons gone and leave every other daemon alone", async () => {
+		const root = scratch();
+		const homeDir = join(root, "volume", ".home");
+		mkdirSync(homeDir, { recursive: true });
+		// Stand-in for the SDK's daemon worker: same argv marker, exits on SIGTERM unless stubborn.
+		const stub = join(homeDir, "daemon-stub.js");
+		writeFileSync(
+			stub,
+			`import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+const stubborn = process.argv.includes("--stubborn");
+process.on("SIGTERM", () => {
+	if (stubborn) return;
+	writeFileSync(join(process.env.HOME, "daemon-terminated"), String(process.pid));
+	process.exit(0);
+});
+setInterval(() => {}, 1000);
+`,
+		);
+		// The runtime starts its daemons as the SDK does: detached, out of its process group.
+		const runtime = join(root, "spawns-daemons.js");
+		writeFileSync(
+			runtime,
+			`import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+const home = process.env.HOME;
+const pids = [[], ["--stubborn"]].map((extra) => {
+	const child = Bun.spawn([process.execPath, join(home, "daemon-stub.js"), "__omp_worker_daemon", ...extra], {
+		detached: true,
+		stdio: ["ignore", "ignore", "ignore"],
+	});
+	child.unref();
+	return child.pid;
+});
+writeFileSync(join(home, "daemons.json"), JSON.stringify(pids));
+process.on("SIGTERM", () => process.exit(0));
+setInterval(() => {}, 1000);
+`,
+		);
+		// Daemons that are not this clone's: another home, and this home pointed at a dir outside it.
+		// Explicit envs: the test runner's own OMP_DAEMON_DIR is outside every clone home.
+		const daemonEnv = (env: Record<string, string>) => ({ PATH: process.env.PATH ?? "", ...env });
+		const decoyEnvs: Record<string, string>[] = [
+			{ HOME: join(root, "other-home") },
+			{ HOME: homeDir, OMP_DAEMON_DIR: join(root, "elsewhere", "daemon") },
+		];
+		const decoys = decoyEnvs.map((env) =>
+			Bun.spawn([process.execPath, stub, "__omp_worker_daemon"], {
+				env: daemonEnv(env),
+				stdio: ["ignore", "ignore", "ignore"],
+			}),
+		);
+		const spawned = [...decoys];
+		const previous = process.env.OMP_RUNTIME_ENTRY;
+		process.env.OMP_RUNTIME_ENTRY = runtime;
+		try {
+			okOf(await run(requestFor(root, "ensure-running")));
+			const daemonsFile = join(homeDir, "daemons.json");
+			await waitFor(() => existsSync(daemonsFile), 10_000, "the runtime's daemons");
+			const [graceful, stubborn] = JSON.parse(readFileSync(daemonsFile, "utf8")) as number[];
+			await waitFor(
+				() => [graceful!, stubborn!].every((pid) => cmdlineHas(pid, "__omp_worker_daemon")),
+				5_000,
+				"the runtime's daemons to exec",
+			);
+
+			expect(okOf(await run(requestFor(root, "stop"))).observed).toBe("stopped");
+			// Proven before stop answered: SIGTERM for the one that honors it, SIGKILL for the other.
+			expect(running(graceful!)).toBe(false);
+			expect(running(stubborn!)).toBe(false);
+			expect(readFileSync(join(homeDir, "daemon-terminated"), "utf8")).toBe(String(graceful));
+			expect(decoys.every((decoy) => running(decoy.pid))).toBe(true);
+
+			// Delete proves the same for a daemon that appears after the runtime ended, here one whose
+			// runtime dir is redirected but still inside the clone home.
+			const late = Bun.spawn([process.execPath, stub, "__omp_worker_daemon"], {
+				env: daemonEnv({ HOME: homeDir, OMP_DAEMON_DIR: join(homeDir, "daemon") }),
+				stdio: ["ignore", "ignore", "ignore"],
+				detached: true,
+			});
+			spawned.push(late);
+			await waitFor(
+				() => cmdlineHas(late.pid, "__omp_worker_daemon"),
+				5_000,
+				"the late daemon to exec",
+			);
+			expect(okOf(await run(requestFor(root, "delete"))).observed).toBe("missing");
+			expect(running(late.pid)).toBe(false);
+			expect(decoys.every((decoy) => running(decoy.pid))).toBe(true);
+		} finally {
+			process.env.OMP_RUNTIME_ENTRY = previous;
+			for (const child of spawned) child.kill("SIGKILL");
+			await run(requestFor(root, "stop"));
+		}
 	}, 30_000);
 
 	test("a runtime that exits after launch inspects as stopped, never running", async () => {

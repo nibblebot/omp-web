@@ -1,7 +1,7 @@
 import { lstat, open, realpath } from "node:fs/promises";
 import { dirname, relative, resolve, sep } from "node:path";
 import { tryAcquireSessionLease } from "@oh-my-pi/pi-coding-agent/session/session-storage";
-import { getAutonomyAdapter } from "./autonomy-adapter";
+import { bracketSessionChange } from "./autonomy-adapter";
 import { dropHeldQueue } from "./queue-hold";
 import { exitPlanMode } from "./review-plan";
 import type { SessionEntry } from "./session-entry";
@@ -186,27 +186,17 @@ export function createLifecycleMethods(deps: LifecycleDeps) {
 		dropHeldQueue(entry);
 		await deps.broadcastAvailableCommands(entry);
 	}
-
-	/** Brackets an SDK call that changes the transcript with the autonomy goal hooks (SDK contract). */
-	async function bracketTranscript<T>(
-		entry: SessionEntry,
-		detachedRun: boolean,
-		run: () => Promise<T>,
-	): Promise<T> {
-		const autonomy = getAutonomyAdapter(entry);
-		await autonomy.beginSessionChange();
-		try {
-			return await run();
-		} finally {
-			await autonomy.endSessionChange({ detachedRun });
-		}
-	}
 	return {
 		clearSession: (entry: SessionEntry, _args: unknown[] = []) =>
 			exclusive(entry, async () => {
 				await stop(entry, true);
-				const result = await bracketTranscript(entry, false, () =>
-					entry.session.resetSessionContext(),
+				// Goal hooks around the transcript change, as RPC mode brackets one (autonomy-adapter.ts).
+				// The lifecycle stopped the run first, so a reset detaches nothing.
+				const result = await bracketSessionChange(
+					entry,
+					false,
+					() => false,
+					() => entry.session.resetSessionContext(),
 				);
 				if (!result) throw new Error("Session context reset was refused by the SDK");
 				await entry.session.sessionManager.flush();
@@ -221,8 +211,11 @@ export function createLifecycleMethods(deps: LifecycleDeps) {
 				await stop(entry, true);
 				await exitPlanMode(entry);
 				holdWebDefaults(entry.session);
-				const ok = await bracketTranscript(entry, true, () =>
-					entry.session.newSession(parent ? { parentSession: parent } : undefined),
+				const ok = await bracketSessionChange(
+					entry,
+					true,
+					(created) => !created,
+					() => entry.session.newSession(parent ? { parentSession: parent } : undefined),
 				);
 				if (ok) {
 					retakeModelRolePin(entry.session.settings);
@@ -253,7 +246,12 @@ export function createLifecycleMethods(deps: LifecycleDeps) {
 				// SDK hooks may cancel only inside newSession(). Never delete first, and never
 				// use drop:true: that path catches deletion failure and logs-and-continues.
 				holdWebDefaults(entry.session);
-				const ok = await bracketTranscript(entry, true, () => entry.session.newSession());
+				const ok = await bracketSessionChange(
+					entry,
+					true,
+					(created) => !created,
+					() => entry.session.newSession(),
+				);
 				if (!ok) return { cancelled: true, deleted: false, sessionId: target.sessionId };
 				retakeModelRolePin(entry.session.settings);
 				let localDeleted = false;

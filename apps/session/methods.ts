@@ -1,12 +1,12 @@
 import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import { getBlobsDir } from "@oh-my-pi/pi-utils";
-import { getOAuthProviders } from "@oh-my-pi/pi-ai/oauth";
+import { getOAuthProviders, isLoginListed } from "@oh-my-pi/pi-ai/oauth";
 import { toolWireSchema } from "@oh-my-pi/pi-ai/utils/schema";
-import { formatModelSelectorValue } from "@oh-my-pi/pi-tui/overlays/model-selector";
+import { formatModelSelectorValue } from "@oh-my-pi/pi-coding-agent/config/model-selector";
 import { getSupportedEfforts } from "@oh-my-pi/pi-catalog/model-thinking";
 import { modelKind } from "@oh-my-pi/pi-catalog/types";
-import type { ConfiguredThinkingLevel } from "@oh-my-pi/pi-tui/thinking";
-import { getAvailableThemes, type Settings } from "@oh-my-pi/pi-coding-agent";
+import type { ConfiguredThinkingLevel } from "@oh-my-pi/pi-coding-agent/utils/render-utils";
+import { getAvailableThemesWithPaths, type Settings } from "@oh-my-pi/pi-coding-agent";
 import { MODEL_ROLE_IDS } from "@oh-my-pi/pi-coding-agent/config/model-roles";
 import { cfgModelRoleStorage, cfgModelTags } from "@oh-my-pi/pi-coding-agent/config/model-settings";
 import {
@@ -64,7 +64,8 @@ import {
 	setAdvisorEnabled,
 } from "./advisor-service";
 import { readAdvisorHistory } from "./advisor-history";
-import { getAutonomyAdapter } from "./autonomy-adapter";
+import { noteUserInput } from "./agent-mesh";
+import { bracketSessionChange, getAutonomyAdapter } from "./autonomy-adapter";
 import {
 	cancelLoop,
 	createGoal,
@@ -301,21 +302,20 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 	): Promise<unknown> {
 		// A live room hosts this session's transcript; a session change ends it (guests get a bye).
 		await deps.collab.stopRoom(entry, "session changed");
-		const autonomy = getAutonomyAdapter(entry);
-		await autonomy.beginSessionChange();
-		try {
-			return await swapTranscript(entry, kind, arg);
-		} finally {
-			// The SDK contract: new and switch stop the running agent; branch navigation does not.
-			await autonomy.endSessionChange({ detachedRun: kind !== "branch" });
-		}
+		// The SDK contract: new and switch stop the running agent; branch navigation does not.
+		return bracketSessionChange(
+			entry,
+			kind !== "branch",
+			(result) => result.cancelled,
+			() => swapTranscript(entry, kind, arg),
+		);
 	}
 
 	async function swapTranscript(
 		entry: SessionEntry,
 		kind: "newSession" | "switchSession" | "branch",
 		arg: string | undefined,
-	): Promise<unknown> {
+	): Promise<{ cancelled: boolean; text?: string }> {
 		const { session } = entry;
 		holdWebDefaults(session);
 		if (kind === "newSession") {
@@ -408,7 +408,8 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 	});
 	const settingsMethods = createSettingsMethods({
 		settings: deps.settings,
-		getThemes: getAvailableThemes,
+		// The SDK's own theme list (modes/setup builds it the same way): built-ins and custom theme files.
+		getThemes: async () => (await getAvailableThemesWithPaths()).map((theme) => theme.name),
 		broadcast: (model) => broadcast({ type: "settings_changed", model }),
 	});
 	const METHODS: Partial<
@@ -420,13 +421,18 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 		prompt: async (entry, a) => {
 			const text = a[0] as string;
 			const images = a[1] as Images;
+			noteUserInput(text, images);
 			if (await deps.collab.runBuiltinSlashCommand(entry, text, images)) return undefined;
 			void deps.collab.fireAndForgetPrompt(entry, text, images);
 			return undefined;
 		},
-		steer: (entry, a) => entry.session.steer(a[0] as string, a[1] as Images),
+		steer: async (entry, a) => {
+			noteUserInput(a[0] as string, a[1] as Images);
+			return entry.session.steer(a[0] as string, a[1] as Images);
+		},
 		followUp: async (entry, a) => {
 			const images = a[1] as Images;
+			noteUserInput(a[0] as string, images);
 			// A `/compact` queued for turn end holds later follow-ups behind it (as interactive mode does):
 			// they join the command queue and run after it, not into the turn that is about to yield.
 			if (holdsFollowUps(entry)) {
@@ -440,12 +446,20 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 		getQueuedMessages: async (entry): Promise<QueuedMessagesSnapshot> => {
 			const live = entry.session.getQueuedMessages();
 			const { agent } = entry.session;
-			// Same filter and order as the SDK's chip texts, so each count lines up with its chip.
-			const steeringImageCounts = [...agent.peekLiveSteeredMessages(), ...agent.peekSteeringQueue()]
+			// Same filter and order as the SDK's chip texts (getQueuedMessages), so each count lines up
+			// with its chip: input the agent already took (live steering, then the batch on its way into
+			// the next request) stays first in its queue until the transcript records it.
+			const steeringImageCounts = [
+				...agent.peekLiveSteeredMessages(),
+				...agent.peekDeliveringMessages("steering"),
+				...agent.peekSteeringQueue(),
+			]
 				.filter(isUserAuthoredQueuedMessage)
 				.map((message) => toRestoredQueuedMessage(message).images?.length ?? 0);
-			const followUpImageCounts = agent
-				.peekFollowUpQueue()
+			const followUpImageCounts = [
+				...agent.peekDeliveringMessages("followUp"),
+				...agent.peekFollowUpQueue(),
+			]
 				.filter(isUserAuthoredQueuedMessage)
 				.map((message) => toRestoredQueuedMessage(message).images?.length ?? 0);
 			return {
@@ -497,6 +511,7 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 			takeQueuedMessage(entry.session, entry.pausedQueue, a[0] as QueuedMessageRef),
 		queueCommand: async (entry, a) => {
 			const images = a[1] as Images;
+			noteUserInput(a[0] as string, images);
 			const notice = oversizedImageNotice(images);
 			if (notice) throw new Error(notice);
 			entry.queuedCommands.commands.push({ text: a[0] as string, images });
@@ -937,14 +952,18 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 			entry.session.abortEval();
 		},
 		getSessionStats: async (entry) => entry.session.getSessionStats(),
+		// As the SDK's login pickers list them (rpc-mode.ts get_login_providers): a provider listed
+		// only from a later date shows before then only when it already holds a credential here.
 		getLoginProviders: async () =>
-			getOAuthProviders().map((provider) => ({
-				id: provider.id,
-				name: provider.name,
-				available: provider.available,
-				authenticated:
-					deps.authStorage.keys.source(provider.storeCredentialsAs ?? provider.id) !== undefined,
-			})),
+			getOAuthProviders()
+				.filter((provider) => isLoginListed(provider, deps.authStorage.credentials))
+				.map((provider) => ({
+					id: provider.id,
+					name: provider.name,
+					available: provider.available,
+					authenticated:
+						deps.authStorage.keys.source(provider.storeCredentialsAs ?? provider.id) !== undefined,
+				})),
 		login: () => Promise.reject(new Error("login is handled per-socket")),
 		getSubagents: async (entry) => {
 			// Roster from the per-session lifecycle mirror (the global registry holds every

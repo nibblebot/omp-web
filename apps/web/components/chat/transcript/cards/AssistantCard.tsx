@@ -4,19 +4,13 @@ import {
 	expandThinkingBlocks,
 	hideThinkingBlock,
 	proseOnlyThinking,
-	showTokenUsage,
+	usageItems,
 } from "../../../../chat/display-prefs";
 import type { EmbedContext } from "../../../../chat/embed-hosts";
 import { isProseless } from "../../../../chat/tool-runs";
 import { formatThinkingForDisplay, hasDisplayableThinking } from "../../../../chat/thinking";
-import type { TurnMeta } from "../../../../chat/turn-usage";
+import { usageRowText, type TurnMeta } from "../../../../chat/turn-usage";
 import { formatTokens } from "../../../../usage/context";
-import {
-	buildUsageRow,
-	formatDurationMs,
-	formatTurnStamp,
-	formatUsageRow,
-} from "../../../../usage/usage";
 import { openRewindPicker, runTurnAction, type TurnRef } from "../../../../store/graph";
 import { CopyButton } from "../../../ui/CopyButton";
 import { RefreshIcon, ResetIcon } from "../../../ui/icons";
@@ -154,25 +148,12 @@ export const AssistantCard: Component<{
 							</Show>
 						</div>
 					</Show>
-					<Show when={showTokenUsage() && props.assistant.usage}>
-						{(u) => {
-							const row = buildUsageRow(u(), props.assistant.ttft, props.assistant.duration);
-							if (!row) return null;
-							const turn = props.meta?.turnMs;
-							const at = props.assistant.completedAt;
-							const summary = [
-								at !== undefined ? formatTurnStamp(at, Date.now()) : null,
-								turn !== undefined ? `Δ ${formatDurationMs(turn)}` : null,
-								formatUsageRow(row),
-							]
-								.filter((part) => part !== null)
-								.join(" · ");
-							return (
-								<div class="usage-row" title="per-turn usage">
-									{summary}
-								</div>
-							);
-						}}
+					<Show when={usageRowText(props.assistant, usageItems(), props.meta?.turnMs, Date.now())}>
+						{(summary) => (
+							<div class="usage-row" title="per-turn usage">
+								{summary()}
+							</div>
+						)}
 					</Show>
 				</div>
 			</div>

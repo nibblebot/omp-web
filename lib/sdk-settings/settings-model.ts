@@ -9,8 +9,8 @@ import {
 	type SettingDef,
 	type SettingsDisplayEntry,
 	type SettingTab,
-	TAB_METADATA,
-} from "@oh-my-pi/pi-tui/overlays/settings-defs";
+} from "@oh-my-pi/pi-coding-agent/config/settings-defs";
+import { SETTINGS_PAGES } from "@oh-my-pi/pi-coding-agent/ui/overlays/settings/pages";
 import {
 	ADVANCED_GROUP,
 	ADVANCED_SETTING_PATHS,
@@ -48,9 +48,10 @@ import type {
 
 /**
  * Setting definitions come from the SDK's host adapter (schema + UI metadata +
- * live visibility conditions) combined with pi-tui's overlay grammar. Both are
- * built once: the entries are static for the process, and pi-tui memoizes the
- * derived defs against this array's identity.
+ * live visibility conditions) combined with its display-definition grammar
+ * (config/settings-defs). Both are built once: the entries are static for the
+ * process, and getAllSettingDefs memoizes the derived defs against this array's
+ * identity.
  */
 const settingsHost = createSettingsHost();
 
@@ -233,28 +234,31 @@ function layerValue(layer: unknown, path: string): unknown {
  * `live`: a running session picks the edit up through a settings listener, a tool-gate
  * reconcile, or a read at use time (lib/sdk-settings/test/live-setting-trace.ts holds the
  * per-row evidence; the exhaustiveness test keeps both lists complete). Evidence paths
- * are relative to @oh-my-pi/pi-coding-agent 19.0.0 `src/`.
+ * are relative to @oh-my-pi/pi-coding-agent 19.6.0 `src/`.
  */
 export const NEXT_SESSION_PATHS: Readonly<Record<string, true>> = {
-	// Seeds a new session's level (sdk.ts:2437 pickInitialThinkingLevel, agent-session.ts:14764
-	// on session switch); agent-session.ts:3397-3400 states it is deliberately not listened to.
+	// Seeds a new session's level (sdk.ts:2625 pickInitialThinkingLevel, agent-session.ts:17002
+	// on session switch); agent-session.ts:3993-3996 states it is deliberately not listened to.
 	defaultThinkingLevel: true,
-	// Read once into mcpDiscoverOptions (sdk.ts:3015) at construction; no listener, and
-	// MCP reconnects reuse that captured option (mcp/manager.ts:826,901).
+	// Read once into mcpDiscoverOptions (sdk.ts:3289) at construction; no listener, and
+	// MCP reconnects reuse that captured option (mcp/manager.ts:936,1035).
 	"mcp.startupTimeoutMs": true,
+	// Read once at construction (sdk.ts:3263) and handed to the session's MCPManager
+	// (sdk.ts:3303,3359); no listener.
+	"mcp.idleStopMinutes": true,
 	// Read by startup/new-session discovery only (discovery/custom-context-files.ts:36); the
-	// SDK's own description says "Start a new session to load them" (session/context-settings.ts:58).
+	// SDK's own description says "Start a new session to load them" (session/context-settings.ts:60).
 	"contextFiles.extra": true,
 	// Entering plan mode on startup is decided at launch and after /new
-	// (modes/interactive-mode.ts:721, main.ts:2577); no listener.
+	// (modes/interactive-mode.ts:743, main.ts:2394); no listener.
 	"plan.defaultOnStartup": true,
 	// Auto-start of a collab room runs at startup and on session change or guest restore
-	// (collab/controller.ts:121,365; modes/interactive-mode.ts:3036).
+	// (collab/controller.ts:122,366; modes/interactive-mode.ts:2654).
 	"collab.autoStart": true,
-	// Telemetry export is initialised once at process startup (main.ts:2429); no listener.
+	// Telemetry export is initialised once at process startup (main.ts:2257); no listener.
 	"telemetry.otlpExportEnabled": true,
-	// The Spotlight experiment starts once while the session is built (sdk.ts:2885-2889,
-	// spotlight/session.ts:212); no listener.
+	// The Spotlight experiment starts once while the session is built (sdk.ts:3127-3131,
+	// spotlight/session.ts:208); no listener.
 	"spotlight.experiment.enabled": true,
 };
 
@@ -592,7 +596,7 @@ export function buildSettingsModel(
 	].sort((a, b) => a.localeCompare(b));
 	const tabs: SettingsTab[] = SETTING_TABS.map((tab) => ({
 		id: tab,
-		label: TAB_METADATA[tab].label,
+		label: SETTINGS_PAGES[tab].label,
 		groups: buildGroups(tab, session, themes, providers, options, global, project),
 	}));
 	return { tabs, revision: settingsRevision(scope), target: options.target ?? "current-session" };

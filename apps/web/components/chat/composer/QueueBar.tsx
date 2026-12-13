@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, Show, type Component } from "solid-js";
+import { createEffect, createSignal, For, on, Show, type Component } from "solid-js";
 import type {
 	QueuedCommandRef,
 	QueuedMessageRef,
@@ -70,6 +70,20 @@ export const QueueBar: Component = () => {
 		if (state.streaming || count > 0 || state.pausedQueueCount > 0) void refresh();
 		else setQueue(EMPTY);
 	});
+	// Input the agent already took (a live-steered steer, a follow-up or steer on its way into the next
+	// request) stays listed until the transcript records it (SDK `getQueuedMessages`), which changes no
+	// queue count. The state frame of that record carries the grown message count, so while such chips
+	// show, a new message count refetches and the delivered chip leaves when its message lands.
+	createEffect(
+		on(
+			() => state.messageCount,
+			() => {
+				const q = queue();
+				if (q.steering.length > 0 || q.followUp.length > 0) void refresh();
+			},
+			{ defer: true },
+		),
+	);
 
 	/** Chip fields for one queued message; `raw` keeps the composed text that identifies it to the session. */
 	const messageChip = (kind: Chip["kind"], raw: string, imageCount: number | undefined) => {

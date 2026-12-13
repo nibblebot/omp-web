@@ -5,12 +5,13 @@
  * own helpers.
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { SUPPORTED_INPUT_IMAGE_MIME_TYPES } from "@oh-my-pi/pi-tui/chat/image-loading";
-import { defaultFormData } from "@oh-my-pi/pi-tui/html-form/data";
-import { type HtmlForm, parseHtmlForm } from "@oh-my-pi/pi-tui/html-form/parse";
+import { defaultFormData } from "@oh-my-pi/pi-coding-agent/tools/html-form/data";
+import { type HtmlForm, parseHtmlForm } from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
+import { SUPPORTED_INPUT_IMAGE_MIME_TYPES } from "@oh-my-pi/pi-coding-agent/utils/image-input";
 import { cleanupTempDirs, tempDir } from "#lib/testkit/temp-dir.testkit";
 import { MAX_IMAGE_BYTES, MODEL_IMAGE_MIME_RE } from "#lib/wire/image-limits";
 import {
+	formFields,
 	UI_FORM_IMAGES_MAX,
 	UI_FORM_IMAGES_MAX_BYTES,
 	UI_FORM_NOTE_IMAGES_MAX,
@@ -143,6 +144,28 @@ describe("buildFormParams", () => {
 			s.blocks.flatMap((b) => (b.kind === "text" ? [b.spans[0]?.text] : [])),
 		);
 		expect(texts).toEqual(expect.arrayContaining(["big", "three"]));
+	});
+
+	test("a Mermaid diagram shows its source; <mark> text reads plain", async () => {
+		const html = `<form>
+  <p>The <mark>hot</mark> path</p>
+  <pre class="mermaid">flowchart LR
+  A --> B</pre>
+  <label><input type="radio" name="go" value="y"> <mark>Ship</mark> it</label>
+  <label><input type="radio" name="go" value="n"> Wait</label>
+</form>`;
+		const params = await buildFormParams(parseHtmlForm(html), { cwd: process.cwd(), signal });
+		const blocks = params.sections.flatMap((s) => s.blocks);
+		expect(blocks).toContainEqual({ kind: "pre", text: "flowchart LR\n  A --> B" });
+		const text = blocks.find((b) => b.kind === "text");
+		expect(text?.kind === "text" && spansTitle(text.spans)).toBe("The hot path");
+		const go = blocks.find((b) => b.kind === "field");
+		expect(
+			go?.kind === "field" &&
+				go.field.kind === "choice" &&
+				go.field.options.map((o) => spansTitle(o.label)),
+		).toEqual(["Ship it", "Wait"]);
+		expect(JSON.stringify(params)).not.toContain('"mark"');
 	});
 });
 
@@ -645,5 +668,119 @@ describe("formResultFromSubmit: note images", () => {
 		expect(() => formResultFromSubmit(form, sizes(fits + 1), accept)).toThrow(
 			InvalidFormAnswerError,
 		);
+	});
+});
+
+describe("<booldeck> cards", () => {
+	/** Answer indices: n_plus_one 0, stale 1; the unnamed card has none. */
+	const deck = parseHtmlForm(`<form>
+  <p>Triage these.</p>
+  <booldeck yes="Fix" no="Ignore">
+    <card name="n_plus_one"><p>N+1 queries in /orders</p><img src="missing.png" alt="Query plan"></card>
+    <card name="stale" no="Keep"><p>Badge lags</p></card>
+    <card><p>Unnamed</p></card>
+  </booldeck>
+</form>`);
+	const given = (...answers: unknown[]) => ({ kind: "given", answers });
+
+	test("each named card follows the form's sections as a radio group of its sides and Skip", async () => {
+		const params = await buildFormParams(deck, { cwd: process.cwd(), signal });
+		// The text around the deck, then one section per named card: its content (a failed
+		// picture keeps its alt), then its group.
+		expect(params.sections.map((s) => [spansTitle(s.title), s.blocks.map((b) => b.kind)])).toEqual([
+			["", ["text"]],
+			["", ["text", "text", "field"]],
+			["", ["text", "field"]],
+		]);
+		const fields = formFields(params);
+		expect(
+			fields.map((f) => [
+				f.index,
+				f.name,
+				f.question,
+				f.kind === "choice" && f.options.map((o) => [spansTitle(o.label), o.checked]),
+			]),
+		).toEqual([
+			[
+				0,
+				"n_plus_one",
+				"N+1 queries in /orders",
+				[
+					["Fix", false],
+					["Ignore", false],
+					["Skip", false],
+				],
+			],
+			[
+				1,
+				"stale",
+				"Badge lags",
+				[
+					["Fix", false],
+					["Keep", false],
+					["Skip", false],
+				],
+			],
+		]);
+		expect(
+			fields.every((f) => f.kind === "choice" && !f.multi && !f.select && !f.other && !f.required),
+		).toBe(true);
+	});
+
+	test("a side submits true or false; Skip and no answer leave the card out", () => {
+		expect(
+			formResultFromSubmit(
+				deck,
+				submit(
+					{ kind: "choice", index: 0, checked: [0] },
+					{ kind: "choice", index: 1, checked: [2] },
+				),
+			),
+		).toEqual({ data: { n_plus_one: true } });
+		expect(dataOf(deck, submit({ kind: "choice", index: 1, checked: [1] }))).toEqual({
+			stale: false,
+		});
+		expect(dataOf(deck, submit())).toEqual({});
+		for (const bad of [
+			submit({ kind: "choice", index: 2, checked: [0] }),
+			submit({ kind: "choice", index: 0, checked: [3] }),
+			submit({ kind: "text", index: 0, text: "yes" }),
+		]) {
+			expect(() => formResultFromSubmit(deck, bad)).toThrow(InvalidFormAnswerError);
+		}
+	});
+
+	test("a note rides under the card's verdict, none for Skip, as the SDK's deck gives it", () => {
+		expect(
+			formResultFromSubmit(
+				deck,
+				submit(
+					{ kind: "choice", index: 0, checked: [1], notes: [{ option: 1, text: " later " }] },
+					{ kind: "choice", index: 1, checked: [2], notes: [{ option: 2, text: "unsure" }] },
+				),
+			),
+		).toEqual({
+			data: { n_plus_one: false },
+			notes: [
+				{
+					name: "n_plus_one",
+					question: "N+1 queries in /orders",
+					option: "Ignore",
+					value: false,
+					text: "later",
+				},
+				{ name: "stale", question: "Badge lags", option: "Skip", text: "unsure" },
+			],
+		});
+	});
+
+	test("a report gives the cards answered so far", () => {
+		expect(formGivenFromReport(deck, given({ kind: "choice", index: 1, checked: [0] }))).toEqual({
+			data: { stale: true },
+			notes: [],
+		});
+		expect(
+			formGivenFromReport(deck, given({ kind: "choice", index: 0, checked: [2] })),
+		).toBeUndefined();
 	});
 });

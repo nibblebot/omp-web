@@ -12,7 +12,7 @@
  *   DELETE /ctl/projects/:projectId                → 200 { removed } | 409 { error }
  *   GET  /ctl/settings[?paths=a,b]                 -> SettingsModel (SettingValues with ?paths)
  *   GET  /ctl/themes                              -> ThemesPayload (built-ins + <config dir>/themes/*.json; re-read per request, never writes)
- *   GET  /ctl/usage                               -> UsageReport[] (502 { error } on failure)
+ *   GET  /ctl/usage[?background=1]                -> UsageReport[] (502 { error } on failure; background: periodic refresh, on-demand providers from cache)
  *   GET  /ctl/worktrees/:workspaceId/delete-info      -> worktree_delete_info payload
  *   POST /ctl/spawn    {cwd, template?, name?} -> RosterEntry
  *   POST /ctl/stop     {selector}                  → { stopped: string[] }
@@ -1271,8 +1271,10 @@ class FleetServerImpl implements FleetServer {
 						return json(await loadThemes(this.#themesDir));
 					case "/ctl/usage":
 						// Provider account usage: unattached fleet, auth-storage backed, no session.
+						// `?background=1` marks a periodic refresh: on-demand providers answer from cache.
 						try {
-							return json(await this.fleetUsage.getReports());
+							const background = url.searchParams.get("background") === "1";
+							return json(await this.fleetUsage.getReports({ background }));
 						} catch (err) {
 							// Provider errors can echo request details; the detail goes to the fleet log only.
 							console.error("fleet: usage reports failed", err);

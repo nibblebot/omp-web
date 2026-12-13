@@ -26,6 +26,7 @@ mock.module("@oh-my-pi/pi-coding-agent/modes/rpc/rpc-goal", () => ({
 		stopForHostAbort(): void {}
 		async beginSessionChange(): Promise<void> {}
 		async endSessionChange(_options?: { detachedRun?: boolean }): Promise<void> {}
+		async settled(): Promise<void> {}
 	},
 }));
 const { createLifecycleMethods } = await import("../lifecycle-adapter");
@@ -184,6 +185,7 @@ describe("Stop preserves the queue (abort row)", () => {
 			}),
 			agent: {
 				peekLiveSteeredMessages: () => [],
+				peekDeliveringMessages: () => [],
 				peekSteeringQueue: () => [],
 				peekFollowUpQueue: () => [],
 			},
@@ -314,10 +316,11 @@ describe("session replacement drops the held queue", () => {
 				},
 				setPlanModeState: () => {},
 				getEnabledToolNames: () => [],
-				getMountedXdevToolNames: () => [],
+				getMountedToolCommandNames: () => [],
 				getAllToolNames: () => [],
 				setPlanProposalHandler: () => {},
 				subscribe: () => () => undefined,
+				subscribeRunState: () => () => undefined,
 				markPlanInternalAbortPending: () => undefined,
 				clearPlanInternalAbortPending: () => undefined,
 				emitNotice: () => undefined,

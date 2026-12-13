@@ -8,7 +8,7 @@
  * shell. `call` is stubbed per method, so every assertion is about what the dialog sends and shows.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { COMPACT_MODES } from "@oh-my-pi/pi-coding-agent/session/compact-modes";
+import { findCompactMode } from "@oh-my-pi/pi-coding-agent/session/compaction/registry";
 import { createComponent } from "solid-js";
 import * as solidWeb from "solid-js/web";
 import { CompactionDialog } from "../../components/chat/controls/CompactionDialog";
@@ -109,19 +109,25 @@ function notices(): string[] {
 }
 
 describe("Compact dialog methods", () => {
-	test("mirror the SDK's compact modes, with the same focus and background rules", () => {
+	test("are SDK compact modes, with the same focus and background rules", () => {
+		const rules = (name: string, rejectsFocus?: boolean, background?: boolean) => ({
+			name,
+			rejectsFocus: rejectsFocus === true,
+			background: background === true,
+		});
 		expect(
-			COMPACTION_MODE_META.map(({ name, rejectsFocus, background }) => ({
-				name,
-				rejectsFocus,
-				background,
-			})),
+			COMPACTION_MODE_META.map(({ name, rejectsFocus, background }) =>
+				rules(name, rejectsFocus, background),
+			),
 		).toEqual(
-			COMPACT_MODES.map((mode) => ({
-				name: mode.name,
-				rejectsFocus: mode.rejectsFocus === true,
-				background: mode.background === true,
-			})),
+			COMPACTION_MODE_META.map(({ name }) => {
+				const mode = findCompactMode(name);
+				return rules(
+					mode?.name ?? `${name} (not an SDK mode)`,
+					mode?.rejectsFocus,
+					mode?.background,
+				);
+			}),
 		);
 	});
 });

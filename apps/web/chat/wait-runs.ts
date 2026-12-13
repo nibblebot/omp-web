@@ -6,11 +6,12 @@
  * from item fields, so a live stream and a history reload fold the same way.
  * Pure, so the folding stays testable without a DOM.
  */
+import type { UsageItem } from "@oh-my-pi/pi-coding-agent/modes/view-model/overlays/usage-row";
 import type { WireJobWidgetView, WireWaitJob } from "#lib/wire/protocol";
 import type { ChatItem, ToolItem } from "../state";
 import { formatDuration } from "../subagents/format";
 import { formatThinkingForDisplay, hasDisplayableThinking } from "./thinking";
-import type { TurnMeta } from "./turn-usage";
+import { usageRowText, type TurnMeta } from "./turn-usage";
 import { waitCallOf, type WaitAgent } from "./wait-details";
 
 /** The calls of one run, oldest first; the card renders at the first. */
@@ -24,9 +25,9 @@ export interface WaitFoldOptions {
 	hideThinking: boolean;
 	/** `proseOnlyThinking`: fenced code in thinking is elided (may leave a block with nothing to show). */
 	proseOnlyThinking: boolean;
-	/** `display.showTokenUsage`: an assistant item with usage draws a usage row. */
-	showTokenUsage: boolean;
-	/** Per-assistant display metadata; an item with a cache-miss marker draws it. */
+	/** `display.usage.items` (none while `display.usage.enabled` is off): an assistant item whose usage row shows a selected fact draws it. */
+	usageItems: ReadonlySet<UsageItem>;
+	/** Per-assistant display metadata; an item with a cache-miss marker draws it, its turn time feeds the usage row. */
 	turnMeta: ReadonlyMap<number, TurnMeta>;
 }
 
@@ -36,8 +37,10 @@ export function assistantShowsContent(
 	options: WaitFoldOptions,
 ): boolean {
 	if (item.interrupted) return true;
-	if (options.showTokenUsage && item.usage !== undefined) return true;
-	if (options.turnMeta.get(item.id)?.cacheMissTokens) return true;
+	const meta = options.turnMeta.get(item.id);
+	// Whether the row draws, not its text: any clock does.
+	if (usageRowText(item, options.usageItems, meta?.turnMs, 0) !== undefined) return true;
+	if (meta?.cacheMissTokens) return true;
 	for (const block of item.blocks) {
 		if (block.kind === "text") {
 			if (block.text.trim() !== "") return true;

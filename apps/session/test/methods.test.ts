@@ -9,6 +9,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Settings } from "@oh-my-pi/pi-coding-agent";
 import { cfgModelRoleStorage, cfgModelTags } from "@oh-my-pi/pi-coding-agent/config/model-settings";
+import { setCompactionPresentation } from "@oh-my-pi/pi-coding-agent/session/compaction/presentation";
 import { ENVELOPE_MAX_BYTES } from "#lib/wire/callback-protocol";
 import { TOOL_BRIEF_DESCRIPTION_CHARS } from "#lib/wire/protocol";
 import type { DownloadManifestResult } from "../download-manifest";
@@ -772,11 +773,14 @@ describe("transcript-rewriting rows", () => {
 			isCompacting: false,
 			compact: async (instructions: unknown, options: unknown) => {
 				compacts.push([instructions, options]);
-				return { summary: "s", firstKeptEntryId: "e1" };
+				// The SDK names the method that ran on its result; a Spotlight or shake pass commits no
+				// compaction entry to read it from.
+				const result = { summary: "s", firstKeptEntryId: "e1" };
+				setCompactionPresentation(result, { method: "spotlight" });
+				return result;
 			},
 			getContextUsage: () => undefined,
 			getContextBreakdown: () => undefined,
-			sessionManager: { getBranch: () => [{ type: "compaction", method: "remote" }] },
 		};
 		const entry = { session } as unknown as SessionEntry;
 		const bare = (await tables.methods.compactEx!(entry, [{ instructions: "focus" }])) as {
@@ -785,7 +789,7 @@ describe("transcript-rewriting rows", () => {
 		};
 		expect(bare.ok).toBe(true);
 		expect(bare.data?.mode).toBeUndefined();
-		expect(bare.data?.appliedMethod).toBe("remote");
+		expect(bare.data?.appliedMethod).toBe("spotlight");
 		await tables.methods.compactEx!(entry, [{ mode: "soft" }]);
 		const unknown = (await tables.methods.compactEx!(entry, [{ mode: "bogus" }])) as {
 			ok: boolean;

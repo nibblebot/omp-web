@@ -20,11 +20,10 @@ import { WaitToolCard } from "../tools/WaitToolCard";
 import {
 	cacheMissMarker,
 	hideThinkingBlock,
-	hideToolActivity,
 	proseOnlyThinking,
 	renderEmbeds,
-	showTokenUsage,
-	showTurnTime,
+	toolActivityHidden,
+	usageItems,
 } from "../../../chat/display-prefs";
 import {
 	createTranscriptIndex,
@@ -125,12 +124,11 @@ export const TranscriptStream: Component<{
 		() => props.items,
 		() => ({
 			consolidated: state.display.toolCards === "consolidated",
-			hideToolActivity: hideToolActivity(),
+			toolActivityHidden: toolActivityHidden(),
 			hideActivityCards: session() && isActivitiesOpen(),
 			hideThinking: hideThinkingBlock(),
 			proseOnlyThinking: proseOnlyThinking(),
-			showTokenUsage: showTokenUsage(),
-			turnTime: showTokenUsage() && showTurnTime(),
+			usageItems: usageItems(),
 			cacheMiss: cacheMissMarker(),
 		}),
 	);
@@ -317,11 +315,11 @@ export const TranscriptStream: Component<{
 										</Show>
 									)}
 								</Match>
-								<Match when={item.kind === "tool" && !hideToolActivity() && item}>
+								<Match when={item.kind === "tool" && !toolActivityHidden() && item}>
 									{(tool) => <ToolCard item={tool()} />}
 								</Match>
 								{/* With tool activity hidden no card draws, but a call's out:// replies still do. */}
-								<Match when={item.kind === "tool" && hideToolActivity() && item}>
+								<Match when={item.kind === "tool" && toolActivityHidden() && item}>
 									{(tool) => <ToolReplies item={tool()} />}
 								</Match>
 								<Match when={item.kind === "bash" && item}>
@@ -343,7 +341,7 @@ export const TranscriptStream: Component<{
 									{(message) => <AgentMessageCard item={message()} />}
 								</Match>
 								{/* Notify output is tool activity, as in the TUI: hidden with it. */}
-								<Match when={item.kind === "jobNotify" && !hideToolActivity() && item}>
+								<Match when={item.kind === "jobNotify" && !toolActivityHidden() && item}>
 									{(notify) => (
 										<JobNotifyCard
 											item={notify()}
@@ -379,7 +377,7 @@ export const TranscriptStream: Component<{
 							</For>
 						</div>
 						{/* Bash calls the model is still writing draw their card under the text; the call's start fills it in. */}
-						<Show when={!hideToolActivity()}>
+						<Show when={!toolActivityHidden()}>
 							<For each={state.liveCalls}>{(call) => <ToolCard item={call} />}</For>
 						</Show>
 					</Show>

@@ -1,6 +1,6 @@
 import { getSupportedEfforts } from "@oh-my-pi/pi-catalog/model-thinking";
 import type { Model } from "@oh-my-pi/pi-catalog/types";
-import type { ConfiguredThinkingLevel } from "@oh-my-pi/pi-tui/thinking";
+import type { ConfiguredThinkingLevel } from "@oh-my-pi/pi-coding-agent/utils/render-utils";
 
 /**
  * The level a picker choice names for `model`: `auto`, `off`, or one of the model's own

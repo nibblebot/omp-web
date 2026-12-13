@@ -1,6 +1,6 @@
 /**
  * Settings sheet layout manifest: checked-in data. Generated once from the web
- * inventory against @oh-my-pi/pi-coding-agent 19.0.0 (477 settings host rows).
+ * inventory against @oh-my-pi/pi-coding-agent 19.6.0 (526 settings host rows).
  * buildSettingsModel applies it over the SDK's own metadata; nothing here is read
  * from disk at runtime. Rows in HIDDEN_SETTING_PATHS never appear on the web; rows in
  * ADVANCED_SETTING_PATHS go to the Advanced group; every other host row shows in its SDK
@@ -34,6 +34,7 @@ export const TAB_SECTION_ORDER: Readonly<Record<string, readonly string[]>> = {
 		"Computer",
 		"IDA Pro",
 		"Ghidra",
+		"Binary Ninja",
 		"GitHub",
 		"Output Limits",
 		"Execution",
@@ -47,12 +48,16 @@ export const TAB_SECTION_ORDER: Readonly<Record<string, readonly string[]>> = {
 /** Name of the group that holds a tab's Advanced rows; always the last group of its tab. */
 export const ADVANCED_GROUP = "Advanced";
 
-/** Terminal-only rows that never appear on the web (71). */
+/**
+ * Rows that never appear on the web (96): terminal-only rows and rows for a feature the web has
+ * no counterpart for yet. A comment gives the reason where the path does not.
+ */
 export const HIDDEN_SETTING_PATHS: Readonly<Record<string, true>> = {
 	"theme.dark": true,
 	"theme.light": true,
 	symbolPreset: true,
 	colorBlindMode: true,
+	"composer.providerIcon": true,
 	"composer.shape": true,
 	"composer.tokenRate": true,
 	"statusLine.preset": true,
@@ -63,7 +68,15 @@ export const HIDDEN_SETTING_PATHS: Readonly<Record<string, true>> = {
 	"statusLine.compactThinkingLevel": true,
 	"statusLine.showHookStatus": true,
 	"tui.resizeScrollback": true,
-	"tui.completeScrollback": true,
+	"tui.screen": true,
+	"tui.copyOnSelect": true,
+	"tui.wheelLines": true,
+	"tui.fullscreenMouse": true,
+	"tui.exitTranscript": true,
+	"tui.scrollbar": true,
+	"tui.codeFrame": true,
+	"tui.titlePrefix": true,
+	"tui.showLinkUrl": true,
 	"terminal.showProgress": true,
 	"terminal.programStatus": true,
 	"tui.textSizing": true,
@@ -75,9 +88,18 @@ export const HIDDEN_SETTING_PATHS: Readonly<Record<string, true>> = {
 	showHardwareCursor: true,
 	"tui.imeSafeCursor": true,
 	"tui.vimMode": true,
+	"tui.vimShowCommand": true,
+	"tui.vimYankToClipboard": true,
+	"tui.vimStartMode": true,
 	"composer.recallClearedDrafts": true,
 	doubleEscapeAction: true,
 	"input.bareExitOnEmptySession": true,
+	"input.confirmExit": true,
+	"input.confirmClear": true,
+	"input.confirmInterrupt": true,
+	"tools.approvalKeys": true,
+	// The console overlay of an interactive `pty` command is the TUI's; the web draws none.
+	"pty.notify": true,
 	treeFilterMode: true,
 	"stt.enabled": true,
 	"stt.submitTrigger": true,
@@ -90,8 +112,11 @@ export const HIDDEN_SETTING_PATHS: Readonly<Record<string, true>> = {
 	"update.channel": true,
 	"marketplace.autoUpdate": true,
 	"startup.changelogMode": true,
+	"startup.modelScopeNotice": true,
 	"browser.cmux": true,
 	"browser.tern": true,
+	// Read only by the `omp browser-relay` CLI.
+	"browser.relayBrowser": true,
 	"goal.statusInFooter": true,
 	"worktree.cleanSource": true,
 	"worktree.onStart": true,
@@ -99,11 +124,13 @@ export const HIDDEN_SETTING_PATHS: Readonly<Record<string, true>> = {
 	"live.voice": true,
 	"live.endpoint": true,
 	"live.apiKey": true,
+	"live.sleepPrevention": true,
 	"speech.enabled": true,
 	"speech.mode": true,
 	"speech.enhanced": true,
 	"speech.voice": true,
 	"speech.speed": true,
+	"speech.cloud": true,
 	"tui.vimModeDisplay": true,
 	"spelling.typoDetection": true,
 	"spelling.autocorrect": true,
@@ -121,16 +148,33 @@ export const HIDDEN_SETTING_PATHS: Readonly<Record<string, true>> = {
 	"extensionRenderers.transcriptPresenters": true,
 	// omp-session declares no worker host entry, so the SDK never moves subagents to worker threads.
 	"task.workerThreads": true,
+	// The backend choices come from the live session's extension runner (the TUI fills them in,
+	// modes/controllers/selector-controller.ts:867) and a change is pushed to it there (:530).
+	"todo.backend": true,
+	// Only the TUI composer and RPC clients resume on these
+	// (modes/controllers/input-controller.ts:1679); the web composer sends them as a message.
+	"input.continueShortcuts": true,
+	// Applied by the auth-storage settings sync (session/auth-broker-config.ts:318), which runs only
+	// when the SDK owns the auth storage (sdk.ts:6146); omp-session supplies its own.
+	"usage.refreshInterval": true,
+	// The TUI's event controller writes the captions (modes/controllers/event-controller.ts:2451);
+	// the web transcript draws none.
+	"display.stepSummaries": true,
 };
 
-/** Rows absent from the inventory, shown in the Advanced group of their tab (79). Gated rows keep their condition. */
+/** Rows absent from the inventory, shown in the Advanced group of their tab (92). Gated rows keep their condition. */
 export const ADVANCED_SETTING_PATHS: Readonly<Record<string, true>> = {
 	"model.toolCallLoopGuard.threshold": true,
 	"model.toolCallLoopGuard.exemptTools": true,
 	"retry.maxDelayMs": true,
+	"providers.anthropic.cacheKeepalive": true,
+	"prewalk.escalateTimeoutMs": true,
 	"images.urls.ttlHours": true,
 	"images.urls.sshRemotePort": true,
+	"composer.predictionTimeoutMs": true,
 	"workspace.additionalDirectories": true,
+	"compaction.handoffTimeoutSeconds": true,
+	"compaction.spotlightTargetTokens": true,
 	"ttsr.disabledRules": true,
 	"read.summarize.minBodyLines": true,
 	"read.summarize.minCommentLines": true,
@@ -141,16 +185,23 @@ export const ADVANCED_SETTING_PATHS: Readonly<Record<string, true>> = {
 	"bash.direnvLoadTimeoutMs": true,
 	"computer.maxWidth": true,
 	"computer.maxHeight": true,
+	"find.timeoutMs": true,
+	"wait.idleTimeout": true,
+	"ssh.multiplexing": true,
 	"github.cache.softTtlSec": true,
 	"github.cache.hardTtlSec": true,
-	"tools.xdevInlineDevices": true,
+	"tools.commandInline": true,
 	"extensionHandlers.toolCallTimeoutMs": true,
 	"disassembler.maxOpen": true,
 	"disassembler.idleCloseSec": true,
 	"mcp.startupTimeoutMs": true,
 	"mcp.notificationDebounceMs": true,
 	"mcp.builtinTransforms": true,
+	"mcp.shared": true,
+	"mcp.idleStopMinutes": true,
+	"dev.perfSampling": true,
 	"task.agentIdleTtlMs": true,
+	"task.maxIdleAgents": true,
 	"goal.continuationModes": true,
 	"providers.ollama-cloud.maxConcurrency": true,
 	"codexResets.minBlockedMinutes": true,
@@ -160,6 +211,7 @@ export const ADVANCED_SETTING_PATHS: Readonly<Record<string, true>> = {
 	"claudeResets.keepCredits": true,
 	"claudeResets.salvageHorizonHours": true,
 	"exa.searchDelayMs": true,
+	"providers.anthropic.dumpRefusals": true,
 	"retry.usageReservePct": true,
 	"retry.usageReservePolicy": true,
 	"providers.autoThinkingMaxEffort": true,

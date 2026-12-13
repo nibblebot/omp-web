@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
+import { prompt } from "@oh-my-pi/pi-utils";
 import { readPlanFile } from "@oh-my-pi/pi-coding-agent/plan-mode/plan-files";
+import planModeApprovedPrompt from "@oh-my-pi/pi-coding-agent/prompts/system/plan-mode-approved" with { type: "text" };
 import type { PlanApprovalDetails } from "@oh-my-pi/pi-coding-agent/plan-mode/approved-plan";
 import type { PlanReviewDto } from "../../lib/wire/protocol";
 import { listReviewAnnotations } from "./review-annotations";
@@ -98,7 +100,7 @@ export function installPlanReviewHandler(entry: SessionEntry): () => void {
 	const session = entry.session;
 	const state: Runtime = {
 		enabled: session.getEnabledToolNames().filter((name) => !name.startsWith("mcp__")),
-		mounted: session.getMountedXdevToolNames().filter((name) => !name.startsWith("mcp__")),
+		mounted: session.getMountedToolCommandNames().filter((name) => !name.startsWith("mcp__")),
 		registered: session.getAllToolNames(),
 		stopPending: false,
 		tail: Promise.resolve(),
@@ -239,10 +241,11 @@ export function createPlanReviewMethods(): Record<
 					const role = session.getRoleModelCycle([next.executionRole])?.models[0];
 					if (request.executionRole !== undefined && !role)
 						fail("not_eligible", "Execution role is not configured");
-					await session.runModeExitTeardown(async () => {
+					await session.withQueueDrainPaused(async () => {
 						const state = runtime(entry);
+						// As the SDK's approval does: execution keeps `read`, so the durable plan stays reachable.
 						await session.restoreNonMCPToolPresentation(
-							state.enabled,
+							state.enabled.includes("read") ? state.enabled : [...state.enabled, "read"],
 							state.mounted,
 							state.registered,
 						);
@@ -256,9 +259,18 @@ export function createPlanReviewMethods(): Record<
 						});
 						await persist(entry, next);
 					});
+					// The SDK's own execution directive (modes/interactive-mode.ts plan approval): it inlines
+					// the plan, with todo guidance when `todo` is on, so the session's plan reference is
+					// marked sent rather than injected beside it.
+					session.markPlanReferenceSent();
 					void session
 						.prompt(
-							`The operator approved the following plan. Execute it step by step and verify the implementation. Durable plan: ${next.planFilePath}\n\n${next.content}`,
+							prompt.render(planModeApprovedPrompt, {
+								planFilePath: next.planFilePath,
+								planContent: next.content,
+								contextPreserved: next.context === "preserve",
+								tools: session.getEnabledToolNames(),
+							}),
 							{
 								synthetic: true,
 								userInitiated: true,

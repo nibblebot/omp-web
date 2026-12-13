@@ -32,16 +32,20 @@ const calls: Array<{ method: string; args: unknown[] }> = [];
 let reply: (() => Promise<unknown>) | (() => unknown) = () => ({ status: null });
 
 const NOW = 1_000_000;
-const warm = (over: Partial<PromptCacheStatusDto> = {}): PromptCacheStatusDto => ({
-	state: "warm",
-	inferred: false,
-	tier: "short",
-	touchedAt: NOW - 60_000,
-	ttlMs: 300_000,
-	cachedTokens: 48_000,
-	nextTokens: 52_000,
-	...over,
-});
+const warm = (over: Partial<PromptCacheStatusDto> = {}): PromptCacheStatusDto => {
+	const touchedAt = over.touchedAt ?? NOW - 60_000;
+	return {
+		state: "warm",
+		inferred: false,
+		tier: "short",
+		touchedAt,
+		ttlMs: 300_000,
+		expiresAt: touchedAt + 300_000,
+		cachedTokens: 48_000,
+		nextTokens: 52_000,
+		...over,
+	};
+};
 const replyFor = (status: PromptCacheStatusDto): PromptCacheStatusReply => ({
 	status,
 	brief: ["Cached until later", "Next message reads ~48,000 from cache"],
@@ -244,7 +248,7 @@ describe("createPromptCacheIndicator", () => {
 			dispose,
 		}));
 
-	test("flips warm to cold when touchedAt + ttlMs passes, and asks the session again", async () => {
+	test("flips warm to cold when expiresAt passes, and asks the session again", async () => {
 		answerWith(replyFor(warm()));
 		await store.refreshPromptCache();
 		calls.length = 0;
@@ -274,6 +278,18 @@ describe("createPromptCacheIndicator", () => {
 		await settle();
 		expect(callsTo("getPromptCacheStatus")).toBe(2);
 		expect(indicator()?.tone).toBe("warm");
+		dispose();
+	});
+
+	test("an entry a keepalive holds past its lifetime stays warm without asking again", async () => {
+		answerWith(replyFor(warm({ expiresAt: NOW + 3_600_000 })));
+		await store.refreshPromptCache();
+		calls.length = 0;
+		const { indicator, dispose } = mount();
+		setNow(NOW + 241_000);
+		await settle();
+		expect(indicator()).toEqual({ tone: "warm", label: "warm", expired: false });
+		expect(calls).toHaveLength(0);
 		dispose();
 	});
 

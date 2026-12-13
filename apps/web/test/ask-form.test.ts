@@ -13,8 +13,8 @@ import {
 	choiceValue,
 	fieldError as sdkFieldError,
 	textValue as sdkTextValue,
-} from "@oh-my-pi/pi-tui/html-form/data";
-import { parseHtmlForm, type FormField } from "@oh-my-pi/pi-tui/html-form/parse";
+} from "@oh-my-pi/pi-coding-agent/tools/html-form/data";
+import { parseHtmlForm, type FormField } from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
 import {
 	formFields,
 	UI_FORM_IMAGES_MAX,
@@ -293,11 +293,12 @@ describe("validation", () => {
 			for (const checked of sets) {
 				for (const other of ["", "  ", " typed "]) {
 					const web = fieldValue(field, { checked, other, notes: {} });
+					// A choice field gives text or a list, never a `<booldeck>` card's boolean.
 					const expected = choiceValue(
 						sdkField,
 						new Set(checked),
 						field.multi || checked.length === 0 ? other : undefined,
-					);
+					) as typeof web;
 					// The SDK's helper takes the Other text as given; the browser only passes it once it counts.
 					expect(web, `${field.name} ${checked} ${JSON.stringify(other)}`).toEqual(expected);
 					expect(fieldError(field, web)).toBe(sdkFieldError(sdkField, expected));

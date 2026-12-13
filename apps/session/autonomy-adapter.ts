@@ -8,7 +8,10 @@ import {
 import { cfgLoopConditionTimeoutMs } from "@oh-my-pi/pi-coding-agent/modes/settings";
 import { RpcGoalController } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-goal";
 import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
-import type { LoopConditionConfig, LoopLimitRuntime } from "@oh-my-pi/pi-tui/status-line/loop";
+import type {
+	LoopConditionConfig,
+	LoopLimitRuntime,
+} from "@oh-my-pi/pi-coding-agent/modes/view-model/status-line/loop";
 import type { SessionEntry } from "./session-entry";
 
 export interface LoopSnapshot {
@@ -46,6 +49,40 @@ export function getAutonomyAdapter(entry: SessionEntry) {
 		adapters.set(entry, adapter);
 	}
 	return adapter;
+}
+
+/**
+ * Runs a transcript change between the goal controller's session-change hooks, as RPC mode does
+ * (modes/rpc/rpc-mode.ts session change commands). The change detached the running agent only when
+ * its kind `detaches` and it went through; one that threw detached it if it ended the run open when
+ * it began or no turn streams any more (a refusal throws while the turn still streams). The caller
+ * answers only once the goal's reattach, and any reconcile queued ahead of it, has run.
+ */
+export async function bracketSessionChange<T>(
+	entry: SessionEntry,
+	detaches: boolean,
+	cancelled: (result: T) => boolean,
+	change: () => Promise<T>,
+): Promise<T> {
+	const { session } = entry;
+	const autonomy = getAutonomyAdapter(entry);
+	await autonomy.beginSessionChange();
+	let runEnded = false;
+	const unsubscribe = session.subscribeRunState((state) => {
+		if (state === "idle") runEnded = true;
+	});
+	let outcome: { result: T } | undefined;
+	try {
+		outcome = { result: await change() };
+		return outcome.result;
+	} finally {
+		unsubscribe();
+		await autonomy.endSessionChange({
+			detachedRun:
+				detaches && (outcome ? !cancelled(outcome.result) : runEnded || !session.isStreaming),
+		});
+		await autonomy.goal.settled();
+	}
 }
 
 /** Extracted TUI loop gates + SDK's headless goal controller. No import-time effects. */

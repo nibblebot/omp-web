@@ -96,6 +96,10 @@ function predictingSession(settings: Settings, sideTurn: SideTurn) {
 			getSessionId: () => "sess",
 			getLeafId: () => "leaf",
 			appendModelUsage: () => {},
+			// The controller journals a shown prediction's offers and the inserted one in the session's history.
+			recordPredictionOffers: (_leafId: string, choices: readonly string[]) =>
+				choices.map((_, rank) => rank),
+			recordPredictionAcceptance: () => {},
 		},
 		subscribe: (listener: (event: { type: string }) => void) => {
 			listeners.add(listener);

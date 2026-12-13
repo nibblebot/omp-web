@@ -5,7 +5,7 @@
  * sends the structured form below; the browser draws it and answers with
  * {@link UiFormSubmit}, which the session turns into the SDK's form data.
  *
- * Mirrors the SDK's form model (`pi-tui/src/html-form/parse.ts`), redefined here
+ * Mirrors the SDK's form model (`pi-coding-agent/src/tools/html-form/parse.ts`), redefined here
  * because the web client must not import the server package. Everything is
  * JSON-safe. Additive wire: a new ui_request method, no protocol constant moves.
  */

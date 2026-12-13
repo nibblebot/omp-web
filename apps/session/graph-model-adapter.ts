@@ -1,7 +1,7 @@
 import type { AgentToolResult } from "@oh-my-pi/pi-agent-core";
-import type { AskToolDetails } from "@oh-my-pi/pi-tui/tools/ask";
+import type { AskToolDetails } from "@oh-my-pi/pi-coding-agent/tools/details/ask";
 import type { ExtensionUIContext } from "@oh-my-pi/pi-coding-agent";
-import { isUserRequestEntry } from "@oh-my-pi/pi-tui/chat/transcript-entry";
+import { isUserRequestEntry } from "@oh-my-pi/pi-coding-agent/session/transcript/transcript-entry";
 import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
 import { AskTool } from "@oh-my-pi/pi-coding-agent/tools/ask";
 import { ToolAbortError } from "@oh-my-pi/pi-coding-agent/tools/tool-errors";
@@ -19,7 +19,7 @@ import {
 	formatModelPresetSwitch,
 	getModelPreset,
 	getModelPresetNames,
-	modelPresetSavedMessage,
+	modelPresetSaveOutcome,
 	saveModelPreset,
 } from "@oh-my-pi/pi-coding-agent/config/model-presets";
 import type { Settings } from "@oh-my-pi/pi-coding-agent";
@@ -462,7 +462,7 @@ export function createGraphModelHandlers(deps: {
 		},
 		saveModelPreset(entry: SessionEntry, name: string) {
 			saveModelPreset(entry.session.settings, name);
-			return { message: modelPresetSavedMessage(entry.session.settings, name) };
+			return { message: modelPresetSaveOutcome(entry.session.settings, name).message };
 		},
 		async applyModelPreset(entry: SessionEntry, name: string) {
 			const result = await applyPinnedModelPreset(entry.session.settings, entry.session, name);

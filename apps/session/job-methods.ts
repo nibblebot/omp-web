@@ -11,7 +11,7 @@
 
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import type { AsyncJobSnapshotItem } from "@oh-my-pi/pi-coding-agent/session/agent-session-types";
-import { buildJobTree } from "@oh-my-pi/pi-tui/overlays/job-tree";
+import { buildJobTree } from "@oh-my-pi/pi-coding-agent/modes/view-model/overlays/job-tree";
 import { glanceJobWidgetView, parseJobWidgetView } from "#lib/wire/job-widget";
 import type {
 	JobCancelResultDto,

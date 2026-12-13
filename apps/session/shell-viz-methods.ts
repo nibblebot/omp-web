@@ -5,7 +5,7 @@
  * `messageWithoutShellTrace`). This module finds the call's trace in the session (the
  * latest partial of a call still running, else its settled result in the transcript; a
  * subagent's call in that subagent's transcript file), has the SDK's own presentation engine
- * (pi-tui `tools/shell-viz`, the native engine the TUI draws with) render the Pseudo and Raw
+ * (pi-coding-agent `tools/shell-viz`, the native engine the TUI draws with) render the Pseudo and Raw
  * rows, and answers a compact ANSI-free DTO under the callback envelope: the browser never
  * receives the raw trace, and an unknown call or a call without a trace is an explicit
  * `available: false` answer, never an error.
@@ -20,11 +20,12 @@ import {
 } from "@oh-my-pi/pi-wire";
 import { RunTrace } from "@oh-my-pi/pi-natives";
 import {
+	attachedShellVisualization,
 	defaultShellVizPreferences,
 	readShellPresentation,
+	restoreShellVisualization,
 	type ShellVisualizationSource,
-	shellVisualization,
-} from "@oh-my-pi/pi-tui/tools/shell-viz";
+} from "@oh-my-pi/pi-coding-agent/tools/shell-viz";
 import type {
 	ShellVizDto,
 	ShellVizRowDto,
@@ -66,7 +67,7 @@ function cut(text: string, chars: number): { text: string; cut: boolean } {
 		: { text: clean, cut: false };
 }
 
-/** The TUI renderer's token-to-color mapping (pi-tui `shell-viz-render`), as tones. */
+/** The TUI renderer's token-to-color mapping (pi-coding-agent `ui/styles/tools/shell-viz`), as tones. */
 function toneOf(style: string | undefined): ShellVizTone | undefined {
 	const tokens = style?.split(" ") ?? [];
 	if (tokens.includes("comment")) return "comment";
@@ -166,10 +167,13 @@ function fitRows(rows: ShellVizRowDto[]): { rows: ShellVizRowDto[]; omitted: num
 /**
  * The SDK's presentation of a run as the web's DTO: Pseudo and Raw rows with failure marks and
  * variable values, cut to {@link SHELL_VIZ_VIEW_BYTES} per rendering. `cursor` replays the first N
- * retained history records (clamped to the journal; absent: the end). `trace` is absent for a call
- * that has not started, whose `source` is then a bare `RunTrace` over its script; `streaming` marks
- * a command whose arguments are still arriving, so the engine draws its unfinished end as it will
- * continue. The captured output is not part of it (the card already shows the result's output).
+ * records of the engine's own journal, the units of the `timeline` it answers (the engine clamps it
+ * to the journal; absent: the end). It is never mapped through `trace.history`: a live run's journal
+ * also holds the records that bind values, which its snapshot's history leaves out. `trace` is absent
+ * for a call that has not started, whose `source` is then a bare `RunTrace` over its script;
+ * `streaming` marks a command whose arguments are still arriving, so the engine draws its unfinished
+ * end as it will continue. The captured output is not part of it (the card already shows the
+ * result's output).
  */
 function presentShellViz(
 	source: ShellVisualizationSource,
@@ -177,18 +181,15 @@ function presentShellViz(
 	cursor: number | undefined,
 	streaming: boolean,
 ): ShellVizDto {
-	const length = trace?.history?.length ?? 0;
-	const at =
-		cursor === undefined || length === 0 ? undefined : Math.min(length, Math.max(0, cursor));
 	const render = (view: "pseudo" | "raw"): ShellVizPresentation =>
 		readShellPresentation(
 			source,
 			{
 				...defaultShellVizPreferences(),
 				view,
-				...(at === undefined || at >= length ? {} : { cursor: at }),
+				...(cursor === undefined ? {} : { cursor: Math.max(0, cursor) }),
 			},
-			trace,
+			undefined,
 			undefined,
 			streaming,
 		);
@@ -221,10 +222,16 @@ function presentShellViz(
 
 /**
  * The presentation of the run `trace` snapshots (a command that has started: its script is
- * complete, so it never renders as streaming). Throws when the native engine cannot render the trace.
+ * complete, so it never renders as streaming). A running call's snapshot presents the live run it
+ * is bound to while the executor holds it, values and all. A settled one presents its own archive,
+ * decoded on a native worker once per snapshot. The values a run bound live only in the native run,
+ * which the snapshot holds weakly (SDK `attachShellTrace`) until the next collection; the archive
+ * answers a settled call the same whether or not the run is still reachable, and as a reopened
+ * session does. Rejects when the native engine cannot render the trace.
  */
-export function shellVizDto(trace: ShellTrace, cursor?: number): ShellVizDto {
-	const source = shellVisualization(trace);
+export async function shellVizDto(trace: ShellTrace, cursor?: number): Promise<ShellVizDto> {
+	const live = trace.status === undefined ? attachedShellVisualization(trace) : undefined;
+	const source = live ?? (await restoreShellVisualization(trace));
 	// The engine rejected the snapshot (e.g. a `tool_result` hook rewrote `script`).
 	if (!source) throw new Error("the native engine cannot restore this trace");
 	return presentShellViz(source, trace, cursor, false);
@@ -389,7 +396,7 @@ export async function shellVisualizationOf(
 		return { available: false, reason: "no_trace" };
 	if (!isShellTrace(lookup.trace)) return { available: false, reason: "invalid_trace" };
 	try {
-		return shellVizDto(lookup.trace, cursor);
+		return await shellVizDto(lookup.trace, cursor);
 	} catch {
 		return { available: false, reason: "invalid_trace" };
 	}

@@ -95,9 +95,9 @@ describe("filterSettings", () => {
 					item({ type: "enum", path: "images.blockImages", label: "Block images" }),
 					item({
 						type: "boolean",
-						path: "images.autoResize",
-						label: "Auto-resize pastes",
-						description: "shrink oversized images",
+						path: "images.noAutoResize",
+						label: "Keep original image size",
+						description: "stop shrinking oversized images",
 					}),
 				],
 			},
@@ -125,7 +125,7 @@ describe("filterSettings", () => {
 		const matches = filterSettings(model, "images");
 		expect(matches.map((match) => match.item.path)).toEqual([
 			"images.blockImages",
-			"images.autoResize",
+			"images.noAutoResize",
 		]);
 		expect(matches.every((match) => match.tab.id === "appearance")).toBe(true);
 	});
@@ -168,17 +168,6 @@ describe("filterWebUiSettings", () => {
 });
 
 describe("unmetDependency and effectNote", () => {
-	test("turn time needs token usage on", () => {
-		const off = () => false;
-		expect(unmetDependency("display.showTurnTime", off)).toBe(
-			"Turn on Show Token Usage to use turn time.",
-		);
-		expect(
-			unmetDependency("display.showTurnTime", (path) => path === "display.showTokenUsage"),
-		).toBeNull();
-		expect(unmetDependency("display.showTokenUsage", off)).toBeNull();
-	});
-
 	test("expanding thinking blocks needs thinking blocks shown", () => {
 		const hidden = (path: string) => path === "hideThinkingBlock";
 		expect(unmetDependency("expandThinkingBlocks", hidden)).toBe(
@@ -188,7 +177,6 @@ describe("unmetDependency and effectNote", () => {
 		// Unset reads as off, as the Show Thinking Blocks switch shows it.
 		expect(unmetDependency("expandThinkingBlocks", () => undefined)).toBeNull();
 		expect(unmetDependency("expandThinkingBlocks", () => null)).toBeNull();
-		expect(unmetDependency("display.showTurnTime", () => undefined)).not.toBeNull();
 		expect(unmetDependency("proseOnlyThinking", hidden)).toBe(
 			"Turn on Show Thinking Blocks to use prose-only thinking.",
 		);
@@ -232,7 +220,12 @@ describe("Appearance sheet ownership", () => {
 			{
 				name: "Display",
 				items: [
-					item({ type: "boolean", path: "display.showTokenUsage", label: "Show Token Usage" }),
+					item({
+						type: "boolean",
+						path: "display.usage.enabled",
+						label: "Usage Lines",
+						description: "Show usage under assistant replies",
+					}),
 					item({ type: "boolean", path: "display.compactTools", label: "Compact tools" }),
 				],
 			},
@@ -250,9 +243,12 @@ describe("Appearance sheet ownership", () => {
 		expect(isAppearanceSetting("hideThinkingBlock")).toBe(true);
 		expect(isAppearanceSetting("display.shimmer")).toBe(true);
 		expect(isAppearanceSetting("display.compactTools")).toBe(false);
-		expect(appearanceSettingGroup("display.showTurnTime")).toBe("Status");
+		expect(appearanceSettingGroup("display.toolActivity")).toBe("Transcript");
+		expect(appearanceSettingGroup("display.usage.items")).toBe("Status");
 		expect(appearanceSettingGroup("terminal.showImages")).toBe("Transcript");
-		expect(appearanceSettingGroup("images.autoResize")).toBeUndefined();
+		// The web draws no step captions, so the Appearance sheet does not offer the row.
+		expect(appearanceSettingGroup("display.stepSummaries")).toBeUndefined();
+		expect(appearanceSettingGroup("images.noAutoResize")).toBeUndefined();
 	});
 
 	test("the settings sheet's groups drop Appearance sheet rows and groups left empty", () => {
@@ -277,7 +273,7 @@ describe("Appearance sheet ownership", () => {
 		const hits = searchSheetSettings(model, "show", attached);
 		expect(hits.sdk.map((match) => match.item.path)).toEqual([]);
 		expect(hits.pointers).toEqual([
-			{ label: "Show Token Usage", tabId: APPEARANCE_MENU_TAB },
+			{ label: "Usage Lines", tabId: APPEARANCE_MENU_TAB },
 			{ label: "Show images", tabId: APPEARANCE_MENU_TAB },
 		]);
 		const compact = searchSheetSettings(model, "compact tools", attached);

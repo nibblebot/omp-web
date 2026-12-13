@@ -23,7 +23,7 @@
 // between this module and ui-context are only used when constructing/requesting UI.
 
 import type { ExtensionUIContext } from "@oh-my-pi/pi-coding-agent";
-import { theme } from "@oh-my-pi/pi-tui/theme";
+import { createNoOpUIContext } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/noop-ui-context";
 import type { SessionEntry } from "./session-entry";
 import { broadcastTo, streams, type ClientConsumer } from "./client-delivery";
 import type { ServerFrame } from "#lib/wire/protocol";
@@ -225,7 +225,8 @@ export const MAX_RETAINED_BROWSER_UI = 32;
  * browser attaches. Each is validated (at most 64 KiB), so a session keeps at most 2 MiB.
  * Scoped to the entry, which lives through new, switch and branch like the extension runner
  * that sets them: as in the terminal, an extension's status stays until the extension changes
- * or clears it. A client's dismiss ends only the live copy; the next client primed sees it.
+ * or clears it, and its widgets until then or a change of conversation (scopeWidgetsToConversation).
+ * A client's dismiss ends only the live copy; the next client primed sees it.
  */
 const retainedByEntry = new WeakMap<SessionEntry, Map<string, BrowserUiContribution>>();
 
@@ -286,12 +287,51 @@ export function browserUiPrimeFrames(entry: SessionEntry): ServerFrame[] {
 	return frames;
 }
 
+/**
+ * Extension widgets belong to one conversation, as in the SDK's terminal host since 19.4.10
+ * (modes/controllers/extension-ui-controller.ts #stageSessionSwitchTeardown): when the session
+ * moves to another conversation (new, switch), the outgoing conversation's widgets come down
+ * just before the incoming `session_switch` hooks run, so the widgets those set survive. A switch
+ * that fails drops what was set since and puts the outgoing widgets back. Forks and branches keep
+ * them, and statuses and the working message are not widgets, so they stay. The session drops
+ * the listener when it is disposed.
+ */
+export function scopeWidgetsToConversation(entry: SessionEntry): void {
+	const widgets = (contributions: Iterable<[string, BrowserUiContribution]> | undefined) =>
+		[...(contributions ?? [])].filter(([, contribution]) => contribution.kind === "widget");
+	entry.session.onBeforeSessionSwitchHooks(() => {
+		const retained = widgets(retainedByEntry.get(entry)?.entries());
+		const held = widgets(heldByEntry.get(entry)?.entries());
+		for (const [key] of held) heldByEntry.get(entry)?.delete(key);
+		for (const [, widget] of retained)
+			disposeBrowserUi(entry, widget.owner, widget.id, "conversation changed");
+		return {
+			commit: () => {},
+			rollback: () => {
+				for (const [, widget] of widgets(retainedByEntry.get(entry)?.entries()))
+					disposeBrowserUi(entry, widget.owner, widget.id, "conversation change rolled back");
+				for (const [key] of widgets(heldByEntry.get(entry)?.entries()))
+					heldByEntry.get(entry)?.delete(key);
+				for (const [, widget] of held) hold(entry, widget);
+				for (const [, widget] of retained) keepAndShow(entry, widget);
+			},
+		};
+	});
+}
+
 // ---------------------------------------------------------------------------
 // Terminal hooks -> browser contributions.
 // ---------------------------------------------------------------------------
 
 /** Default owner for adapter-sent contributions (callers may pass their own per-extension owner). */
 export const TERMINAL_HOOKS_OWNER = "terminal-hooks";
+
+/**
+ * The SDK's UI context for sessions without a UI; only its `theme` getter is read: the
+ * extension facade over the active theme, as the RPC and ACP hosts give it (its module,
+ * `ui/extensions/render-output.tsx`, is not importable through the package's exports).
+ */
+const headlessUi = createNoOpUIContext(() => false);
 
 /** Logs a contribution that ended unexpectedly; an owner's own update or dispose is routine. */
 function logEnded(kind: BrowserUiCapability, id: string, err: unknown): void {
@@ -316,12 +356,14 @@ function logEnded(kind: BrowserUiCapability, id: string, err: unknown): void {
  *   {@link browserUiPrimeFrames}) and goes out at once to any attached browser; passing
  *   `undefined` clears it; an invalid payload or a later transport failure logs to stderr,
  *   never stdout;
- * - a widget's component factory, custom footers, headers and editors, the window title,
- *   writing to the composer, autocomplete providers and theme switching are no-ops, so no
- *   executable code reaches the browser;
+ * - a widget's component factory, custom footers and headers, the window title, writing to
+ *   the composer, autocomplete providers and theme switching are no-ops, so no executable
+ *   code reaches the browser; there are no composer hooks (`composer` is absent, as on
+ *   those hosts);
  * - `custom` resolves `undefined` and `onTerminalInput` returns a no-op unsubscribe;
- * - getters answer as those hosts do: `theme` is the pi-tui singleton (initSdkTuiGlobals loads
- *   it at boot), no editor text or editor component, no other themes, tools collapsed.
+ * - getters answer as those hosts do: `theme` is the active pi-tui theme behind the SDK's
+ *   extension facade (initSdkTuiGlobals starts the theme service at boot), no editor text,
+ *   no other themes, tools collapsed.
  */
 export function wrapTerminalHooks(
 	entry: SessionEntry,
@@ -390,7 +432,7 @@ export function wrapTerminalHooks(
 		approve: base.approve,
 		notify: base.notify,
 		get theme() {
-			return theme;
+			return headlessUi.theme;
 		},
 		onTerminalInput: () => () => {},
 		// No reply or transcript block to redraw, no pickable links.
@@ -420,8 +462,8 @@ export function wrapTerminalHooks(
 				clear(id);
 				return;
 			}
-			// A component factory draws in a terminal only (the SDK's built-in autoresearch
-			// extension sets one: pi-tui/src/apps/autoresearch-dashboard.ts updateWidget).
+			// A view factory draws in a terminal only (the SDK's built-in autoresearch
+			// extension sets one: pi-coding-agent/src/autoresearch/dashboard.tsx).
 			if (!Array.isArray(content)) return;
 			// Extensions color these lines with the terminal theme; the browser shows plain text.
 			const blocks = content.map((line): BrowserUiBlock => ({
@@ -440,8 +482,6 @@ export function wrapTerminalHooks(
 		pasteToEditor: () => {},
 		getEditorText: () => "",
 		addAutocompleteProvider: () => {},
-		setEditorComponent: () => {},
-		getEditorComponent: () => undefined,
 		// Browser theming is a user setting, not an extension channel.
 		getAllThemes: async () => [],
 		getTheme: async () => undefined,

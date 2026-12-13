@@ -9,6 +9,7 @@ import {
 	multiEditToolItem,
 	multiFilePatchToolItem,
 	runningEditToolItem,
+	runningSloppyEditToolItem,
 	streamingEditToolItem,
 	writeToolItem,
 } from "../../../fixtures/tools";
@@ -32,6 +33,10 @@ export default defineStory({
 		{
 			name: "Edit, streaming (args incomplete)",
 			render: () => <DiffToolCard item={streamingEditToolItem} />,
+		},
+		{
+			name: "Sloppy edit, running (file from the payload)",
+			render: () => <DiffToolCard item={runningSloppyEditToolItem} />,
 		},
 		{
 			name: "Hashline edit (diff from details)",

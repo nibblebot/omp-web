@@ -5,6 +5,7 @@ import { cleanupTempDirs, tempDir } from "#lib/testkit/temp-dir.testkit";
 import { AgentLifecycleManager } from "@oh-my-pi/pi-coding-agent/registry/agent-lifecycle";
 import { AgentRegistry, MAIN_AGENT_ID } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { FileSessionStorage } from "@oh-my-pi/pi-coding-agent/session/session-storage";
 import type { SessionEntry } from "../session-entry";
 import type { SubagentSnapshot } from "../subagent-mirror";
 import {
@@ -57,7 +58,11 @@ function makeEntry(snapshotStatus: SubagentSnapshot["status"] | undefined): Sess
 	const entry = {
 		session: {
 			sessionFile: root,
-			sessionManager: { getSessionId: () => "root-session" },
+			// The SDK reviver reads transcripts through the root's storage backend; the default is the file system.
+			sessionManager: {
+				getSessionId: () => "root-session",
+				getStorage: () => new FileSessionStorage(),
+			},
 		},
 		agentRegistry: new AgentRegistry(),
 		subagentSnapshots: snapshots,
@@ -223,7 +228,7 @@ describe("worker park and revive", () => {
 });
 
 /** A transcript carrying the persisted session contract the SDK needs to rebuild a subagent. */
-function resumableTranscript(cwd: string): string {
+function resumableTranscript(cwd: string, init: Record<string, unknown> = {}): string {
 	const timestamp = "2026-01-01T00:00:00.000Z";
 	return [
 		{ type: "session", version: 3, id: ID, timestamp, cwd },
@@ -234,6 +239,7 @@ function resumableTranscript(cwd: string): string {
 			agent: "explore",
 			systemPrompt: "You review diffs.",
 			tools: ["read"],
+			...init,
 		},
 	]
 		.map((line) => `${JSON.stringify(line)}\n`)
@@ -312,6 +318,21 @@ describe("aborted workers", () => {
 			unavailableReason: expect.stringMatching(/nonresumable/),
 		});
 		await expect(reviveWorker(entry, ID)).rejects.toThrow(/transcript cannot be resumed/);
+		expect(AgentRegistry.global().get(ID)?.status).toBe("aborted");
+	});
+
+	test("an aborted isolated worker is not revivable and carries the SDK's refusal", async () => {
+		await writeFile(childFile, resumableTranscript(dir, { isolated: true }));
+		adoptFinished();
+		await killAdopted();
+		const entry = makeEntry("completed");
+
+		expect((await listWorkers(entry))[0]).toMatchObject({
+			status: "aborted",
+			revivable: false,
+			unavailableReason: expect.stringMatching(/^worker cannot be resumed: it ran isolated/),
+		});
+		await expect(reviveWorker(entry, ID)).rejects.toThrow(/cannot be resumed: it ran isolated/);
 		expect(AgentRegistry.global().get(ID)?.status).toBe("aborted");
 	});
 });

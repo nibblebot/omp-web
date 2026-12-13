@@ -17,13 +17,16 @@ async function bootWith(modelFallbackMessage: string | undefined) {
 	const create = spyOn(sdk, "createAgentSession").mockImplementation((async () => ({
 		session: {
 			sessionFile: undefined,
-			settings: Settings.isolated({}),
+			// Cross-instance messaging off: the mesh would join the per-user daemon with this fake.
+			settings: Settings.isolated({ "task.crossInstance": false }),
 			subscribe: () => () => {},
 			getEnabledToolNames: () => [],
-			getMountedXdevToolNames: () => [],
+			getMountedToolCommandNames: () => [],
 			setPlanProposalHandler: () => {},
 			// createSession binds the agent mesh to the session, released on dispose.
 			addDisposer: () => {},
+			// createSession scopes extension widgets to the conversation (browser-ui.ts).
+			onBeforeSessionSwitchHooks: () => () => {},
 			getAllToolNames: () => [],
 			sessionManager: {
 				getSessionId: () => "boot-session",

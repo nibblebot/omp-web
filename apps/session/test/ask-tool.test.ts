@@ -1,12 +1,13 @@
 /**
  * Regression guard for the session's terminal-global bootstrap: the web host
  * runs the pinned SDK in-process with a browser UI context and no TUI, so
- * nothing else initializes pi-tui's theme singleton. apps/session/sdk-tui-globals.ts
- * (called once at boot by index.ts) does, and the ask tool is the case that
- * regressed: AskTool.execute reads theme.status.success for its "Done selecting"
- * row before it opens any dialog (uninitialized: `undefined is not an object
- * (evaluating 'theme.status')`), and its waiting notification writes OSC bytes
- * to stdout, which this session reserves for OMP_SESSION| contract lines.
+ * nothing else starts the SDK's theme service or silences its terminal
+ * notifications. apps/session/sdk-tui-globals.ts (called once at boot by
+ * index.ts) does, and the ask tool is the case that regressed: AskTool.execute
+ * reads the theme's symbols for its "Done selecting" row before it opens any
+ * dialog (SDK 19.0 failed the call with `undefined is not an object (evaluating
+ * 'theme.status')` before the theme loaded), and its waiting notification writes
+ * OSC bytes to stdout, which this session reserves for OMP_SESSION| contract lines.
  *
  * The ask tool's dialog must reach whichever browser is attached. Production
  * browsers ride the callback pair as virtual streams (apps/session/session-control.ts
@@ -20,21 +21,21 @@
  * ui_response dispatch.
  *
  * The same tool call then covers the form dialog's contract: the structured form on the
- * wire, the SDK's answer text and details, notes on chosen options, cancel, the timeout
- * submitting the defaults, an invalid answer, Stop, priming a late client, a message sent
- * instead of answering (the browsers' `ui_given` reports reach the model through the SDK's
- * `onAbandon`), and a collab guest walking the form.
+ * wire, the SDK's answer text and details, notes on chosen options, a `<booldeck>` deck,
+ * cancel, the timeout submitting the defaults, an invalid answer, Stop, priming a late
+ * client, a message sent instead of answering (the browsers' `ui_given` reports reach the
+ * model through the SDK's `onAbandon`), and a collab guest walking the form.
  *
- * initSdkTuiGlobals is idempotent and pi-tui's theme singleton has no reset, so
+ * initSdkTuiGlobals is idempotent and the SDK's theme service has no reset, so
  * each test calls it in its own setup; only the process globals this file owns
  * (PI_NOTIFICATIONS, the frame tap, its own consumer) are restored, in afterAll.
  */
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { Settings } from "@oh-my-pi/pi-coding-agent";
 import { AskTool } from "@oh-my-pi/pi-coding-agent/tools/ask";
-import { defaultFormData, formAnswers } from "@oh-my-pi/pi-tui/html-form/data";
-import { parseHtmlForm } from "@oh-my-pi/pi-tui/html-form/parse";
-import type { AskToolDetails } from "@oh-my-pi/pi-tui/tools/ask";
+import { defaultFormData, formAnswers } from "@oh-my-pi/pi-coding-agent/tools/html-form/data";
+import { parseHtmlForm } from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
+import type { AskToolDetails } from "@oh-my-pi/pi-coding-agent/tools/details/ask";
 import { formFields, type UiFormParams } from "#lib/wire/ask-form";
 import { initSdkTuiGlobals } from "../sdk-tui-globals";
 import {
@@ -201,9 +202,8 @@ async function runAskTool(
 	html = ASK_FORM_HTML,
 	steeringSignal?: AbortSignal,
 ): Promise<AskRun> {
-	// The session's boot call (index.ts): theme singleton + suppressed
-	// terminal notifications. Without it the tool call below throws with
-	// `undefined is not an object (evaluating 'theme.status')`.
+	// The session's boot call (index.ts): the theme service + suppressed
+	// terminal notifications.
 	initSdkTuiGlobals();
 
 	const session = {
@@ -499,6 +499,64 @@ describe("ask tool over the session's browser UI context", () => {
 			// formDialog itself: the data plus the notes, the shape the SDK's TUI dialog returns.
 			const result = await buildUiContext(entry).formDialog!(ASK_FORM_HTML);
 			expect(result).toEqual({ data: REDIS_DATA, notes });
+		});
+	});
+
+	test("a <booldeck> deck reaches the browser as radio groups, and its verdicts reach the model", async () => {
+		const deckHtml = `<form>
+  <booldeck yes="Fix" no="Ignore">
+    <card name="n_plus_one"><p>N+1 queries in /orders</p></card>
+    <card name="stale_badge"><p>Badge lags after logout</p></card>
+    <card name="flaky"><p>Flaky login test</p></card>
+  </booldeck>
+</form>`;
+		const deck = parseHtmlForm(deckHtml);
+		await withBrowserPresence({ localStream: true, callbackBrowsers: 0 }, async () => {
+			respond = () => ({
+				kind: "submit",
+				answers: [
+					{ kind: "choice", index: 0, checked: [0], notes: [{ option: 0, text: "this sprint" }] },
+					{ kind: "choice", index: 1, checked: [1] },
+					// Skip: the card is left out of the data.
+					{ kind: "choice", index: 2, checked: [2] },
+				],
+			});
+			const { texts, details } = await runAskTool(settings, deckHtml);
+
+			expect(methodsSeen).toEqual(["formDialog"]);
+			const fields = formFields(capturedForm!);
+			expect(
+				fields.map((f) => [
+					f.name,
+					f.question,
+					f.kind === "choice" && f.options.map((o) => o.label.map((s) => s.text).join("")),
+				]),
+			).toEqual([
+				["n_plus_one", "N+1 queries in /orders", ["Fix", "Ignore", "Skip"]],
+				["stale_badge", "Badge lags after logout", ["Fix", "Ignore", "Skip"]],
+				["flaky", "Flaky login test", ["Fix", "Ignore", "Skip"]],
+			]);
+
+			const data = { n_plus_one: true, stale_badge: false };
+			const notes = [
+				{
+					name: "n_plus_one",
+					question: "N+1 queries in /orders",
+					option: "Fix",
+					value: true,
+					text: "this sprint",
+				},
+			];
+			expect(details).toEqual({ answers: formAnswers(deck, data), notes });
+			expect(details?.answers.map((a) => a.answer)).toEqual(["Fix", "Ignore", ""]);
+			expect(texts).toEqual([
+				[
+					"User answers:",
+					JSON.stringify(data, null, 2),
+					"Option notes:",
+					"- N+1 queries in /orders: Fix [n_plus_one=true] — this sprint",
+				].join("\n"),
+			]);
 		});
 	});
 
@@ -841,6 +899,40 @@ describe("a collab guest answering the form", () => {
 					2,
 				)}`,
 			]);
+		});
+	});
+
+	test("walks a deck's cards as selects of their sides and Skip, as the SDK's guest walk does", async () => {
+		const deckHtml = `<form>
+  <booldeck yes="Fix" no="Ignore">
+    <card name="n_plus_one"><p>N+1 queries in /orders</p></card>
+    <card name="stale_badge" no="Keep"><p>Badge lags after logout</p></card>
+  </booldeck>
+</form>`;
+		await withBrowserPresence({ localStream: false, callbackBrowsers: 0 }, async () => {
+			const answers = ["Ignore", "Skip"];
+			const { adapter, drafts } = guest((_draft, i) => answers[i]);
+			entry.collab.adapter = adapter;
+
+			const { texts } = await runAskTool(settings, deckHtml);
+
+			expect(drafts).toEqual([
+				{
+					kind: "select",
+					title: "N+1 queries in /orders",
+					options: ["Fix", "Ignore", "Skip"],
+					initialIndex: 0,
+					selectionMarker: "radio",
+				},
+				{
+					kind: "select",
+					title: "Badge lags after logout",
+					options: ["Fix", "Keep", "Skip"],
+					initialIndex: 0,
+					selectionMarker: "radio",
+				},
+			]);
+			expect(texts).toEqual([`User answers:\n${JSON.stringify({ n_plus_one: false }, null, 2)}`]);
 		});
 	});
 

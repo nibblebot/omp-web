@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import type { ChatItem } from "../../state";
-import type { UsageLike } from "../../usage/usage";
+import type { UsageItem } from "@oh-my-pi/pi-coding-agent/modes/view-model/overlays/usage-row";
+import type { ChatItem, CompactionItem } from "../../state";
+import { formatTurnStamp, type UsageLike } from "../../usage/usage";
 import {
 	buildTurnMeta,
 	detectCacheInvalidation,
 	promptTimestamp,
 	turnElapsedMs,
+	usageRowText,
 } from "../../chat/turn-usage";
 
 function usage(over: Partial<UsageLike>): UsageLike {
@@ -125,5 +127,85 @@ describe("buildTurnMeta", () => {
 		const meta = buildTurnMeta(items, { turnTime: false, cacheMiss: true });
 		expect(meta.get(2)).toBeUndefined();
 		expect(meta.get(4)).toEqual({ cacheMissTokens: 6050 });
+	});
+
+	test("an applied compaction or a model change explains the next cold cache (SDK cacheMissExplainedAt)", () => {
+		const warm = usage({ cacheRead: 5000, input: 10 });
+		const cold = usage({ cacheWrite: 6000, input: 50 });
+		const compaction = (id: number, over: Partial<CompactionItem> = {}): ChatItem => ({
+			kind: "compaction",
+			id,
+			action: "compact",
+			skipped: false,
+			aborted: false,
+			willRetry: false,
+			...over,
+		});
+		const items: ChatItem[] = [
+			assistant(1, undefined, warm),
+			compaction(2),
+			assistant(3, undefined, cold),
+			assistant(4, undefined, warm),
+			compaction(5, { skipped: true }),
+			assistant(6, undefined, cold),
+			{ ...assistant(7, undefined, warm), model: "anthropic/opus" } as ChatItem,
+			{ ...assistant(8, undefined, cold), model: "openai/gpt" } as ChatItem,
+		];
+		const meta = buildTurnMeta(items, { turnTime: false, cacheMiss: true });
+		expect(meta.get(3)).toBeUndefined();
+		expect(meta.get(6)).toEqual({ cacheMissTokens: 6050 });
+		expect(meta.get(8)).toBeUndefined();
+	});
+});
+
+describe("usageRowText", () => {
+	const NOW = new Date(2026, 9, 21, 9, 0).getTime();
+	const reply = {
+		usage: usage({ input: 1200, output: 340, cacheRead: 5120, cacheWrite: 80 }),
+		ttft: 812,
+		duration: 4200,
+		completedAt: new Date(2026, 9, 20, 14, 32).getTime(),
+	};
+	// What the SDK's settings migration writes for the old token usage and turn time switches both on.
+	const migrated = new Set<UsageItem>([
+		"turn.time",
+		"turn.tokens",
+		"turn.cost",
+		"request.stamp",
+		"request.input",
+		"request.output",
+		"request.cache",
+		"request.ttft",
+		"request.rate",
+		"request.delta",
+	]);
+
+	test("the request items draw stamp, prompt-to-request time, tokens, cache, ttft and speed", () => {
+		expect(usageRowText(reply, migrated, 9200, NOW)).toBe(
+			`${formatTurnStamp(reply.completedAt, NOW)} · Δ 9.2s · ↑1.2k ↓340 · cache 5.1k/80 · ttft 0.8s · 81 tok/s`,
+		);
+	});
+
+	test("each item gates its own segment", () => {
+		expect(usageRowText(reply, new Set(["request.output"]), 9200, NOW)).toBe("↓340");
+		expect(usageRowText(reply, new Set(["request.delta", "request.input"]), 9200, NOW)).toBe(
+			"Δ 9.2s · ↑1.2k",
+		);
+		expect(usageRowText(reply, new Set(["request.delta"]), undefined, NOW)).toBeUndefined();
+		expect(
+			usageRowText({ ...reply, completedAt: undefined }, new Set(["request.stamp"]), 9200, NOW),
+		).toBeUndefined();
+	});
+
+	test("turn items, request duration and cost, and a reply without usage draw no row", () => {
+		const unshown = new Set<UsageItem>([
+			"turn.time",
+			"turn.tokens",
+			"turn.cost",
+			"request.duration",
+			"request.cost",
+		]);
+		expect(usageRowText(reply, unshown, 9200, NOW)).toBeUndefined();
+		expect(usageRowText({ ...reply, usage: undefined }, migrated, 9200, NOW)).toBeUndefined();
 	});
 });

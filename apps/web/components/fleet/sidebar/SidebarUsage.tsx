@@ -108,7 +108,7 @@ export const SidebarUsage: Component = () => {
 			refreshUsageReports();
 	});
 	// Auto-refresh only for a tab someone looks at; the clock's first tick after the tab returns finds a stale
-	// fetch and refreshes it.
+	// fetch and refreshes it. Nobody asked for this one, so it goes out as a background refresh.
 	createEffect(() => {
 		const at = state.usageRefreshedAt;
 		if (
@@ -117,7 +117,7 @@ export const SidebarUsage: Component = () => {
 			now() >= at + USAGE_AUTO_REFRESH_MS &&
 			isPageVisible()
 		)
-			untrack(refreshUsageReports);
+			untrack(() => refreshUsageReports({ background: true }));
 	});
 	/** Fraction of the countdown left: 1 just after a fetch settles, 0 while one is in flight. */
 	const remaining = () => {

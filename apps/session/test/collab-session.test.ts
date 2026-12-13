@@ -4,9 +4,12 @@
  * Hidden agent-authored steers remain coalesced away by the SDK.
  */
 import { describe, expect, test } from "bun:test";
-import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent";
+import { type AgentSessionEvent, Settings } from "@oh-my-pi/pi-coding-agent";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
-import { stripImagesFromMessage } from "@oh-my-pi/pi-coding-agent/session/messages";
+import {
+	stripImagesFromMessage,
+	USER_INTERRUPT_LABEL,
+} from "@oh-my-pi/pi-coding-agent/session/messages";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import type { SessionEntry } from "../session-entry";
 import { createCollabSession } from "../collab-session";
@@ -291,6 +294,95 @@ describe("collab port snapshot", () => {
 	});
 });
 
+describe("collab port guest controls", () => {
+	function portFor(session: object) {
+		const { broker } = stubBroker();
+		const collab = createCollabSession({
+			config: { idleTimeoutMs: 0 } as never,
+			agentDir: "",
+			authStorage: {} as never,
+			modelRegistry: {} as never,
+			settings: {} as never,
+			broker,
+		});
+		return collab.buildCollabPort({
+			handle: "s1",
+			cwd: "/tmp",
+			session,
+			eventBus: { on: () => () => {} },
+		} as unknown as SessionEntry);
+	}
+
+	test("a guest follow-up waits for the running turn; a plain guest prompt steers it", async () => {
+		const options: unknown[] = [];
+		const port = portFor({
+			promptCustomMessage: async (_message: unknown, promptOptions: unknown) => {
+				options.push(promptOptions);
+				return true;
+			},
+		});
+		await port.promptFromGuest("after this", undefined, "Bob", true);
+		await port.promptFromGuest("right now", undefined, "Bob", false);
+		expect(options).toEqual([
+			{ streamingBehavior: "followUp", queueChipText: "after this" },
+			{ streamingBehavior: "steer", queueChipText: "right now" },
+		]);
+	});
+
+	test("queue delivery interrupts only a running turn with queued input, detaching tools", async () => {
+		const aborts: unknown[] = [];
+		const session = {
+			isStreaming: true,
+			hasInterruptibleInput: false,
+			abort: async (options: unknown) => {
+				aborts.push(options);
+			},
+		};
+		const port = portFor(session);
+		expect(await port.deliverQueue()).toBe(false);
+		session.isStreaming = false;
+		session.hasInterruptibleInput = true;
+		expect(await port.deliverQueue()).toBe(false);
+		expect(aborts).toEqual([]);
+
+		session.isStreaming = true;
+		expect(await port.deliverQueue()).toBe(true);
+		expect(aborts).toEqual([
+			{ reason: USER_INTERRUPT_LABEL, deliverQueuedMessages: true, detachTools: true },
+		]);
+	});
+
+	test("a guest resume runs the session's own resume", async () => {
+		let resumes = 0;
+		const port = portFor({
+			resume: async () => {
+				resumes++;
+			},
+		});
+		await port.resume();
+		expect(resumes).toBe(1);
+	});
+
+	test("guest state reads the host's continue shortcuts and compaction/retry flags", () => {
+		const port = portFor({
+			settings: Settings.isolated({ "input.continueShortcuts": ["c"] }),
+			isCompacting: true,
+			isRetrying: false,
+		});
+		expect(port.getContinueShortcuts()).toEqual(["c"]);
+		expect(port.isCompacting()).toBe(true);
+		expect(port.isRetrying()).toBe(false);
+	});
+
+	test("getEntry reads the session tree, including entries guests never receive", () => {
+		const sessionManager = SessionManager.inMemory("/tmp");
+		const id = sessionManager.appendModeChange("plan");
+		const port = portFor({ sessionManager });
+		expect(port.getEntry(id)).toMatchObject({ type: "mode_change", id, mode: "plan" });
+		expect(port.getEntry("nope")).toBeUndefined();
+	});
+});
+
 describe("slash runtime MCP reauth wiring", () => {
 	function slashRuntimeFor(entry: Partial<SessionEntry>) {
 		const { broker } = stubBroker();
@@ -319,8 +411,10 @@ describe("slash runtime MCP reauth wiring", () => {
 				calls.push(`update:${JSON.stringify(next.headers)}`);
 				return undefined;
 			},
+			// The SDK reads success from the attempt's own connection, not from the link status alone.
 			reconnectServer: async (name: string, options: { manual?: boolean }) => {
 				calls.push(`reconnect:${name}:${options.manual}`);
+				return { name };
 			},
 			getConnectionStatus: () => "connected" as const,
 			getTools: () => tools,

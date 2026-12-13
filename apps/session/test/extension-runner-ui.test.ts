@@ -78,6 +78,10 @@ const terminalHooks: ExtensionFactory = (api) => {
 			hookRunDone.resolve();
 		})();
 	});
+	// Widgets belong to one conversation (SDK 19.4.10): an extension sets them again when the session moves to another.
+	api.on("session_switch", (_event, ctx) => {
+		ctx.ui.setWidget("probe", ["one", "two"]);
+	});
 };
 
 const unhandled: unknown[] = [];
@@ -149,7 +153,8 @@ beforeAll(async () => {
 			...options,
 			authStorage: undefined,
 			modelRegistry: undefined,
-			settings: sdk.Settings.isolated(),
+			// Cross-instance messaging off: a real session would join the per-user daemon's mesh.
+			settings: sdk.Settings.isolated({ "task.crossInstance": false }),
 			sessionManager: SessionManager.inMemory(cwd),
 			extensions: [probe, terminalHooks],
 			disableExtensionDiscovery: true,
@@ -218,7 +223,8 @@ describe("extension prompts in a web session", () => {
 
 		expect(created).toBe(true);
 		expect(entry.session.extensionRunner?.hasUI()).toBe(true);
-		expect(seen).toEqual([
+		// The incoming conversation's widget goes out too (terminalHooks sets it again on session_switch).
+		expect(seen.filter(({ method }) => method !== "browser_ui")).toEqual([
 			{ method: "confirm", params: { title: "Confirm on session_switch", message: "Proceed?" } },
 		]);
 		expect(outcomes).toEqual([{ event: "session_switch", answer: true }]);
@@ -253,6 +259,8 @@ describe("extension prompts in a web session", () => {
 
 	test("with a browser attached, status updates replace each other quietly and clear", async () => {
 		const errors = spyOn(console, "error");
+		// The widget the session changes above set again stays live for its browser.
+		const pendingBefore = entry.pendingUiRequests.size;
 		try {
 			await withBrowser(
 				() => undefined,
@@ -273,7 +281,7 @@ describe("extension prompts in a web session", () => {
 				params: expect.objectContaining({ payload: { blocks: [{ type: "text", text }] } }),
 			});
 			expect(seen).toEqual([status("1 open issue"), status("2 open issues")]);
-			expect(entry.pendingUiRequests.size).toBe(0);
+			expect(entry.pendingUiRequests.size).toBe(pendingBefore);
 			expect(errors).not.toHaveBeenCalled();
 		} finally {
 			errors.mockRestore();
@@ -306,8 +314,10 @@ function primeClient() {
 
 describe("extension status, working message and widgets kept for later clients", () => {
 	test("set at start with nobody attached, they reach the first client primed, and wait on no one", () => {
+		// The widget is the one the last session change's session_switch set again, so it comes last.
 		expect(primeClient()).toEqual([
 			shown("status:probe", "Indexing…"),
+			shown("working", "Working…"),
 			expect.objectContaining({
 				params: expect.objectContaining({
 					id: "widget:probe",
@@ -319,7 +329,6 @@ describe("extension status, working message and widgets kept for later clients",
 					}),
 				}),
 			}),
-			shown("working", "Working…"),
 		]);
 		// Live for that client to dismiss, yet no dialog: nothing blocks or holds idle exit.
 		expect(entry.pendingUiRequests.size).toBe(3);
@@ -440,5 +449,28 @@ describe("bars traced to the installed plugin that set them", () => {
 		expect(primeClient()).toContainEqual(shown("status:shared", "the extension's"));
 		ui.setStatus("shared", undefined);
 		expect(owners().map(([id]) => id)).not.toContain("status:shared");
+	});
+});
+
+describe("extension widgets belong to one conversation", () => {
+	const primedIds = () =>
+		primeClient().flatMap((frame) =>
+			frame.type === "ui_request" ? [buildBrowserUiParams(frame.params).id] : [],
+		);
+
+	test("a new conversation drops a widget nobody sets again and keeps statuses", async () => {
+		const ui = entry.session.extensionRunner!.getUIContext();
+		ui.setWidget("conversation", ["this conversation"]);
+		ui.setStatus("lasting", "kept");
+		expect(primeClient()).toContainEqual(shown("widget:conversation", "this conversation"));
+
+		expect(await entry.session.newSession()).toBe(true);
+
+		const ids = primedIds();
+		expect(ids).not.toContain("widget:conversation");
+		expect(ids).toContain("status:lasting");
+		// What the incoming conversation's session_switch hooks set survives the change.
+		expect(ids).toContain("widget:probe");
+		ui.setStatus("lasting", undefined);
 	});
 });

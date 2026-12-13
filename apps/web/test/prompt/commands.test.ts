@@ -1,11 +1,12 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { COMPACT_MODES as SDK_COMPACT_MODES } from "@oh-my-pi/pi-coding-agent/session/compaction/registry";
 import {
 	compactDispatch,
 	dispatchInput,
 	dumpDispatch,
 	exportDispatch,
 	exportRouteArgs,
-	handoffArgs,
+	handoffDispatch,
 	LOCAL_COMMANDS,
 	modelDispatch,
 	parseInput,
@@ -172,9 +173,21 @@ describe("session command parsing", () => {
 	});
 
 	test("/handoff joins free-text focus into one optional instructions arg", () => {
-		expect(handoffArgs("focus on the api layer")).toEqual(["focus on the api layer"]);
-		expect(handoffArgs("")).toEqual([undefined]);
-		expect(handoffArgs("   ")).toEqual([undefined]);
+		expect(handoffDispatch("focus on the api layer")).toEqual({
+			kind: "compact",
+			instructions: "focus on the api layer",
+		});
+		expect(handoffDispatch("")).toEqual({ kind: "compact" });
+		expect(handoffDispatch("   ")).toEqual({ kind: "compact" });
+	});
+
+	test("/handoff --local asks for the model-free brief instead of compacting", () => {
+		expect(handoffDispatch("--local")).toEqual({ kind: "local-brief" });
+		expect(handoffDispatch("  --local ")).toEqual({ kind: "local-brief" });
+		expect(handoffDispatch("--local and more")).toEqual({
+			kind: "compact",
+			instructions: "--local and more",
+		});
 	});
 });
 
@@ -250,6 +263,26 @@ describe("P0.2 argument-aware collision routes", () => {
 			mode: "handoff",
 			instructions: "focus on api",
 		});
+	});
+
+	test("/compact accepts every SDK mode and refuses focus exactly where the SDK does", () => {
+		for (const mode of SDK_COMPACT_MODES) {
+			expect(compactDispatch(mode.name)).toEqual({
+				kind: "run",
+				mode: mode.name,
+				instructions: undefined,
+			});
+			const withFocus = compactDispatch(`${mode.name} keep the api notes`);
+			if (mode.rejectsFocus) {
+				expect(withFocus.kind).toBe("usage");
+			} else {
+				expect(withFocus).toEqual({
+					kind: "run",
+					mode: mode.name,
+					instructions: "keep the api notes",
+				});
+			}
+		}
 	});
 
 	test("/dump bare/all/request/unknown", () => {
@@ -643,6 +676,31 @@ describe("feature-owned commands with arguments (INT-06)", () => {
 				'/skills status is terminal-only. Install or update skills with "omp skill status" in a terminal; turn skills on or off in the Extensions dialog.',
 		});
 		expect(posted.some((c) => c.type === "call" && c.method === "prompt")).toBe(false);
+	});
+
+	test("/skills learned and /skills forget point at the terminal UI, never at omp skill", () => {
+		connect();
+		FakeWebSocket.instances.at(-1)!.onopen?.();
+		for (const verb of ["learned", "forget"]) {
+			posted.length = 0;
+			dispatchInput(`/skills ${verb} pdf-tools`, undefined, "enter");
+			expect(state.items.at(-1)).toMatchObject({
+				kind: "notice",
+				message: `/skills ${verb} is terminal-only. Review or forget learned skills with /skills ${verb} in the omp terminal UI; turn skills on or off in the Extensions dialog.`,
+			});
+			expect(posted.some((c) => c.type === "call" && c.method === "prompt")).toBe(false);
+		}
+	});
+
+	test("/handoff --local goes to the agent's headless handler", () => {
+		connect();
+		FakeWebSocket.instances.at(-1)!.onopen?.();
+		posted.length = 0;
+		dispatchInput("/handoff --local", undefined, "enter");
+		expect(posted).toContainEqual(
+			expect.objectContaining({ type: "call", method: "prompt", args: ["/handoff --local"] }),
+		);
+		expect(posted.some((c) => c.type === "call" && c.method === "handoff")).toBe(false);
 	});
 
 	test("bare /mcp opens the Extensions dialog on the MCP tab", () => {

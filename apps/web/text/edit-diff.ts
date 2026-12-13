@@ -1,3 +1,4 @@
+import { patchInputPaths } from "@oh-my-pi/pi-utils/edit-input-paths";
 import { buildDiffRows, type DiffRow } from "./diff";
 
 /** One file's slice of a change: its rows are highlighted as one contiguous source per side. */
@@ -9,7 +10,7 @@ export interface DiffFile {
 
 /** One edit call's change as diff rows, with its +/- line counts. */
 export interface EditPreview {
-	/** Target file from the call args (or the result details); null when unknown. */
+	/** Target file from the call args, else the result details, else the payload's file headers; null when unknown. */
 	path: string | null;
 	/** Files the change touches: 1 for replacements, the patch's file count otherwise. */
 	files: number;
@@ -45,6 +46,24 @@ function pairOf(value: unknown): ReplacePair | null {
 function replacePairs(r: Record_): ReplacePair[] {
 	const list = Array.isArray(r.edits) ? r.edits : [r];
 	return list.map(pairOf).filter((p): p is ReplacePair => p !== null);
+}
+
+/**
+ * The files a freeform edit payload (`args.input`) names, each once, in order: sloppy `@@:open path`
+ * headers (the SDK's default `edit.mode` since 19.5.0) and apply_patch `*** Update File:` ones, read by
+ * the SDK's own header reader (pi-utils `edit-input-paths.ts`). A running call has no result details
+ * yet, so this is where its card finds its file. Empty for args without an `input` string.
+ */
+export function editInputPaths(args: unknown): string[] {
+	const input = asRecord(args)?.input;
+	return typeof input === "string" ? [...new Set(patchInputPaths(input))] : [];
+}
+
+/** The call's file: its `path` arg, else the result's (the file after a rename), else the payload's first. */
+function editPath(r: Record_ | null, d: Record_ | null): string | null {
+	if (typeof r?.path === "string") return r.path;
+	if (typeof d?.path === "string") return d.path;
+	return editInputPaths(r)[0] ?? null;
 }
 
 /** Compact hashline/patch diff rows: `+12|text`, `-12|text`, ` 12|text`; elisions are skipped. */
@@ -122,8 +141,7 @@ export function cheapEditStats(
 	const r = asRecord(args);
 	const d = asRecord(details);
 	const argPath = typeof r?.path === "string" ? r.path : undefined;
-	const detailPath = typeof d?.path === "string" ? d.path : undefined;
-	const path = argPath ?? detailPath ?? null;
+	const path = editPath(r, d);
 	if (name === "write") {
 		if (!r || typeof r.content !== "string") return undefined;
 		return { path, files: 1, added: lineCount(r.content), removed: 0 };
@@ -203,8 +221,7 @@ export function editPreview(name: string, args: unknown, details?: unknown): Edi
 	const r = asRecord(args);
 	const d = asRecord(details);
 	const argPath = typeof r?.path === "string" ? r.path : undefined;
-	const detailPath = typeof d?.path === "string" ? d.path : undefined;
-	const path = argPath ?? detailPath ?? null;
+	const path = editPath(r, d);
 
 	if (name === "write") {
 		if (!r || typeof r.content !== "string") return null;

@@ -37,6 +37,7 @@ describe("sanitizeBaselineConfig", () => {
 		const result = sanitizeBaselineConfig({
 			modelRoles: { default: "architect" },
 			retry: { maxRetries: 4, maxDelayMs: 2000 },
+			tier: { openai: "flex", devin: "priority" },
 			compaction: { thresholdPercent: 25, enabled: true },
 			bash: { patterns: ["allowed/one", "allowed/two"] },
 			theme: { dark: true },
@@ -46,6 +47,7 @@ describe("sanitizeBaselineConfig", () => {
 		expect(result).toEqual({
 			modelRoles: { default: "architect" },
 			retry: { maxRetries: 4, maxDelayMs: 2000 },
+			tier: { openai: "flex", devin: "priority" },
 			compaction: { thresholdPercent: 25, enabled: true },
 			bash: { patterns: ["allowed/one", "allowed/two"] },
 		});
@@ -610,33 +612,59 @@ temperature: 0.4
 
 	test("multi-var catalog provider resolves through any of its env names", async () => {
 		const volumeRoot = tempDir("omp-sb-vol-");
-		// moonshot's catalog entry carries [MOONSHOT_API_KEY, KIMI_API_KEY];
+		// huggingface's catalog entry carries [HUGGINGFACE_HUB_TOKEN, HF_TOKEN];
 		// injecting either alias must make the provider resolvable.
 		const sourcePath = writeRoleBaseline({
 			config: `modelRoles:
-  default: moonshot/kimi-k2.7
+  default: huggingface/deepseek-ai/DeepSeek-V3
 temperature: 0.4
 `,
 		});
 		const result = await seedSandboxBaseline(volumeRoot, {
 			env: {},
-			sandboxEnvKeys: ["KIMI_API_KEY"],
+			sandboxEnvKeys: ["HF_TOKEN"],
 			sourcePath,
 		});
 		expect(result.seeded).toBe(true);
 		const parsed = YAML.parse(
 			readFileSync(join(volumeRoot, ".home", "agent", "config.yml"), "utf8"),
 		) as Record<string, unknown>;
-		expect(parsed.modelRoles).toEqual({ default: "moonshot/kimi-k2.7" });
+		expect(parsed.modelRoles).toEqual({ default: "huggingface/deepseek-ai/DeepSeek-V3" });
 	});
+
+	test("KIMI_API_KEY credentials Kimi Code only; Moonshot needs MOONSHOT_API_KEY", async () => {
+		// The catalog split the alias: the Moonshot Open Platform reads only
+		// MOONSHOT_API_KEY and KIMI_API_KEY now means a Kimi Code key, so a
+		// sandbox carrying KIMI_API_KEY alone keeps only the kimi-code role.
+		const config = `modelRoles:
+  default: moonshot/kimi-k2.7
+  coding: kimi-code/k3-256k
+temperature: 0.4
+`;
+		const seed = async (sandboxEnvKeys: string[]) => {
+			const volumeRoot = tempDir("omp-sb-vol-");
+			const sourcePath = writeRoleBaseline({ config });
+			const result = await seedSandboxBaseline(volumeRoot, { env: {}, sandboxEnvKeys, sourcePath });
+			expect(result.seeded).toBe(true);
+			return YAML.parse(
+				readFileSync(join(volumeRoot, ".home", "agent", "config.yml"), "utf8"),
+			) as Record<string, unknown>;
+		};
+		expect((await seed(["KIMI_API_KEY"])).modelRoles).toEqual({ coding: "kimi-code/k3-256k" });
+		expect((await seed(["MOONSHOT_API_KEY", "KIMI_API_KEY"])).modelRoles).toEqual({
+			default: "moonshot/kimi-k2.7",
+			coding: "kimi-code/k3-256k",
+		});
+	});
+
 	test("injected auth broker makes OAuth-only catalog and models.yml providers resolvable", async () => {
 		const volumeRoot = tempDir("omp-sb-vol-");
-		// kimi-code is a catalog provider with no envVars (OAuth device flow);
+		// factory-droid is a catalog provider with no envVars (OAuth device flow);
 		// sso is a custom auth:"oauth" provider. Both resolve only via the
 		// broker, never via an env var.
 		const sourcePath = writeRoleBaseline({
 			config: `modelRoles:
-  default: kimi-code/k3-256k
+  default: factory-droid/claude-opus-4-6
   sso: sso/model-x
 temperature: 0.4
 `,
@@ -655,14 +683,40 @@ temperature: 0.4
 		const parsed = YAML.parse(
 			readFileSync(join(volumeRoot, ".home", "agent", "config.yml"), "utf8"),
 		) as Record<string, unknown>;
-		expect(parsed.modelRoles).toEqual({ default: "kimi-code/k3-256k", sso: "sso/model-x" });
+		expect(parsed.modelRoles).toEqual({
+			default: "factory-droid/claude-opus-4-6",
+			sso: "sso/model-x",
+		});
+	});
+
+	test("the broker never lends device-bound logins, so their roles drop", async () => {
+		const volumeRoot = tempDir("omp-sb-vol-");
+		// google-ai-ultra logins are bound to a key on the machine that signed in
+		// (`device-bound` in the SDK auth rules): the broker neither stores nor lends them.
+		const sourcePath = writeRoleBaseline({
+			config: `modelRoles:
+  default: factory-droid/claude-opus-4-6
+  plan: google-ai-ultra/gemini-4-neon
+temperature: 0.4
+`,
+		});
+		const result = await seedSandboxBaseline(volumeRoot, {
+			env: {},
+			sandboxEnvKeys: ["OMP_AUTH_BROKER_URL", "OMP_AUTH_BROKER_TOKEN"],
+			sourcePath,
+		});
+		expect(result.seeded).toBe(true);
+		const parsed = YAML.parse(
+			readFileSync(join(volumeRoot, ".home", "agent", "config.yml"), "utf8"),
+		) as Record<string, unknown>;
+		expect(parsed.modelRoles).toEqual({ default: "factory-droid/claude-opus-4-6" });
 	});
 
 	test("broker URL without the token does not count (SDK boot-errors on that pair)", async () => {
 		const volumeRoot = tempDir("omp-sb-vol-");
 		const sourcePath = writeRoleBaseline({
 			config: `modelRoles:
-  default: kimi-code/k3-256k
+  default: factory-droid/claude-opus-4-6
 temperature: 0.4
 `,
 		});

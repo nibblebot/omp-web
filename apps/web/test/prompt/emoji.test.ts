@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
 	getEmojiSuggestions,
 	tryEmojiInlineReplace,
-} from "@oh-my-pi/pi-tui/prompt/emoji-autocomplete";
+} from "@oh-my-pi/pi-coding-agent/autocomplete/emoji";
 import type * as EmojiModule from "../../prompt/emoji";
 import { emojiInlineReplace, emojiSuggestions, ensureEmojiTable } from "../../prompt/emoji";
 

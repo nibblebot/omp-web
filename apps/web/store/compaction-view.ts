@@ -20,12 +20,29 @@ export function isCompactionCancel(raw: unknown): boolean {
 }
 
 /**
+ * True for the SDK's ManualCompactionNoOpError texts ("Nothing to compact ...", "Nothing to shake",
+ * "Already compacted", "Conversation is changing; cannot compact"): nothing changed, which the
+ * terminal UI shows as a warning, not a failure (command-controller.ts `executeCompaction`).
+ */
+export function isCompactionNoOp(raw: unknown): boolean {
+	return /nothing to (compact|shake|hand off)|already compacted|conversation is changing/i.test(
+		failureText(raw),
+	);
+}
+
+/**
  * Turns a raw SDK/RPC compaction or handoff failure into one plain sentence.
  * Class prefixes ("ManualCompactionNoOpError: ", "Error: Error: ") never reach
  * the user; an unrecognized message keeps its own text, capitalized.
  */
 export function humanizeCompactionError(raw: unknown): string {
 	const msg = failureText(raw);
+	if (/nothing to compact with spotlight|nothing to shake/i.test(msg)) {
+		return "Nothing to trim. No tool output, images or thinking in the context are worth dropping.";
+	}
+	if (/nothing to compact with smolscan/i.test(msg)) {
+		return "Nothing to compact yet. Smolscan needs at least two turns.";
+	}
 	const nothing = /nothing to (compact|hand off)/i.exec(msg);
 	if (nothing) {
 		const verb = nothing[1]!.toLowerCase();
@@ -38,11 +55,20 @@ export function humanizeCompactionError(raw: unknown): string {
 	if (/already compacted/i.test(msg)) {
 		return "Nothing more to compact. The earlier messages are already summarized.";
 	}
+	if (/conversation is changing/i.test(msg)) {
+		return "The session is switching conversations. Compact again once it settles.";
+	}
 	if (/no model selected/i.test(msg)) {
 		return "No model is selected. Pick a model first; compaction summarizes with the active model.";
 	}
 	if (CANCELLED.test(msg)) return "Compaction was cancelled.";
 	if (/timed out/i.test(msg)) return "The session did not answer in time. Try again in a moment.";
+	if (/handoff input does not fit|leave no room for output/i.test(msg)) {
+		return "The session is too large for this model to write a handoff. Compact it first, or switch to a model with a larger context window.";
+	}
+	if (/model output ended incomplete/i.test(msg)) {
+		return "The model hit its output limit before the summary was finished. Try again, or try another method under Advanced.";
+	}
 	if (/exceeds the context budget|would not reduce|could not bring/i.test(msg)) {
 		return "Compaction could not shrink the context enough. Try another method under Advanced, or start a fresh session.";
 	}

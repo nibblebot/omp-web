@@ -7,7 +7,7 @@ import type {
 } from "#lib/wire/protocol";
 
 /** Thinking levels a role value can carry as a `:level` suffix (a model id may itself contain `:`). */
-const LEVEL_SUFFIX_RE = /^(.+):(off|minimal|low|medium|high|xhigh|max|auto)$/;
+const LEVEL_SUFFIX_RE = /^(.+):(off|minimal|low|medium|high|xhigh|max|persistent|auto)$/;
 
 /** Split `provider/id[:level]` into the model selector and its explicit thinking level. */
 export function splitRoleValue(value: string): { model: string; level?: string } {

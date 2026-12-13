@@ -13,7 +13,7 @@ import type {
 } from "#lib/wire/protocol";
 import { extractText, scanImages } from "#lib/wire/tool-result";
 import { bashCallBlocks, commandOf, pendingBashItem, runnableCalls } from "../chat/pending-call";
-import { promptTimestamp } from "../chat/turn-usage";
+import { answeringModel, promptTimestamp } from "../chat/turn-usage";
 import { abortedTools, toolResultStatus } from "../chat/tool-interrupt";
 import {
 	applyAsyncResults,
@@ -822,6 +822,7 @@ export function applyEvent(e: WireSessionEvent): void {
 					stopReason?: string;
 				};
 				if (meta.stopReason === "aborted") interruptAbortedTools();
+				const model = answeringModel(msg);
 				pushItem({
 					kind: "assistant",
 					id: nextId++,
@@ -832,6 +833,7 @@ export function applyEvent(e: WireSessionEvent): void {
 					...(meta.completedAt !== undefined ? { completedAt: meta.completedAt } : {}),
 					...(typeof msg.timestamp === "number" ? { timestamp: msg.timestamp } : {}),
 					...(meta.stopReason === "aborted" ? { interrupted: true } : {}),
+					...(model !== undefined ? { model } : {}),
 				});
 				settleLiveCalls(msg);
 				setState("live", "active", false);

@@ -2,7 +2,7 @@
  * The ask form's answer logic: the working state of every field, what each
  * contributes, the validation rules, and the answer sent for the whole form.
  *
- * The value and validation rules port the SDK's (`pi-tui/src/html-form/data.ts`:
+ * The value and validation rules port the SDK's (`pi-coding-agent/src/tools/html-form/data.ts`:
  * `choiceValue`, `textValue`, `fieldError`), which the session applies again to
  * the submitted answer, so what the browser accepts is what the session accepts.
  * Redefined here because the web client must not import the server package;

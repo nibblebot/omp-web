@@ -237,7 +237,8 @@ beforeAll(async () => {
 	}
 	fakeModel = startFakeModel();
 	// A real session reads the agent dir (auth storage, model catalog, session files); keep it off the real one.
-	const agentDir = fakeAgentDir();
+	// Cross-instance messaging starts off (the SDK default is on), so the mesh test can turn it on.
+	const agentDir = fakeAgentDir("task:\n  crossInstance: false\n");
 	setAgentDir(agentDir);
 	initSdkTuiGlobals();
 	project = tempDir("omp-mesh-project-");
@@ -328,7 +329,7 @@ describe("the agent mesh of the session's folder", () => {
 		"follows task.crossInstance: joined while on, with peers listed and messages delivered, left when off",
 		async () => {
 			const settings = entry!.session.settings;
-			// Off (the SDK default): this process is in no mesh.
+			// Off (as the agent dir configures it): this process is in no mesh.
 			expect(cfgTaskCrossInstance.get(settings)).toBe(false);
 			expect(agentMesh()).toBeUndefined();
 			peer = await startPeer(project);

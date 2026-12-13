@@ -1,6 +1,6 @@
 import { state, setState } from "../state";
 import { pushNotice } from "./chat";
-import { humanizeCompactionError, isCompactionCancel } from "./compaction-view";
+import { humanizeCompactionError, isCompactionCancel, isCompactionNoOp } from "./compaction-view";
 import { call, isSessionSwitchSupersession, MAINTENANCE_CALL_TIMEOUT_MS } from "./transport";
 
 export type CompactionModeName = "soft" | "remote" | "snapcompact" | "handoff";
@@ -69,7 +69,10 @@ export interface CompactionState {
 	snapshotPending: boolean;
 	active: boolean;
 }
-/** The dialog's methods, one per SDK compact mode (`COMPACT_MODES`, with the same `rejectsFocus` and `background`). */
+/**
+ * The dialog's methods: SDK compact modes (`COMPACT_MODES`), with the same `rejectsFocus` and
+ * `background`. The SDK's spotlight, shake and smolscan modes run through `/compact <mode>` only.
+ */
 export const COMPACTION_MODE_META = [
 	{
 		name: "soft",
@@ -360,25 +363,29 @@ export async function runHandoff(instructions?: string): Promise<HandoffOutcome>
 /**
  * One-shot manual compaction (`/compact`, Stats dialog "Compact now"): run it
  * through the gated `compactEx`, surfacing a refusal or failure as the
- * session error. The transcript resync the session broadcasts on success is
- * the success signal, so nothing is reported then.
+ * session error. A no-op (nothing to compact) is a warning notice, as the
+ * terminal UI shows it. The transcript resync the session broadcasts on
+ * success is the success signal, so nothing is reported then.
  */
 export async function runManualCompact(input: {
 	mode?: string;
 	instructions?: string;
 }): Promise<void> {
+	const fail = (raw: unknown) => {
+		const text = humanizeCompactionError(raw);
+		if (isCompactionNoOp(raw)) pushNotice("warning", text);
+		else setState("error", text);
+	};
 	try {
 		const outcome = (await call(
 			"compactEx",
 			[{ mode: input.mode, instructions: input.instructions }],
 			MAINTENANCE_CALL_TIMEOUT_MS,
 		)) as Outcome<unknown>;
-		if (!outcome.ok) {
-			setState("error", humanizeCompactionError(outcome.error ?? "Compaction returned no result."));
-		}
+		if (!outcome.ok) fail(outcome.error ?? "Compaction returned no result.");
 	} catch (error) {
 		if (isSessionSwitchSupersession(error)) return;
-		setState("error", humanizeCompactionError(error));
+		fail(error);
 	}
 }
 

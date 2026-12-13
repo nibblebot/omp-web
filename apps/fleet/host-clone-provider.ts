@@ -28,11 +28,18 @@
  * when the launcher ends this runtime records the exit for `inspect`
  * (`exitCode` and the last logged line, bwrap-identity.ts `writeExitRecord`,
  * which never recreates a deleted stateDir).
+ *
+ * With no sandbox nothing kills what the session leaves behind, and the SDK's
+ * per-user omp daemon (started by the agent mesh and other subsystems) lives in
+ * the clone home and outlives the session. Stop and delete therefore also prove
+ * the clone's own daemons gone, by identity, before they report success
+ * (`stopCloneDaemons`); bwrap's pid namespace and a kubernetes pod take theirs
+ * down with the sandbox.
  */
 
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import type { Subprocess } from "bun";
 import { FLEET_CALLBACK_ENV_KEYS, assertSecretEnv, buildSessionEnv } from "#lib/runtime/bwrap-args";
 import { buildFleetStdinPayload } from "#lib/runtime/fleet-stdin";
@@ -350,29 +357,160 @@ function inspect(request: ExecutableRequest): Response {
 	);
 }
 
+/** SIGTERM budget for a clone daemon's graceful shutdown, then the SIGKILL budget. */
+const DAEMON_TERM_PROOF_MS = 5_000;
+const DAEMON_KILL_PROOF_MS = 2_000;
+const DAEMON_PROOF_POLL_MS = 25;
+/** Rescans after a termination, for a daemon the ended runtime was still launching. */
+const DAEMON_SCAN_ROUNDS = 3;
+
+/** A clone daemon by identity: pid plus `/proc/<pid>/stat` start time, so a reused pid never matches. */
+interface CloneDaemon {
+	pid: number;
+	startTime: number;
+}
+
+/** The process environment as exec'd (`/proc/<pid>/environ`), or null when unreadable or gone. */
+function environOf(pid: number): Map<string, string> | null {
+	try {
+		const env = new Map<string, string>();
+		for (const entry of readFileSync(`/proc/${pid}/environ`, "utf8").split("\0")) {
+			const eq = entry.indexOf("=");
+			if (eq > 0) env.set(entry.slice(0, eq), entry.slice(eq + 1));
+		}
+		return env;
+	} catch {
+		return null;
+	}
+}
+
+function within(root: string, path: string): boolean {
+	const rel = relative(root, resolve(root, path));
+	return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+}
+
+/**
+ * The omp daemons this clone's session started: processes running the SDK's daemon worker whose
+ * `HOME` is the clone home and whose runtime dir the SDK resolves inside it (daemon/paths.ts
+ * `daemonDir`: `OMP_DAEMON_DIR`, else `run/daemon` under `XDG_STATE_HOME` or the home's config
+ * root). A daemon told to use a dir outside the home, or loopback TCP, may serve other sessions
+ * and is never this clone's to stop; the user's own daemon never has the clone home as `HOME`.
+ */
+function cloneDaemons(
+	homeDir: string,
+	protocol: { workerArg: string; dirEnv: string; tcpEnv: string },
+): CloneDaemon[] {
+	const found: CloneDaemon[] = [];
+	for (const name of readdirSync("/proc")) {
+		const pid = Number(name);
+		if (!Number.isSafeInteger(pid) || pid <= 1 || pid === process.pid) continue;
+		let argv: string[];
+		try {
+			argv = readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0");
+		} catch {
+			continue;
+		}
+		if (!argv.includes(protocol.workerArg)) continue;
+		const env = environOf(pid);
+		if (env === null || env.get("HOME") !== homeDir || env.has(protocol.tcpEnv)) continue;
+		const redirected = [protocol.dirEnv, "XDG_STATE_HOME"].some((key) => {
+			const value = env.get(key);
+			return value !== undefined && value !== "" && !within(homeDir, value);
+		});
+		if (redirected) continue;
+		const identity = procIdentity(pid);
+		if (identity === null || identity.state === "Z" || identity.state === "X") continue;
+		found.push({ pid, startTime: identity.startTime });
+	}
+	return found;
+}
+
+function daemonLive(daemon: CloneDaemon): boolean {
+	const identity = procIdentity(daemon.pid);
+	return (
+		identity !== null &&
+		identity.state !== "Z" &&
+		identity.state !== "X" &&
+		identity.startTime === daemon.startTime
+	);
+}
+
+/**
+ * Stop the omp daemons the clone's session started and PROVE them gone by identity. With
+ * `task.crossInstance` on (the SDK default) every session dials the per-user daemon
+ * (irc/mesh-link.ts), and the host clone's per-user daemon lives in the clone home: it leaves the
+ * session's process group (a double fork, daemon/client.ts `spawnDaemon`) and lingers for its idle
+ * grace, holding its store and lock inside the volume. SIGTERM is its supported stop (the daemon
+ * registers `shutdown` with postmortem, daemon/server.ts `startDaemonFromEnvironment`: units
+ * stopped, store closed, lock released); SIGKILL when it does not exit in time. The SDK's client
+ * resolves its daemon from this process's environment (daemon/paths.ts), so the fleet cannot dial
+ * a clone's daemon without redirecting its own. False when a daemon outlives SIGKILL.
+ */
+async function stopCloneDaemons(homeDir: string): Promise<boolean> {
+	// Lazy on purpose: the fleet's static load path must stay SDK-free (AGENTS.md).
+	const { DAEMON_DIR_ENV, DAEMON_TCP_ENV, DAEMON_WORKER_ARG } =
+		await import("@oh-my-pi/pi-coding-agent/daemon/protocol");
+	const protocol = { workerArg: DAEMON_WORKER_ARG, dirEnv: DAEMON_DIR_ENV, tcpEnv: DAEMON_TCP_ENV };
+	const terminate = async (
+		daemons: CloneDaemon[],
+		signal: NodeJS.Signals,
+		budgetMs: number,
+	): Promise<boolean> => {
+		for (const daemon of daemons) {
+			if (!daemonLive(daemon)) continue;
+			try {
+				process.kill(daemon.pid, signal);
+			} catch {
+				// Gone already: the proof below observes it.
+			}
+		}
+		const deadline = Date.now() + budgetMs;
+		for (;;) {
+			if (!daemons.some(daemonLive)) return true;
+			if (Date.now() >= deadline) return false;
+			await Bun.sleep(DAEMON_PROOF_POLL_MS);
+		}
+	};
+	for (let round = 0; round < DAEMON_SCAN_ROUNDS; round++) {
+		const daemons = cloneDaemons(homeDir, protocol);
+		if (daemons.length === 0) return true;
+		if (
+			!(await terminate(daemons, "SIGTERM", DAEMON_TERM_PROOF_MS)) &&
+			!(await terminate(daemons, "SIGKILL", DAEMON_KILL_PROOF_MS))
+		) {
+			return false;
+		}
+	}
+	return cloneDaemons(homeDir, protocol).length === 0;
+}
+
+/** Stop proves the runtime terminated, then the clone's own omp daemons (stopCloneDaemons). */
 async function stop(request: ExecutableRequest): Promise<Response> {
-	const { stateDir, workspaceId, generation } = request;
-	const record = readLaunchRecord(stateDir);
-	const handle = handleFor(workspaceId, generation, record);
-	if (!identityLive(record)) return okResponse(handle, "stopped"); // idempotent
+	const { stateDir, homeDir, workspaceId, generation } = request;
+	const handle = handleFor(workspaceId, generation, readLaunchRecord(stateDir));
 	if (!(await stopAndProve(stateDir, signalRuntimeGroup))) {
 		return errResponse("conflict", "could not prove the generation terminated", false);
 	}
-	return okResponse(handle, "stopped");
+	if (!(await stopCloneDaemons(homeDir))) {
+		return errResponse("conflict", "could not prove the clone's omp daemon terminated", false);
+	}
+	return okResponse(handle, "stopped"); // idempotent
 }
 
 async function deleteRuntime(request: ExecutableRequest): Promise<Response> {
-	const { stateDir, workspaceId, generation } = request;
+	const { stateDir, homeDir, workspaceId, generation } = request;
 	const handle = handleFor(workspaceId, generation, null);
-	if (!existsSync(stateDir)) return okResponse(handle, "missing"); // idempotent
-	const record = readLaunchRecord(stateDir);
-	if (
-		record !== null &&
-		identityLive(record) &&
-		!(await stopAndProve(stateDir, signalRuntimeGroup))
-	) {
+	if (!(await stopAndProve(stateDir, signalRuntimeGroup))) {
 		return errResponse("conflict", "delete: could not prove the generation terminated", false);
 	}
+	if (!(await stopCloneDaemons(homeDir))) {
+		return errResponse(
+			"conflict",
+			"delete: could not prove the clone's omp daemon terminated",
+			false,
+		);
+	}
+	if (!existsSync(stateDir)) return okResponse(handle, "missing"); // idempotent
 	rmSync(stateDir, { recursive: true, force: true });
 	return okResponse(handle, "missing");
 }

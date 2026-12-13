@@ -125,26 +125,100 @@ const sessionSettingsTabs: SettingsTab[] = [
 						type: "boolean",
 					}),
 					live({
-						path: "display.hideToolActivity",
-						label: "Hide Tool Activity",
-						description: "Hide model-initiated tool calls and results from the transcript",
-						value: false,
-						type: "boolean",
-					}),
-					live({
-						path: "display.showTokenUsage",
-						label: "Show Token Usage",
-						description: "Show per-turn token usage on assistant messages",
-						value: false,
-						type: "boolean",
-					}),
-					live({
-						path: "display.showTurnTime",
-						label: "Show Turn Time",
+						path: "display.toolActivity",
+						label: "Tool Activity",
 						description:
-							"Show the total prompt-to-yield time (including tool calls) on assistant message usage rows",
-						value: false,
+							"How model-initiated tool calls show in the transcript (concise draws one status row per call; the tool-output toggle opens the full card)",
+						value: "detailed",
+						type: "submenu",
+						options: [
+							{
+								value: "detailed",
+								label: "Detailed",
+								description: "Full tool cards with arguments and output previews",
+							},
+							{
+								value: "concise",
+								label: "Concise",
+								description:
+									"One row per call: time, status, tool and intent; no arguments or output",
+							},
+							{
+								value: "hidden",
+								label: "Hidden",
+								description: "Hide tool calls and results from the transcript",
+							},
+						],
+					}),
+					live({
+						path: "display.usage.enabled",
+						label: "Usage Lines",
+						description: "Show usage under assistant replies; Usage Items picks what they hold",
+						value: true,
 						type: "boolean",
+					}),
+					live({
+						path: "display.usage.items",
+						label: "Usage Items",
+						description:
+							"Turn items draw one line under the answer that ends a turn; request items draw a row under each request",
+						value: ["turn.time", "turn.tokens", "turn.cost"],
+						type: "multiselect",
+						options: [
+							{
+								value: "turn.time",
+								label: "Turn time",
+								description: "Prompt to yield, tool calls included",
+							},
+							{
+								value: "turn.tokens",
+								label: "Turn tokens",
+								description: "Prompt and output tokens of every request",
+							},
+							{ value: "turn.cost", label: "Turn cost" },
+							{
+								value: "request.stamp",
+								label: "Request time",
+								description: "When the request finished",
+							},
+							{
+								value: "request.delta",
+								label: "Request delta",
+								description: "Prompt to this request (Δ)",
+							},
+							{
+								value: "request.duration",
+								label: "Request duration",
+								description: "How long this API call took",
+							},
+							{
+								value: "request.input",
+								label: "Request input",
+								description: "Prompt tokens, cache writes included",
+							},
+							{ value: "request.output", label: "Request output" },
+							{
+								value: "request.cache",
+								label: "Request cache",
+								description: "Cache-read tokens",
+							},
+							{
+								value: "request.ttft",
+								label: "Request TTFT",
+								description: "Time to first token",
+							},
+							{
+								value: "request.rate",
+								label: "Request speed",
+								description: "Output tokens per second",
+							},
+							{
+								value: "request.cost",
+								label: "Request cost",
+								description: "What this API call cost",
+							},
+						],
+						ordered: false,
 					}),
 					live({
 						path: "display.cacheMissMarker",
@@ -184,10 +258,11 @@ const sessionSettingsTabs: SettingsTab[] = [
 						type: "boolean",
 					}),
 					live({
-						path: "images.autoResize",
-						label: "Auto-Resize Images",
-						description: "Resize large images to 2000x2000 max for better model compatibility",
-						value: true,
+						path: "images.noAutoResize",
+						label: "Keep Original Image Size",
+						description:
+							"Stop resizing large images to 1568px max for model compatibility: attached and @file images keep their original size, which a provider may reject. Images from extension before_agent_start payloads and custom messages stay capped either way. Images that extension context hooks add are not resized, except WebP a model cannot decode, which is re-encoded at full size when on.",
+						value: false,
 						type: "boolean",
 					}),
 					live({
@@ -546,7 +621,7 @@ const sessionSettingsTabs: SettingsTab[] = [
 						label: "Compaction Method Order",
 						description:
 							"Preferred fallback order for automatic context maintenance; unavailable or failed methods advance to the next choice",
-						value: ["remote", "snapcompact", "handoff", "shake", "soft"],
+						value: ["remote", "snapcompact", "handoff", "spotlight", "shake", "smolscan", "soft"],
 						type: "multiselect",
 						options: [
 							{
@@ -568,15 +643,28 @@ const sessionSettingsTabs: SettingsTab[] = [
 									"Generate a handoff document and continue from it as the compaction summary",
 							},
 							{
-								value: "soft",
-								label: "Soft compaction",
+								value: "spotlight",
+								label: "Spotlight",
 								description:
-									"Summarize in place with a compaction model without using server compaction",
+									"Rank conversation context against the followup query with Spotlight and progressively trim to budget",
 							},
 							{
 								value: "shake",
 								label: "Shake",
-								description: "Drop recoverable heavy content in place without an LLM call",
+								description:
+									"Progressively compact and elide recoverable heavy content in place without an LLM call",
+							},
+							{
+								value: "smolscan",
+								label: "Smolscan",
+								description:
+									"Have the @smol model scan the turn index, mark key turns verbatim, and deliver a grounded digest",
+							},
+							{
+								value: "soft",
+								label: "Soft compaction",
+								description:
+									"Summarize in place with a compaction model without using server compaction",
 							},
 						],
 						ordered: true,
@@ -687,10 +775,11 @@ const sessionSettingsTabs: SettingsTab[] = [
 					live({
 						path: "edit.mode",
 						label: "Edit Mode",
-						description: "Select the edit tool variant (replace, patch, hashline, or apply_patch)",
-						value: "hashline",
+						description:
+							"Select the edit tool variant (sloppy, replace, patch, hashline, or apply_patch); magic takes described changes that a fast model writes; none removes the edit tool and keeps bash enabled",
+						value: "sloppy",
 						type: "enum",
-						values: ["apply_patch", "hashline", "patch", "replace", "sloppy"],
+						values: ["apply_patch", "hashline", "patch", "replace", "sloppy", "magic", "none"],
 					}),
 					live({
 						path: "edit.fuzzyMatch",
@@ -762,14 +851,6 @@ const sessionSettingsTabs: SettingsTab[] = [
 						path: "bash.enabled",
 						label: "Bash",
 						description: "Enable the bash tool for shell command execution",
-						value: true,
-						type: "boolean",
-					}),
-					live({
-						path: "bash.autoBackground.enabled",
-						label: "Bash Auto-Background",
-						description:
-							"Automatically background long-running bash commands and deliver the result later",
 						value: true,
 						type: "boolean",
 					}),
@@ -932,8 +1013,8 @@ const sessionSettingsTabs: SettingsTab[] = [
 						path: "task.crossInstance",
 						label: "Cross-Instance Agent Messaging",
 						description:
-							"Let other omp instances in this folder read agent outputs and send messages that can wake agents",
-						value: false,
+							"Let other omp instances on this machine read agent outputs and send messages that can wake agents",
+						value: true,
 						type: "boolean",
 					}),
 					webRow("task.agentPrewalkAuto", {}),

@@ -4,8 +4,8 @@
  * in the TUI editor.
  *
  * The table mirrors `MAGIC_KEYWORDS` in `@oh-my-pi/pi-coding-agent`
- * `modes/magic-keywords.ts`, and the matching mirrors `@oh-my-pi/pi-tui`
- * `prompt/magic-keywords.ts`. The web bundle never imports the SDK at runtime;
+ * `modes/magic-keywords.ts`, and the matching mirrors its
+ * `session/magic-keywords.ts`. The web bundle never imports the SDK at runtime;
  * `test/prompt/magic-keywords.test.ts` guards both against drift.
  */
 import { maskNonProse } from "./prose-mask";

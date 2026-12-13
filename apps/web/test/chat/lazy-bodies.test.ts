@@ -69,6 +69,17 @@ describe("tool card bodies", () => {
 		setState("toolsExpanded", true);
 		expect(render(bashCall())).toContain("ZZ-BASH-NEEDLE");
 	});
+
+	test("Concise tool activity draws every card header-only, as Collapsed mode does", () => {
+		setState("settingValues", "display.toolActivity", "concise");
+		try {
+			expect(render(bashCall())).not.toContain("ZZ-BASH-NEEDLE");
+			setState("toolsExpanded", true);
+			expect(render(bashCall())).toContain("ZZ-BASH-NEEDLE");
+		} finally {
+			setState("settingValues", "display.toolActivity", undefined);
+		}
+	});
 });
 
 describe("JsonTree", () => {

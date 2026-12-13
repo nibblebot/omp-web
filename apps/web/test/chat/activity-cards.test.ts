@@ -7,7 +7,7 @@ import { buildWaitRuns, type WaitFoldOptions } from "../../chat/wait-runs";
 const SHOWN: WaitFoldOptions = {
 	hideThinking: false,
 	proseOnlyThinking: true,
-	showTokenUsage: false,
+	usageItems: new Set(),
 	turnMeta: new Map(),
 };
 

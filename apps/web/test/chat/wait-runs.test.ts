@@ -22,7 +22,8 @@ import {
 const SHOWN: WaitFoldOptions = {
 	hideThinking: false,
 	proseOnlyThinking: true,
-	showTokenUsage: false,
+	// The SDK default: turn facts only, which the web's usage row does not draw.
+	usageItems: new Set(["turn.time", "turn.tokens", "turn.cost"]),
 	turnMeta: new Map(),
 };
 
@@ -214,11 +215,19 @@ describe("run boundaries", () => {
 		expect(assistantShowsContent(thought, { ...SHOWN, hideThinking: true })).toBe(false);
 	});
 
-	test("a turn that draws a usage row ends the run only while token usage is shown", () => {
+	test("a turn that draws a usage row ends the run only while a request fact it has is selected", () => {
 		const [a, b] = [wait([job("x", "running")]), wait([job("x", "completed")])];
 		const metered = { ...assistant(), usage: USAGE } as ChatItem;
 		expect(groups([a, metered, b])).toEqual([[a.id, b.id]]);
-		expect(groups([a, metered, b], { ...SHOWN, showTokenUsage: true })).toEqual([[a.id], [b.id]]);
+		expect(groups([a, metered, b], { ...SHOWN, usageItems: new Set() })).toEqual([[a.id, b.id]]);
+		// A delta without a measured turn time draws nothing.
+		expect(groups([a, metered, b], { ...SHOWN, usageItems: new Set(["request.delta"]) })).toEqual([
+			[a.id, b.id],
+		]);
+		expect(groups([a, metered, b], { ...SHOWN, usageItems: new Set(["request.input"]) })).toEqual([
+			[a.id],
+			[b.id],
+		]);
 	});
 
 	test("a turn that draws a cache-miss marker ends the run", () => {

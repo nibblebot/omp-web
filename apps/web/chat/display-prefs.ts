@@ -1,3 +1,5 @@
+import type { ToolActivityMode } from "@oh-my-pi/pi-coding-agent/modes/settings";
+import type { UsageItem } from "@oh-my-pi/pi-coding-agent/modes/view-model/overlays/usage-row";
 import { settingValue } from "../store/settings";
 
 /**
@@ -19,12 +21,27 @@ export const hideThinkingBlock = (): boolean => flag("hideThinkingBlock", false)
 export const expandThinkingBlocks = (): boolean => flag("expandThinkingBlocks", false);
 /** proseOnlyThinking: elide fenced code in thinking with an ellipsis. */
 export const proseOnlyThinking = (): boolean => flag("proseOnlyThinking", true);
-/** display.hideToolActivity: hide model-initiated tool calls and results. */
-export const hideToolActivity = (): boolean => flag("display.hideToolActivity", false);
-/** display.showTokenUsage: per-turn usage row under assistant messages. */
-export const showTokenUsage = (): boolean => flag("display.showTokenUsage", false);
-/** display.showTurnTime: prompt-to-completion time on the usage row. */
-export const showTurnTime = (): boolean => flag("display.showTurnTime", false);
+/** display.toolActivity: how model-initiated tool calls show (`detailed` full cards, `concise` one row per call, `hidden` none). */
+export const toolActivity = (): ToolActivityMode => {
+	const v = settingValue<string>("display.toolActivity");
+	return v === "concise" || v === "hidden" ? v : "detailed";
+};
+/** display.toolActivity `hidden`: no model-initiated tool call or result draws. */
+export const toolActivityHidden = (): boolean => toolActivity() === "hidden";
+
+/** The SDK's display.usage.items default (DEFAULT_USAGE_ITEMS, modes/view-model/overlays/usage-row.ts). */
+const DEFAULT_USAGE_ITEMS: readonly UsageItem[] = ["turn.time", "turn.tokens", "turn.cost"];
+const NO_USAGE_ITEMS: ReadonlySet<UsageItem> = new Set();
+/**
+ * display.usage.items while display.usage.enabled is on, else none: the usage facts replies show
+ * (the SDK's `usageItems`, modes/settings.ts). The web draws the `request.*` facts its usage row
+ * has (turn-usage.ts `usageRowText`).
+ */
+export const usageItems = (): ReadonlySet<UsageItem> => {
+	if (!flag("display.usage.enabled", true)) return NO_USAGE_ITEMS;
+	const v = settingValue<UsageItem[]>("display.usage.items");
+	return new Set(Array.isArray(v) ? v : DEFAULT_USAGE_ITEMS);
+};
 /** display.cacheMissMarker: divider after a turn that lost the prompt cache. */
 export const cacheMissMarker = (): boolean => flag("display.cacheMissMarker", false);
 /** display.shellVisualization: offer the execution visualization on bash cards (the TUI draws bash calls as it by default). */

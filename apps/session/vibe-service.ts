@@ -9,7 +9,7 @@ import type {
 	VibeToolDetails,
 	VibeSendOutcome,
 	VibeKillOutcome,
-} from "@oh-my-pi/pi-tui/tools/vibe";
+} from "@oh-my-pi/pi-coding-agent/tools/details/vibe";
 import type { SessionEntry } from "./session-entry";
 
 // Minimal VibeParentSession over the live AgentSession: owner scope (ownerId +
@@ -128,7 +128,7 @@ async function exitDirector(entry: SessionEntry): Promise<number> {
 	const previousTools = directorState(entry).previousTools ?? persistedPreviousTools(entry);
 	if (!previousTools) throw new Error("Persisted Vibe mode is missing its previous toolset");
 	let killed = 0;
-	await entry.session.runModeExitTeardown(async () => {
+	await entry.session.withQueueDrainPaused(async () => {
 		if (entry.session.isStreaming) await entry.session.abort();
 		killed = await VibeSessionRegistry.global().killAll(parentSession(entry));
 		await entry.session.deactivateVibeTools(previousTools);

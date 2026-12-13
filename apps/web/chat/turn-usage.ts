@@ -1,15 +1,50 @@
+import type { UsageItem } from "@oh-my-pi/pi-coding-agent/modes/view-model/overlays/usage-row";
 import type { ChatItem } from "../state";
-import type { UsageLike } from "../usage/usage";
+import {
+	buildUsageRow,
+	formatDurationMs,
+	formatTurnStamp,
+	formatUsageRow,
+	type UsageLike,
+} from "../usage/usage";
 
 /** Minimum prefix the previous turn must have READ from cache before a collapse counts as an invalidation (pi-tui cache-invalidation-marker.ts). */
 const MIN_CACHE_FOOTPRINT = 2048;
 
 /** Per-assistant display metadata derived from neighbouring transcript items. */
 export interface TurnMeta {
-	/** Prompt-to-completion wall time in ms (display.showTurnTime), when both ends are stamped. */
+	/** Prompt-to-completion wall time in ms (the usage row's `request.delta`), when both ends are stamped. */
 	turnMs?: number;
 	/** Prompt tokens re-processed after the cache went cold (display.cacheMissMarker). */
 	cacheMissTokens?: number;
+}
+
+/**
+ * The usage row under an assistant item: the `request.*` facts of `items` (display.usage.items)
+ * the web draws, in the TUI's order (ui/overlays/panels/usage-row.tsx): `request.stamp` (when the
+ * request completed), `request.delta` (prompt to this request, `turnMs`), then tokens, cache, ttft
+ * and throughput. Undefined when the item reported no usage or none of them shows. `nowMs` only
+ * picks whether the stamp names the year.
+ */
+export function usageRowText(
+	item: Pick<
+		Extract<ChatItem, { kind: "assistant" }>,
+		"usage" | "ttft" | "duration" | "completedAt"
+	>,
+	items: ReadonlySet<UsageItem>,
+	turnMs: number | undefined,
+	nowMs: number,
+): string | undefined {
+	const row = buildUsageRow(item.usage, item.ttft, item.duration);
+	if (!row) return undefined;
+	const parts = [
+		items.has("request.stamp") && item.completedAt !== undefined
+			? formatTurnStamp(item.completedAt, nowMs)
+			: "",
+		items.has("request.delta") && turnMs !== undefined ? `Δ ${formatDurationMs(turnMs)}` : "",
+		formatUsageRow(row, items),
+	].filter((part) => part !== "");
+	return parts.length > 0 ? parts.join(" · ") : undefined;
 }
 
 /**
@@ -47,6 +82,11 @@ export function turnElapsedMs(
  * Only the requested derivations run, so callers with both toggles off pay
  * nothing. A user item anchors the turn; the cache baseline is the latest
  * assistant turn that carried any prompt tokens (cache read/write/input).
+ * As the SDK's `cacheMissExplainedAt` (session/session-context.ts), a cold
+ * cache that has a reason gets no marker: the first answer after an applied
+ * compaction, and an answer from another model than the one before it. The
+ * transcript holds no model_change or plan-mode entries, so those resets the
+ * SDK also counts stay unseen here.
  */
 export function buildTurnMeta(
 	items: readonly ChatItem[],
@@ -56,19 +96,30 @@ export function buildTurnMeta(
 	if (!want.turnTime && !want.cacheMiss) return meta;
 	let turnStartedAt: number | undefined;
 	let lastUsage: UsageLike | undefined;
+	let pendingReset = false;
+	let lastModel: string | undefined;
 	for (const item of items) {
 		if (item.kind === "user") {
 			turnStartedAt = item.timestamp;
 			continue;
 		}
+		if (item.kind === "compaction") {
+			if (!item.skipped && !item.aborted && item.errorMessage === undefined) pendingReset = true;
+			continue;
+		}
 		if (item.kind !== "assistant") continue;
+		const modelChanged =
+			lastModel !== undefined && item.model !== undefined && item.model !== lastModel;
+		if (item.model !== undefined) lastModel = item.model;
+		const explained = pendingReset || modelChanged;
+		pendingReset = false;
 		const entry: TurnMeta = {};
 		if (want.turnTime) {
 			const ms = turnElapsedMs(turnStartedAt, item.completedAt);
 			if (ms !== undefined) entry.turnMs = ms;
 		}
 		if (item.usage) {
-			if (want.cacheMiss) {
+			if (want.cacheMiss && !explained) {
 				const miss = detectCacheInvalidation(lastUsage, item.usage);
 				if (miss !== undefined) entry.cacheMissTokens = miss;
 			}
@@ -78,6 +129,13 @@ export function buildTurnMeta(
 		if (entry.turnMs !== undefined || entry.cacheMissTokens !== undefined) meta.set(item.id, entry);
 	}
 	return meta;
+}
+
+/** `provider/model` of an assistant message (the item's `model`); undefined when either part is missing. */
+export function answeringModel(msg: { provider?: unknown; model?: unknown }): string | undefined {
+	return typeof msg.provider === "string" && typeof msg.model === "string"
+		? `${msg.provider}/${msg.model}`
+		: undefined;
 }
 
 /**

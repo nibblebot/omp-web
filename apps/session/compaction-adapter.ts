@@ -2,23 +2,29 @@ import { sendsImageInputOnWire } from "@oh-my-pi/pi-ai/providers/vision-guard";
 import type { CompactionResult } from "@oh-my-pi/pi-agent-core/compaction";
 import type { CompactOptions } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
-import type { CompactMode } from "@oh-my-pi/pi-coding-agent/session/compact-modes";
-import { findCompactMode } from "@oh-my-pi/pi-coding-agent/session/compact-modes";
-import type { ShakeMode, ShakeResult } from "@oh-my-pi/pi-coding-agent/session/shake-types";
-import { formatShakeSummary } from "@oh-my-pi/pi-coding-agent/session/shake-types";
-import { cfgCompaction } from "@oh-my-pi/pi-coding-agent/session/context-settings";
+import { completedCompactionMethod } from "@oh-my-pi/pi-coding-agent/session/compaction/presentation";
 import {
+	COMPACT_MODES,
 	canUseRemoteCompaction,
+	findCompactMode,
 	resolveMethodSettings,
-} from "@oh-my-pi/pi-coding-agent/session/compaction-methods";
+} from "@oh-my-pi/pi-coding-agent/session/compaction/registry";
+import type {
+	CompactMode,
+	ShakeMode,
+	ShakeResult,
+} from "@oh-my-pi/pi-coding-agent/session/compaction/types";
+import { formatShakeSummary } from "@oh-my-pi/pi-coding-agent/session/compaction/types";
+import { cfgCompaction } from "@oh-my-pi/pi-coding-agent/session/context-settings";
 
 /**
  * G13 explicit compaction + context maintenance (server-side domain adapter).
  *
  * Pure domain helpers + thin SDK execution wrappers. No wire imports: this
  * module never touches lib/wire, apps/session/methods.ts, or client delivery.
- * It reuses the installed SDK 19.0.0 behavior (compact-modes grammar,
- * CompactOptions, shake types, wire-vision gate) instead of reimplementing it.
+ * It reuses the installed SDK 19.6.0 behavior (the compaction registry's
+ * `/compact` mode grammar, CompactOptions, shake types, the completed-method
+ * presentation, wire-vision gate) instead of reimplementing it.
  */
 
 // ---------------------------------------------------------------------------
@@ -109,7 +115,7 @@ export function eligibilityFor(
 	if (!def) {
 		return {
 			eligible: false,
-			reason: `unsupported compaction mode "${mode}" (expected soft, remote, snapcompact, or handoff)`,
+			reason: `unsupported compaction mode "${mode}" (expected ${COMPACT_MODES.map(({ name }) => name).join(", ")})`,
 		};
 	}
 	const refusal = sharedRefusal(ctx);
@@ -185,7 +191,7 @@ export function classifyCompactionError(err: unknown): {
 	if (/cancel|abort/i.test(haystack)) {
 		return { error: message || "cancelled", failureKind: "cancelled" };
 	}
-	if (/nothing to compact|already compacted|no-op|noop/i.test(message)) {
+	if (/nothing to compact|nothing to shake|already compacted|no-op|noop/i.test(message)) {
 		// An explicit no-op refusal (ManualCompactionNoOpError): surfaced as a
 		// failure, never rewritten into a success.
 		return { error: message, failureKind: "invalid_request" };
@@ -194,7 +200,7 @@ export function classifyCompactionError(err: unknown): {
 		return { error: message, failureKind: "invalid_request" };
 	}
 	if (
-		/no model selected|cannot run|text-only|no configured compaction method|exceeds the context budget|would not reduce|could not bring/i.test(
+		/no model selected|cannot run|text-only|no configured compaction method|exceeds the context budget|would not reduce|could not bring|requires stencil auth|requires a configured @smol model|no api key available/i.test(
 			message,
 		)
 	) {
@@ -258,7 +264,7 @@ export function compactionRequestRefusal(
 	const def = args.mode === undefined ? undefined : findCompactMode(args.mode);
 	if (args.mode !== undefined && !def) return `unsupported compaction mode "${args.mode}"`;
 	if (def?.rejectsFocus && args.instructions?.trim()) {
-		return `/compact ${def.name} does not take focus instructions (it archives history without an LLM summary).`;
+		return `/compact ${def.name} does not take focus instructions.`;
 	}
 	return undefined;
 }
@@ -299,12 +305,9 @@ export async function executeCompaction(
 		};
 		if (typeof result?.tokensBefore === "number") shaped.tokensBefore = result.tokensBefore;
 		const after = sampleContextTokens(session);
-		const committed = session.sessionManager
-			.getBranch()
-			.findLast((entry) => entry.type === "compaction");
-		if (committed && "method" in committed && typeof committed.method === "string") {
-			shaped.appliedMethod = committed.method;
-		}
+		// Spotlight and shake passes commit no compaction entry, so the run's own result names the method.
+		const applied = completedCompactionMethod(result, def?.name);
+		if (typeof applied === "string") shaped.appliedMethod = applied;
 		if (after !== undefined) shaped.tokensAfterEstimate = after;
 		return { ok: true, data: shaped };
 	} catch (err) {
@@ -487,6 +490,7 @@ export function sessionEligibilityContext(session: AgentSession): CompactionElig
 }
 
 export interface CompactionSnapshot {
+	/** One verdict per SDK `/compact` mode (`COMPACT_MODES`). */
 	eligibility: Record<CompactMode, CompactionEligibility>;
 	context: { usedTokens: number; contextWindow: number } | null;
 	autoCompactionEnabled: boolean;
@@ -499,12 +503,9 @@ export interface CompactionSnapshot {
 export function compactionSnapshot(session: AgentSession): CompactionSnapshot {
 	const ctx = sessionEligibilityContext(session);
 	const breakdown = session.getContextBreakdown();
-	const eligibility: Record<CompactMode, CompactionEligibility> = {
-		soft: eligibilityFor("soft", ctx),
-		remote: eligibilityFor("remote", ctx),
-		snapcompact: eligibilityFor("snapcompact", ctx),
-		handoff: eligibilityFor("handoff", ctx),
-	};
+	const eligibility = Object.fromEntries(
+		COMPACT_MODES.map(({ name }) => [name, eligibilityFor(name, ctx)]),
+	) as Record<CompactMode, CompactionEligibility>;
 	return {
 		eligibility,
 		context: breakdown

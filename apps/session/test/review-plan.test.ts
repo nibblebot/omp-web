@@ -30,6 +30,8 @@ async function fixture() {
 		proposal: null as Proposal | null,
 		prompts: [] as string[],
 		messages: [] as Array<{ options: unknown }>,
+		restoredTools: [] as string[][],
+		referenceSent: false,
 	};
 	const session = {
 		sessionManager: {
@@ -51,9 +53,9 @@ async function fixture() {
 			},
 			flush: async () => undefined,
 		},
-		getEnabledToolNames: () => ["read"],
-		getMountedXdevToolNames: () => [],
-		getAllToolNames: () => ["read"],
+		getEnabledToolNames: () => ["todo"],
+		getMountedToolCommandNames: () => [],
+		getAllToolNames: () => ["read", "todo"],
 		setPlanProposalHandler: (handler: Proposal | null) => {
 			runtime.proposal = handler;
 		},
@@ -71,8 +73,13 @@ async function fixture() {
 		hasAdmittedSubmission: false,
 		hasPostPromptWork: false,
 		getRoleModelCycle: () => undefined,
-		runModeExitTeardown: async (action: () => Promise<void>) => action(),
-		restoreNonMCPToolPresentation: async () => undefined,
+		withQueueDrainPaused: async (action: () => Promise<void>) => action(),
+		restoreNonMCPToolPresentation: async (enabled: string[]) => {
+			runtime.restoredTools.push(enabled);
+		},
+		markPlanReferenceSent: () => {
+			runtime.referenceSent = true;
+		},
 		applyRoleModel: async () => undefined,
 		resetSessionContext: async () => undefined,
 		setPlanReferencePath: () => undefined,
@@ -118,7 +125,15 @@ describe("plan review lifecycle", () => {
 		await methods.planDecide!(entry, [
 			{ reviewId: review.reviewId, version: review.version, decision: "approve" },
 		]);
+		// The SDK's approved-plan directive: the plan inline, the durable path, todo guidance with `todo` on.
+		expect(runtime.prompts[0]).toContain("Plan approved.");
 		expect(runtime.prompts[0]).toContain("# Plan");
+		expect(runtime.prompts[0]).toContain(`<plan path="${join(entry.cwd, "PLAN.md")}">`);
+		expect(runtime.prompts[0]).toContain("initialize todo tracking with `todo`");
+		// It carries the plan, so the session does not inject its plan reference beside it.
+		expect(runtime.referenceSent).toBe(true);
+		// Execution keeps `read`, so the durable plan stays reachable.
+		expect(runtime.restoredTools).toEqual([["todo", "read"]]);
 		expect(runtime.planState).toBeUndefined();
 		expect(planReviewWaiting(entry)).toBe(false);
 		// SDK 18.18.6+ restores the plan reference on reload only from this record.

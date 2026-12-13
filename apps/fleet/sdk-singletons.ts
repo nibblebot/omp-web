@@ -53,18 +53,33 @@ export function ensureSettings(): Promise<Settings> {
  * failed creation is not cached, so the next caller retries. A browser request
  * waits on it, so an unreachable auth broker fails at once rather than hold the
  * request for the SDK's 30 s startup retry (its default for non-interactive hosts).
+ * Like the SDK CLI, the storage then follows the global auth settings for the
+ * life of the process: `usage.refreshInterval`, `auth.accountPolicies` and
+ * `retry.usageReservePct`, `auth.unpausedProviders`, and `auth.broker.*` edits.
  */
 export function ensureModelRegistry(): Promise<SdkModelRegistry> {
 	if (modelRegistryInit === null) {
 		const init = (async (): Promise<SdkModelRegistry> => {
 			// Settings come first: the registry reads `disabledProviders` while it loads, when it registers LiteLLM usage providers (SDK 18.18.7).
-			const [{ discoverAuthStorage, ModelRegistry }, { getAgentDir }, settings] = await Promise.all(
-				[import("@oh-my-pi/pi-coding-agent"), import("@oh-my-pi/pi-utils"), ensureSettings()],
-			);
+			const [
+				{ discoverAuthStorage, ModelRegistry },
+				{ createAuthStorageSettingsSync },
+				{ getAgentDir },
+				settings,
+			] = await Promise.all([
+				import("@oh-my-pi/pi-coding-agent"),
+				import("@oh-my-pi/pi-coding-agent/session/auth-broker-config"),
+				import("@oh-my-pi/pi-utils"),
+				ensureSettings(),
+			]);
 			const authStorage = await discoverAuthStorage(getAgentDir(), {
 				retryUnreachableBroker: false,
 			});
-			return { authStorage, registry: new ModelRegistry(authStorage, undefined, { settings }) };
+			const registry = new ModelRegistry(authStorage, undefined, { settings });
+			// The same live link the SDK CLI starts (main.ts); without it the storage keeps the
+			// defaults it opened with, e.g. the 5-minute usage refresh whatever `usage.refreshInterval` says.
+			createAuthStorageSettingsSync(settings, authStorage, registry);
+			return { authStorage, registry };
 		})();
 		modelRegistryInit = init;
 		init.catch(() => {

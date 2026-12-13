@@ -25,6 +25,9 @@ class RecordingGoalController {
 	async endSessionChange(options?: { detachedRun?: boolean }): Promise<void> {
 		log.push(`endSessionChange:${options?.detachedRun === true}`);
 	}
+	async settled(): Promise<void> {
+		log.push("settled");
+	}
 }
 
 mock.module("@oh-my-pi/pi-coding-agent/modes/rpc/rpc-goal", () => ({
@@ -35,9 +38,15 @@ mock.module("@oh-my-pi/pi-coding-agent/modes/rpc/rpc-goal", () => ({
 const { createWebMethods } = await import("../methods");
 const { getAutonomyAdapter } = await import("../autonomy-adapter");
 
+/** Outcome of the stub's next switchSession: switched, refused by a hook, or thrown mid-run. */
+type SwitchOutcome = "switch" | "cancel" | "throw";
+
 /** A session stub whose transcript id and branch follow the switches the rows perform. */
-function stubEntry(sessionId: string): { entry: SessionEntry; state: { id: string } } {
-	const state = { id: sessionId };
+function stubEntry(sessionId: string): {
+	entry: SessionEntry;
+	state: { id: string; switchOutcome: SwitchOutcome; streaming: boolean };
+} {
+	const state = { id: sessionId, switchOutcome: "switch" as SwitchOutcome, streaming: false };
 	// Each transcript owns its own branch: a record written to one must not appear in another.
 	const branches = new Map<string, unknown[]>();
 	const branch = (): unknown[] => {
@@ -64,7 +73,10 @@ function stubEntry(sessionId: string): { entry: SessionEntry; state: { id: strin
 			flush: async () => {},
 		},
 		subscribe: () => () => {},
-		isStreaming: false,
+		subscribeRunState: () => () => {},
+		get isStreaming() {
+			return state.streaming;
+		},
 		isCompacting: false,
 		isBashRunning: false,
 		isEvalRunning: false,
@@ -79,7 +91,7 @@ function stubEntry(sessionId: string): { entry: SessionEntry; state: { id: strin
 		setPlanModeState: () => {},
 		clearQueue: () => ({ steering: [], followUp: [] }),
 		getEnabledToolNames: () => [],
-		getMountedXdevToolNames: () => [],
+		getMountedToolCommandNames: () => [],
 		getAllToolNames: () => [],
 		setPlanProposalHandler: () => {},
 		abort: async () => {
@@ -92,6 +104,8 @@ function stubEntry(sessionId: string): { entry: SessionEntry; state: { id: strin
 		},
 		switchSession: async (target: string) => {
 			log.push(`switchSession:${target}`);
+			if (state.switchOutcome === "throw") throw new Error("switch failed");
+			if (state.switchOutcome === "cancel") return false;
 			state.id = target;
 			return true;
 		},
@@ -138,20 +152,56 @@ describe("autonomy hooks at the web rows", () => {
 		expect(log).toEqual(["stopForHostAbort", "abort"]);
 	});
 
-	test("switching sessions brackets the transcript change with begin and end", async () => {
+	test("switching sessions brackets the transcript change and answers once the goal settles", async () => {
 		const { entry } = stubEntry("s-old");
 		await methodsTable().switchSession!(entry, ["/tmp/s-new.jsonl"]);
 		expect(log).toEqual([
 			"beginSessionChange",
 			"switchSession:/tmp/s-new.jsonl",
 			"endSessionChange:true",
+			"settled",
 		]);
+	});
+
+	test("a switch a hook cancels detaches no run", async () => {
+		const { entry, state } = stubEntry("s-old");
+		state.switchOutcome = "cancel";
+		await methodsTable().switchSession!(entry, ["/tmp/s-new.jsonl"]);
+		expect(log).toEqual([
+			"beginSessionChange",
+			"switchSession:/tmp/s-new.jsonl",
+			"endSessionChange:false",
+			"settled",
+		]);
+	});
+
+	test("a switch that throws detaches the run only when no turn streams any more", async () => {
+		const { entry, state } = stubEntry("s-old");
+		state.switchOutcome = "throw";
+		state.streaming = true;
+		await expect(methodsTable().switchSession!(entry, ["/tmp/s-new.jsonl"])).rejects.toThrow(
+			"switch failed",
+		);
+		expect(log.slice(-2)).toEqual(["endSessionChange:false", "settled"]);
+
+		log.length = 0;
+		state.streaming = false;
+		await expect(methodsTable().switchSession!(entry, ["/tmp/s-new.jsonl"])).rejects.toThrow(
+			"switch failed",
+		);
+		expect(log.slice(-2)).toEqual(["endSessionChange:true", "settled"]);
 	});
 
 	test("a new session stops the run, then brackets the transcript change", async () => {
 		const { entry } = stubEntry("s-old");
 		await methodsTable().newSession!(entry, []);
-		expect(log).toEqual(["abort", "beginSessionChange", "newSession", "endSessionChange:true"]);
+		expect(log).toEqual([
+			"abort",
+			"beginSessionChange",
+			"newSession",
+			"endSessionChange:true",
+			"settled",
+		]);
 	});
 });
 

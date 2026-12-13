@@ -1,5 +1,5 @@
 /**
- * Pure emoji composer logic ported from the TUI (pi-tui emoji-autocomplete):
+ * Pure emoji composer logic ported from the TUI (pi-coding-agent autocomplete/emoji):
  * `:name` suggestions, `:name:` shortcode replace, and emoticon replace.
  * The shortcode table is loaded lazily so it stays out of the main bundle.
  */
@@ -22,11 +22,12 @@ let loading: Promise<void> | null = null;
 export function ensureEmojiTable(): Promise<void> {
 	// Dynamic import is deliberate: it splits the JSON into its own chunk so the
 	// main web bundle never carries the shortcode table.
-	loading ??= import("../../../node_modules/@oh-my-pi/pi-tui/src/prompt/data/emojis.json").then(
-		(m) => {
-			buckets = m.default as unknown as Buckets;
-		},
-	);
+	loading ??=
+		import("../../../node_modules/@oh-my-pi/pi-coding-agent/src/autocomplete/data/emojis.json").then(
+			(m) => {
+				buckets = m.default as unknown as Buckets;
+			},
+		);
 	return loading;
 }
 

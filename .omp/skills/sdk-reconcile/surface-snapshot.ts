@@ -142,7 +142,11 @@ async function snapshot(root: string): Promise<Snapshot> {
 		root,
 		"@oh-my-pi/pi-coding-agent/config/settings-ui",
 	);
-	const { SETTING_TABS } = await importFromRoot(root, "@oh-my-pi/pi-tui/overlays/settings-defs");
+	// SDK 19.6 moved the tab list from pi-tui into pi-coding-agent; a base snapshot still needs the old path.
+	const { SETTING_TABS } = await importFromRoot(
+		root,
+		"@oh-my-pi/pi-coding-agent/config/settings-defs",
+	).catch(() => importFromRoot(root, "@oh-my-pi/pi-tui/overlays/settings-defs"));
 	const { BUILTIN_SLASH_COMMANDS_INTERNAL } = await importFromRoot(
 		root,
 		"@oh-my-pi/pi-coding-agent/slash-commands/builtin-registry",

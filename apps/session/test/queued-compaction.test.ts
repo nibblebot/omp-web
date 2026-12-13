@@ -27,6 +27,7 @@ mock.module("@oh-my-pi/pi-coding-agent/modes/rpc/rpc-goal", () => ({
 		stopForHostAbort(): void {}
 		async beginSessionChange(): Promise<void> {}
 		async endSessionChange(_options?: { detachedRun?: boolean }): Promise<void> {}
+		async settled(): Promise<void> {}
 	},
 }));
 // Dynamic imports: they must follow the mock above, which a static import would hoist past.
@@ -160,6 +161,7 @@ function harness(): Harness {
 			sessionManager.buildSessionContext({ transcript: true, ...options }),
 		agent: {
 			peekLiveSteeredMessages: () => [],
+			peekDeliveringMessages: () => [],
 			peekSteeringQueue: () => [],
 			peekFollowUpQueue: () => [],
 		},

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import type { UsageReport } from "@oh-my-pi/pi-ai";
 import { connect, setState, state } from "../../state";
 import { refreshUsageReports, setSidebarUsage } from "../../state";
 import {
@@ -150,6 +151,42 @@ describe("usage store slice", () => {
 
 		expect(state.usageError).toBeNull();
 		expect(state.usageReports).toEqual([]);
+	});
+
+	test("a background refresh asks the fleet to skip on-demand probes", async () => {
+		const requests = stubFetch(() => ({ status: 200, body: reportsFixture() }));
+
+		refreshUsageReports({ background: true });
+		await settle();
+
+		expect(requests).toEqual([{ url: "/ctl/usage?background=1", method: "GET" }]);
+		expect(state.usageReports).toEqual(reportsFixture());
+	});
+
+	test("a provider a background answer skips keeps its previous report in place; a foreground answer replaces all", async () => {
+		const report = (provider: string, fetchedAt: number) =>
+			({ provider, fetchedAt, notes: [], limits: [] }) as unknown as UsageReport;
+		setState("usageReports", [
+			report("anthropic", 1),
+			report("google-ai-ultra", 1),
+			report("openai", 1),
+		]);
+		let body = [report("anthropic", 2), report("openai", 2), report("zai", 2)];
+		stubFetch(() => ({ status: 200, body }));
+
+		refreshUsageReports({ background: true });
+		await settle();
+		expect(state.usageReports).toEqual([
+			report("anthropic", 2),
+			report("google-ai-ultra", 1),
+			report("openai", 2),
+			report("zai", 2),
+		]);
+
+		body = [report("anthropic", 3)];
+		refreshUsageReports();
+		await settle();
+		expect(state.usageReports).toEqual([report("anthropic", 3)]);
 	});
 
 	test("sidebarUsage defaults on and respects a saved false", () => {

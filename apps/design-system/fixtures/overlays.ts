@@ -230,11 +230,12 @@ export const settingsModel: SettingsModel = {
 					name: "Images",
 					items: [
 						{
-							path: "images.autoResize",
-							label: "Auto-resize images",
-							description: "Downscale large images to 2000px before sending them to the model.",
+							path: "images.noAutoResize",
+							label: "Keep Original Image Size",
+							description:
+								"Stop resizing large images to 1568px max for model compatibility: attached and @file images keep their original size, which a provider may reject.",
 							type: "boolean",
-							value: true,
+							value: false,
 							changed: false,
 						},
 						{
@@ -302,6 +303,7 @@ const firstPartyCompat: ResolvedAnthropicCompat = {
 	supportsTurnScopedSystem: true,
 	supportsMidConversationToolChanges: true,
 	supportsPerMessageEffort: true,
+	supportsThinkingDisplayUpdates: false,
 	supportsThinkingBindingControls: true,
 	supportsBetweenToolsThinking: true,
 	supportsForcedToolChoice: true,

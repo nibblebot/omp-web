@@ -1063,7 +1063,12 @@ export const loginProviders: LoginProviderRow[] = [
 	{ id: "anthropic", name: "Anthropic", available: true, authenticated: true },
 	{ id: "openai-codex", name: "OpenAI Codex", available: true, authenticated: false },
 	{ id: "github-copilot", name: "GitHub Copilot", available: true, authenticated: false },
-	{ id: "google-gemini-cli", name: "Google Gemini CLI", available: false, authenticated: false },
+	{
+		id: "antigravity-cli",
+		name: "Antigravity CLI (Gemini, Claude, GPT-OSS) (at your own risk)",
+		available: false,
+		authenticated: false,
+	},
 	{ id: "kiro", name: "Kiro", available: true, authenticated: false },
 ];
 
@@ -1099,7 +1104,7 @@ export const loginApiKeyPrompt: NonNullable<AppState["loginCodeRequest"]> = {
 export const loginRiskPrompt: NonNullable<AppState["loginCodeRequest"]> = {
 	requestId: "login_4",
 	title:
-		'⚠ Google Antigravity (Gemini, Claude, GPT-OSS): use at your own risk\n\nGoogle\'s Antigravity terms do not allow signing in from third-party tools like omp, and Google has suspended accounts that did. If you depend on this Google account, use GEMINI_API_KEY (AI Studio) or google-vertex instead.\n\nType "yes" to accept the risk and continue',
+		'⚠ Antigravity CLI (Gemini, Claude, GPT-OSS): use at your own risk\n\nGoogle explicitly supports ACP-compatible editors, but its guidance on third-party coding agents is inconsistent. This provider uses the official agy CLI over ACP with your Antigravity login.\n\nType "yes" to accept the risk and continue',
 	placeholder: "yes",
 	riskAcknowledgement: true,
 };

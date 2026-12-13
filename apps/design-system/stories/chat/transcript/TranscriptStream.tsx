@@ -348,6 +348,20 @@ export default defineStory({
 			),
 		},
 		{
+			name: "Session: tool activity concise",
+			description:
+				"The SDK's Tool Activity set to Concise (one row per call in the TUI) with tool cards Expanded: every call draws header-only, as Collapsed does. A click or Ctrl+O opens one; the running call stays open.",
+			seed: () => {
+				seedToolRuns({ toolCards: "expanded" });
+				setState("settingValues", { "display.toolActivity": "concise" });
+			},
+			render: () => (
+				<div class="ds-frame ds-frame-tall ds-frame-column">
+					<TranscriptStream items={state.items} variant="session" />
+				</div>
+			),
+		},
+		{
 			name: "Session: tool cards consolidated",
 			description:
 				"Tool cards Consolidated: each run of consecutive calls is one summary row. The first run folds the reasoning of the message before it (its text stays); the second run's running call shows under its row until it finishes. A click opens a run to header-only cards.",

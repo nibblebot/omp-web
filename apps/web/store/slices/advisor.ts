@@ -2,7 +2,7 @@
 // and the message parser core event handlers call, so state.ts and chat.ts
 // never import the advisor UI or actions.
 
-import type { AdvisorNote } from "@oh-my-pi/pi-tui/chat/messages";
+import type { AdvisorNote } from "@oh-my-pi/pi-coding-agent/session/transcript/messages";
 
 /** `customType` of the advisor's card message. */
 export const ADVISOR_TYPE = "advisor";
@@ -13,8 +13,8 @@ export type AdvisorItem = { kind: "advisor"; id: number; notes: AdvisorNote[] };
 /**
  * Notes of an advisor card message (`role: "custom"`, `customType: "advisor"`,
  * `details.notes`), or null for any other message. Mirrors the TUI's
- * ui-helpers branch: only `display` messages render, and a card with missing
- * details still renders (zero notes).
+ * custom-message branch (`modes/interactive/messages.tsx`): only `display`
+ * messages render, and a card with missing details still renders (zero notes).
  */
 export function advisorNotesOf(message: unknown): AdvisorNote[] | null {
 	const m = message as {

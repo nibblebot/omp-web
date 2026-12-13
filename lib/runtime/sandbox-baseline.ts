@@ -312,7 +312,7 @@ function sanitizeProvider(
 function resolvableModelsProviders(
 	sanitized: Record<string, unknown>,
 	sandboxEnvKeys: ReadonlySet<string>,
-	brokerEnabled: boolean,
+	brokerLends: (providerId: string) => boolean,
 ): Set<string> {
 	const resolvable = new Set<string>();
 	const providers = sanitized.providers;
@@ -323,7 +323,7 @@ function resolvableModelsProviders(
 		// files; they resolve only when the sandbox borrows them from an
 		// auth broker (OMP_AUTH_BROKER_URL/TOKEN injected).
 		if (providerValue.auth === "oauth") {
-			if (brokerEnabled) resolvable.add(providerId);
+			if (brokerLends(providerId)) resolvable.add(providerId);
 			continue;
 		}
 		if (providerValue.auth === "none") {
@@ -529,8 +529,13 @@ const BROKER_ENV_KEYS = ["OMP_AUTH_BROKER_URL", "OMP_AUTH_BROKER_TOKEN"] as cons
 interface CatalogEnvInfo {
 	/** Catalog provider id → env var names that can credential it directly. */
 	readonly envVarsById: ReadonlyMap<string, readonly string[]>;
-	/** Every catalog provider id (broker mode credentials any of them). */
+	/** Every catalog provider id (broker mode credentials any of them but the device-bound ones). */
 	readonly allIds: readonly string[];
+	/**
+	 * Providers whose logins are bound to a key on the machine that signed in
+	 * (`device-bound`): the auth broker neither stores nor lends them.
+	 */
+	readonly deviceBoundIds: ReadonlySet<string>;
 }
 
 /**
@@ -538,9 +543,9 @@ interface CatalogEnvInfo {
  * and the env names the sandbox carries. Custom providers (from the
  * sanitized models.yml) resolve per {@link resolvableModelsProviders};
  * catalog providers resolve when ANY of their catalog env vars is among
- * the carried keys, or unconditionally when the sandbox borrows
- * credentials from an auth broker. `catalog` is undefined when the lazy
- * catalog import failed, in which case catalog providers never resolve.
+ * the carried keys, or when the sandbox borrows credentials from an auth
+ * broker and the provider is not device-bound. `catalog` is undefined when
+ * the lazy catalog import failed, in which case catalog providers never resolve.
  */
 function resolvableProvidersForRoles(
 	sanitizedModels: Record<string, unknown>,
@@ -548,14 +553,15 @@ function resolvableProvidersForRoles(
 	catalog: CatalogEnvInfo | undefined,
 ): Set<string> {
 	const brokerEnabled = BROKER_ENV_KEYS.every((name) => sandboxEnvKeys.has(name));
-	const resolvable = resolvableModelsProviders(sanitizedModels, sandboxEnvKeys, brokerEnabled);
+	const brokerLends = (providerId: string) =>
+		brokerEnabled && catalog?.deviceBoundIds.has(providerId) !== true;
+	const resolvable = resolvableModelsProviders(sanitizedModels, sandboxEnvKeys, brokerLends);
 	if (catalog !== undefined) {
-		if (brokerEnabled) {
-			for (const providerId of catalog.allIds) resolvable.add(providerId);
-		} else {
-			for (const [providerId, envNames] of catalog.envVarsById) {
-				if (envNames.some((name) => sandboxEnvKeys.has(name))) resolvable.add(providerId);
-			}
+		for (const [providerId, envNames] of catalog.envVarsById) {
+			if (envNames.some((name) => sandboxEnvKeys.has(name))) resolvable.add(providerId);
+		}
+		for (const providerId of catalog.allIds) {
+			if (brokerLends(providerId)) resolvable.add(providerId);
 		}
 	}
 	return resolvable;
@@ -564,9 +570,11 @@ function resolvableProvidersForRoles(
 /**
  * Lazily load the SDK provider catalog's env-var table (provider id → the
  * env var names that can credential it; multi-var providers like
- * moonshot's [MOONSHOT_API_KEY, KIMI_API_KEY] keep every alias) plus the
- * full id list for broker mode. Returns undefined when the catalog is not
- * importable (the role filter then degrades to custom providers only).
+ * huggingface's [HUGGINGFACE_HUB_TOKEN, HF_TOKEN] keep every alias), the
+ * full id list for broker mode, and the device-bound ids the broker never
+ * lends (the SDK's own list: pi-ai auth-broker/hybrid-store.ts). Returns
+ * undefined when the catalog is not importable (the role filter then
+ * degrades to custom providers only).
  */
 async function loadCatalogEnvInfo(): Promise<CatalogEnvInfo | undefined> {
 	try {
@@ -576,7 +584,10 @@ async function loadCatalogEnvInfo(): Promise<CatalogEnvInfo | undefined> {
 		// `CATALOG_PROVIDERS` array with `providerEntries()`, which lives behind
 		// the package's `compat/providers` subpath (the root entry does not
 		// re-export it and carries no env-var table).
-		const { providerEntries } = await import("@oh-my-pi/pi-catalog/compat/providers");
+		const [{ providerEntries }, { authProviders }] = await Promise.all([
+			import("@oh-my-pi/pi-catalog/compat/providers"),
+			import("@oh-my-pi/pi-catalog/compat/auth"),
+		]);
 		const envVarsById = new Map<string, readonly string[]>();
 		const allIds: string[] = [];
 		for (const provider of Object.values(providerEntries())) {
@@ -585,7 +596,12 @@ async function loadCatalogEnvInfo(): Promise<CatalogEnvInfo | undefined> {
 				envVarsById.set(provider.id, provider.envVars);
 			}
 		}
-		return { envVarsById, allIds };
+		const deviceBoundIds = new Set(
+			authProviders()
+				.filter((policy) => policy.deviceBound === true)
+				.map((policy) => policy.id),
+		);
+		return { envVarsById, allIds, deviceBoundIds };
 	} catch {
 		return undefined;
 	}

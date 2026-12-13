@@ -96,13 +96,14 @@ export function createFleetSettings(options: FleetSettingsOptions = {}): FleetSe
 
 	async function getModel(): Promise<SettingsModel> {
 		const settings = await ensureSettings();
-		const [{ getAvailableThemes }, { buildSettingsModel }] = await Promise.all([
+		const [{ getAvailableThemesWithPaths }, { buildSettingsModel }] = await Promise.all([
 			import("@oh-my-pi/pi-coding-agent"),
 			import("#lib/sdk-settings/settings-model"),
 		]);
 		// Resolve providers + themes once per build; the session slice is
 		// static for the fleet (no attached session to query).
-		const [models, themes] = await Promise.all([getProviders(), getAvailableThemes()]);
+		const [models, themeInfos] = await Promise.all([getProviders(), getAvailableThemesWithPaths()]);
+		const themes = themeInfos.map((theme) => theme.name);
 		const fallbackSession: SettingsSession = {
 			// No live session: no session thinking levels, so submenuOptions offers
 			// the schema's declared options (auto, minimal ... max).

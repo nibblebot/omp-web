@@ -10,7 +10,9 @@
  * markdown: a `Breaking-change sections: ...` line (versions whose sections
  * carry a "Breaking Changes" heading), an `Entries: ...` line with per-category
  * entry counts across all packages, then one `# <package>` block per package,
- * newest section first.
+ * newest section first. A package whose CHANGELOG.md was trimmed past --from
+ * and links an archived copy ("Older entries are archived in [..](<GitHub blob>)")
+ * has the missing sections fetched from that archive.
  *
  * An entry is a top-level list item (`- ` or `* ` at column 0) plus its
  * indented continuation lines; its category is the `### <Heading>` it sits
@@ -179,9 +181,38 @@ for (const name of names) {
 	}
 	packages.push({ name, installed, to, hasChangelog: true });
 	// Split on "## [x.y.z]" headings; "## [Unreleased]" never matches the version pattern.
-	const sections = readFileSync(changelog, "utf8").split(/^(?=## \[\d+\.\d+\.\d+\])/m);
+	const versionOf = (section: string) => /^## \[(\d+\.\d+\.\d+)\]/.exec(section)?.[1];
+	const archiveLink =
+		/Older entries are archived in \[[^\]]*\]\((https:\/\/github\.com\/[^)\s]+)\)/;
+	let text = readFileSync(changelog, "utf8");
+	const sections = text.split(/^(?=## \[\d+\.\d+\.\d+\])/m);
+	const seen = new Set(sections.map(versionOf));
+	// Upstream trims old sections into an archived copy ("Older entries are archived in [..](<blob url>)"),
+	// and an archive may link an older one. Follow the chain until it reaches back to --from.
+	for (;;) {
+		const oldest = [...seen].filter((v) => v !== undefined).sort(compare)[0];
+		const archive = archiveLink.exec(text)?.[1];
+		if (archive === undefined || oldest === undefined || compare(oldest, from) <= 0) break;
+		const raw = archive.replace(
+			/^https:\/\/github\.com\/([^/]+)\/([^/]+)\/blob\//,
+			"https://raw.githubusercontent.com/$1/$2/",
+		);
+		const response = await fetch(raw);
+		if (!response.ok) {
+			console.error(`${name}: archived changelog ${raw} answered ${response.status}`);
+			process.exit(1);
+		}
+		text = await response.text();
+		for (const section of text.split(/^(?=## \[\d+\.\d+\.\d+\])/m)) {
+			const version = versionOf(section);
+			if (version !== undefined && !seen.has(version)) {
+				seen.add(version);
+				sections.push(section);
+			}
+		}
+	}
 	const picked = sections.filter((section) => {
-		const version = /^## \[(\d+\.\d+\.\d+)\]/.exec(section)?.[1];
+		const version = versionOf(section);
 		return version !== undefined && compare(version, from) > 0 && compare(version, to) <= 0;
 	});
 	for (const section of picked) {

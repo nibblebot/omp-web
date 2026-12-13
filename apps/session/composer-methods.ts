@@ -1,20 +1,23 @@
 import type { Settings } from "@oh-my-pi/pi-coding-agent";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { ComposerPredictionController } from "@oh-my-pi/pi-coding-agent/modes/controllers/composer-prediction-controller";
-import { findCompactMode } from "@oh-my-pi/pi-coding-agent/session/compact-modes";
+import { findCompactMode } from "@oh-my-pi/pi-coding-agent/session/compaction/registry";
 import { RpcWordPredictor } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-mode";
 import {
 	cfgComposerPredictions,
+	cfgComposerPredictionTimeoutMs,
 	cfgSpellingAutocomplete,
 } from "@oh-my-pi/pi-coding-agent/modes/settings";
 import { textPredictionBackend } from "@oh-my-pi/pi-coding-agent/predict/client";
-import { wordCompletionQuery } from "@oh-my-pi/pi-tui/prompt/word-completion";
+import { wordCompletionQuery } from "@oh-my-pi/pi-coding-agent/modes/view-model/prompt/word-completion";
 import type { PredictNextMessageReply } from "#lib/wire/protocol";
 import type { SessionEntry } from "./session-entry";
 
-/** Mirrors the SDK prediction deadline; the controller aborts its own side turn at this point. */
-const PREDICTION_DEADLINE_MS = 15_000;
-/** Backstop past the deadline for a call whose controller never settles it (it settles at once on every ordinary outcome). */
+/**
+ * Backstop past the SDK's prediction deadline (`composer.predictionTimeoutMs`, at which the controller
+ * aborts its own side turn) for a call whose controller never settles it (it settles at once on every
+ * ordinary outcome).
+ */
 const PREDICTION_SETTLE_GRACE_MS = 1_000;
 
 type ControllerOptions = NonNullable<ConstructorParameters<typeof ComposerPredictionController>[1]>;
@@ -27,15 +30,14 @@ type ComposerMethod = (entry: SessionEntry, args: unknown[]) => Promise<unknown>
 
 /**
  * The slice of the SDK controller host the web needs: the session, an empty
- * draft, no focused subagent, and a render hook. The SDK does not export its
- * context type, so the object is built here and cast once at construction.
+ * draft and no focused subagent. The SDK does not export its context type, so
+ * the object is built here and cast once at construction.
  */
 interface PredictionHost {
 	settings: Settings;
 	viewSession: AgentSession;
 	focusedAgentId: undefined;
-	editor: { getText(): string };
-	ui: { requestRender(): void };
+	composer: { text(): string };
 }
 
 /**
@@ -110,8 +112,8 @@ function watchEphemeralTurn(
  * Start the SDK's next-message prediction for a session. `choices` resolves with the ready
  * alternatives, most likely first (one unless `composer.predictionAlternatives`), or null when the
  * model skipped, the request failed or timed out, or it was superseded or retired. It resolves as
- * soon as the controller's run ends, offered or not: an offer signals through `requestRender`, every
- * other outcome through the end of the side turn.
+ * soon as the controller's run ends, offered or not: the end of the side turn settles it, and a
+ * retirement or the backstop timer settles it with null.
  */
 function startNextMessagePrediction(
 	session: AgentSession,
@@ -144,20 +146,17 @@ function startNextMessagePrediction(
 			},
 		),
 		focusedAgentId: undefined,
-		editor: { getText: () => "" },
-		// Fires when a prediction is ready and on cancel; `choices` then holds the ready
-		// alternatives, most likely first, or is undefined.
-		ui: { requestRender: settleFromController },
+		composer: { text: () => "" },
 	};
-	const active = new ComposerPredictionController(host as never, {
-		deadlineMs: PREDICTION_DEADLINE_MS,
-		meterProvider,
-	});
+	const active = new ComposerPredictionController(host as never, { meterProvider });
 	controller = active;
-	timer = setTimeout(() => {
-		active.cancel();
-		settle(null);
-	}, PREDICTION_DEADLINE_MS + PREDICTION_SETTLE_GRACE_MS);
+	timer = setTimeout(
+		() => {
+			active.cancel();
+			settle(null);
+		},
+		cfgComposerPredictionTimeoutMs.get(session.settings) + PREDICTION_SETTLE_GRACE_MS,
+	);
 	active.request();
 	// `request` runs the side turn synchronously up to its first await: one that never started
 	// (a setting, a draft, a busy session) has nothing to wait for.

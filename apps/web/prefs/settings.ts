@@ -68,10 +68,10 @@ export const APPEARANCE_SDK_SETTINGS = {
 		"hideThinkingBlock",
 		"expandThinkingBlocks",
 		"proseOnlyThinking",
-		"display.hideToolActivity",
+		"display.toolActivity",
 		"terminal.showImages",
 	],
-	Status: ["display.showTokenUsage", "display.showTurnTime", "display.cacheMissMarker"],
+	Status: ["display.usage.enabled", "display.usage.items", "display.cacheMissMarker"],
 	Motion: ["display.smoothStreaming", "display.shimmer"],
 } as const satisfies Record<string, readonly string[]>;
 
@@ -115,10 +115,6 @@ const INVERTED_SETTINGS: Record<string, { label: string; description: string }> 
 		label: "Show Thinking Blocks",
 		description: "Show thinking blocks in assistant responses",
 	},
-	"display.hideToolActivity": {
-		label: "Show Tool Activity",
-		description: "Show model-initiated tool calls and results in the transcript",
-	},
 };
 
 /** Whether a boolean setting's switch shows the opposite of its stored value. */
@@ -142,11 +138,6 @@ export function settingDescription(item: Pick<SettingsItem, "path" | "descriptio
  * An unset controller counts as off, as its switch shows it.
  */
 const DEPENDENCIES: Record<string, { on: string; value: boolean; reason: string }> = {
-	"display.showTurnTime": {
-		on: "display.showTokenUsage",
-		value: true,
-		reason: "Turn on Show Token Usage to use turn time.",
-	},
 	expandThinkingBlocks: {
 		on: "hideThinkingBlock",
 		value: false,

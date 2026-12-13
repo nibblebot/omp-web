@@ -4,7 +4,7 @@
  */
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import * as sdk from "@oh-my-pi/pi-coding-agent";
-import { claimPromptSources } from "@oh-my-pi/pi-tui/status-line/context-usage";
+import { claimPromptSources } from "@oh-my-pi/pi-coding-agent/session/context-usage";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { cfgTuiRenderEmbeds } from "@oh-my-pi/pi-coding-agent/modes/settings";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
@@ -74,7 +74,8 @@ describe("embed guidance", () => {
 describe("the session's systemPrompt option", () => {
 	test("rebuilds the prompt from the live setting on every call", async () => {
 		const dir = tempDir("omp-embed-guidance-");
-		const settings = Settings.isolated({ "tui.renderEmbeds": true });
+		// `task.crossInstance` (on by default) would join this fake to the per-user agent mesh daemon.
+		const settings = Settings.isolated({ "tui.renderEmbeds": true, "task.crossInstance": false });
 		let options: { systemPrompt?: unknown; tuiTranscript?: unknown } | undefined;
 		const create = spyOn(sdk, "createAgentSession").mockImplementation((async (
 			opts: typeof options,
@@ -86,10 +87,12 @@ describe("the session's systemPrompt option", () => {
 					settings,
 					subscribe: () => () => {},
 					getEnabledToolNames: () => [],
-					getMountedXdevToolNames: () => [],
+					getMountedToolCommandNames: () => [],
 					setPlanProposalHandler: () => {},
 					// createSession binds the agent mesh to the session, released on dispose.
 					addDisposer: () => {},
+					// createSession scopes extension widgets to the conversation (browser-ui.ts).
+					onBeforeSessionSwitchHooks: () => () => {},
 					getAllToolNames: () => [],
 					sessionManager: {
 						getSessionId: () => "boot-session",

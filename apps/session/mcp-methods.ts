@@ -29,7 +29,7 @@ import {
 } from "@oh-my-pi/pi-coding-agent/mcp/transforms";
 import type { MCPServerConfig } from "@oh-my-pi/pi-coding-agent/mcp/types";
 import { getMCPConfigPath } from "@oh-my-pi/pi-utils";
-import { toolParamsFromSchema } from "@oh-my-pi/pi-tui/overlays/extensions/inspector-model";
+import { toolParams } from "@oh-my-pi/pi-coding-agent/ui/overlays/panels/extensions-data";
 import type {
 	McpActionResult,
 	McpConnectionState,
@@ -418,7 +418,9 @@ async function withConnection<T>(
 	const probe = new MCPManager(entry.cwd);
 	probe.setAuthStorage(entry.session.modelRegistry.authStorage);
 	const prepared = await probe.prepareConfig(config);
-	const connection = await connectToServer(name, prepared);
+	// Live, as the SDK's `/mcp test` connects: an answer from the MCP host's store would pass for a server
+	// that is down. `cwd` roots the server where the session's own manager would.
+	const connection = await connectToServer(name, prepared, { live: true, cwd: entry.cwd });
 	try {
 		return await run(connection);
 	} finally {
@@ -550,9 +552,12 @@ export function createMcpMethods(deps: McpMethodsDeps): Record<McpMethodName, Ha
 					name: tool.name,
 					title: tool.title,
 					description: tool.description,
-					parameters: toolParamsFromSchema(tool.inputSchema).map(
-						({ name, type, required, description }) => ({ name, type, required, description }),
-					),
+					parameters: toolParams(tool.inputSchema).map(({ name, type, required, description }) => ({
+						name,
+						type,
+						required,
+						description,
+					})),
 				})),
 				resources: resources.map((resource) => ({
 					uri: resource.uri,

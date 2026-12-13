@@ -413,7 +413,7 @@ describe("session mcp methods: servers a built-in replaces", () => {
 	 * the node_repl drop needs it, and its default reads `PI_JS` from the operator's env files.
 	 */
 	function liveEntry(cwd: string, settings: Record<string, unknown> = {}) {
-		const manager = new MCPManager(cwd, null, scopedLoader([cwd, getAgentDir()]));
+		const manager = new MCPManager(cwd, scopedLoader([cwd, getAgentDir()]));
 		const entry = {
 			cwd,
 			mcpManager: manager,

@@ -181,7 +181,7 @@ const stories: Story[] = [
 			{
 				name: "Per-turn usage row",
 				description:
-					"With Show Token Usage on, the row under the answer leads with the turn's completion date and time, then turn time and usage.",
+					"With usage lines on and request items selected (time, delta, input, output, cache, TTFT, speed), the row under the answer leads with the request's completion date and time, then the prompt-to-request time and usage.",
 				seed: { settingsModel: chatTokenUsageSettingsModel },
 				render: () => (
 					<AssistantCard

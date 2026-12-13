@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { Settings } from "@oh-my-pi/pi-coding-agent";
 import { lookup } from "@oh-my-pi/pi-coding-agent/config/registry";
-import { SETTING_TABS } from "@oh-my-pi/pi-tui/overlays/settings-defs";
+import { SETTING_TABS } from "@oh-my-pi/pi-coding-agent/config/settings-defs";
 import {
 	buildSettingsModel,
 	buildSettingValues,

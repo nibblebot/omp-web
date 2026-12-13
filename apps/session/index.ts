@@ -10,6 +10,7 @@ import {
 	cfgCollabWebUrl,
 } from "@oh-my-pi/pi-coding-agent/collab/settings";
 import { DEFAULT_RELAY_URL } from "@oh-my-pi/pi-coding-agent/collab/protocol";
+import { recordSessionActivation } from "@oh-my-pi/pi-coding-agent/session/exit-diagnostics";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { buildAvailableSlashCommands } from "@oh-my-pi/pi-coding-agent/slash-commands/available-commands";
 import { getAgentDir } from "@oh-my-pi/pi-utils";
@@ -707,17 +708,14 @@ async function handleCommand(cmd: ClientCommand): Promise<void> {
 				await sessionChangeGate.track(cmd.method, async () => {
 					const result =
 						cmd.method === "login"
-							? await loginWithCallbacks(
-									entry,
-									cmd.args?.[0] as string,
-									authStorage,
-									async (providerId) => {
-										// Online refresh re-runs discovery for the stored credential's
-										// provider (device-login aliases can store under another id).
-										await modelRegistry.refreshProvider(providerId, "online");
-										await daemonBroker.broadcastAvailableCommands(entry);
-									},
-								)
+							? await loginWithCallbacks(entry, cmd.args?.[0] as string, authStorage, async () => {
+									// As the SDK's login paths do (agent-session.ts refreshAfterLogin): online
+									// re-discovery of the stored credential's provider (device-login aliases can
+									// store under another id), scoped models, and a default model when the
+									// session has none.
+									await entry.session.refreshAfterLogin(cmd.args?.[0] as string);
+									await daemonBroker.broadcastAvailableCommands(entry);
+								})
 							: await method(entry, cmd.args ?? [], cmd.streamId);
 					// Agent mesh peers read this session's agents from the transcript Main names.
 					if (replacesSession) followMainTranscript(entry);
@@ -1354,6 +1352,10 @@ if (config.resume) {
 	followMainTranscript(bootEntry);
 	clearSubagents(bootEntry);
 	await daemonBroker.broadcastAvailableCommands(bootEntry);
+} else {
+	// The process-start boundary `omp --restore` reads, as the CLI records it (main.ts). The
+	// --resume switch above records its own, as do new and switch later (agent-session.ts).
+	recordSessionActivation(bootEntry.session.sessionManager);
 }
 // collab.autoStart: host the boot session through the relay. Refused with a reason
 // (logged and sent to clients) when no collab.relayUrl is set. Not awaited, so a slow

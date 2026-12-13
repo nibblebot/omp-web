@@ -75,7 +75,8 @@ const WEB_DESCRIPTIONS: Readonly<Record<string, string>> = {
 	export: "Export the session as HTML",
 	fork: "Branch the conversation from an earlier turn",
 	fresh: "Reset provider state, keep the transcript",
-	handoff: "Summarize into a handoff document and compact in place",
+	handoff:
+		"Summarize into a handoff document and compact in place (--local: save a model-free continuation brief)",
 	delete: "Delete this session permanently",
 	dump: "Download the transcript",
 	rename: "Rename this session (bare: the agent picks a title)",
@@ -95,8 +96,11 @@ const WEB_DESCRIPTIONS: Readonly<Record<string, string>> = {
 	hotkeys: "Show keyboard shortcuts",
 };
 
-/** Argument hints the browser adds where its shape differs from the pinned SDK row. */
-const WEB_HINTS: Readonly<Record<string, string>> = { model: "[model]" };
+/**
+ * Argument hints that replace the pinned SDK row's where the browser accepts less:
+ * the web resumes omp sessions only, not Claude Code, Codex or Antigravity ones.
+ */
+const WEB_HINTS: Readonly<Record<string, string>> = { resume: "[session id]" };
 
 /** Web-only names with no SDK builtin of their own. */
 const WEB_ONLY: readonly string[] = ["help", "compaction", "annotations"];
@@ -154,6 +158,7 @@ const GROUPS: Readonly<Record<CommandGroup, readonly string[]>> = {
 		"dump",
 		"share",
 		"queue",
+		"schedule",
 		"dirs",
 		"add-dir",
 		"remove-dir",
@@ -163,13 +168,16 @@ const GROUPS: Readonly<Record<CommandGroup, readonly string[]>> = {
 		"switch",
 		"modelpreset",
 		"effort",
+		"sampling",
 		"fast",
+		"ultrafast",
 		"slow",
 		"extended-context",
 		"computer",
 		"skillful",
 		"plan",
 		"vibe",
+		"precise",
 		"goal",
 		"guided-goal",
 		"loop",
@@ -246,7 +254,7 @@ export function buildCommandRegistry(input: CommandRegistryInput): CommandEntry[
 			name: b.name,
 			aliases: b.aliases ?? [],
 			description: WEB_DESCRIPTIONS[b.name] ?? b.description,
-			hint: b.hint ?? WEB_HINTS[b.name],
+			hint: WEB_HINTS[b.name] ?? b.hint,
 			subcommands: b.subcommands ?? [],
 			group: GROUP_BY_NAME[b.name] ?? "More",
 			refusal: REFUSALS[b.name],

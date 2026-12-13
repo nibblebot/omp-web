@@ -172,6 +172,14 @@ describe("refusals and availability", () => {
 		);
 	});
 
+	test("/cd resolves to /move and gets its refusal", () => {
+		const cd = findCommand(registry(), "cd");
+		expect(cd?.name).toBe("move");
+		expect(refusalNotice(cd!)).toBe(
+			"/move: Attached sessions cannot change their project directory.",
+		);
+	});
+
 	test("a command owned by a disabled feature is unavailable and names the feature", () => {
 		const entries = registry({
 			featureOf: (name) =>

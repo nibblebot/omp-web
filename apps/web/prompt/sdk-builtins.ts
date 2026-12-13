@@ -63,6 +63,12 @@ export const SDK_BUILTINS: readonly SdkBuiltin[] = [
 		sdkHandled: false,
 	},
 	{
+		name: "precise",
+		description: "Toggle precise mode (auto-continues when Jev detects cut corners)",
+		hint: "[prompt]",
+		sdkHandled: false,
+	},
+	{
 		name: "goal",
 		description: "Toggle goal mode (persistent autonomous objective for this session)",
 		hint: "[objective]",
@@ -78,7 +84,7 @@ export const SDK_BUILTINS: readonly SdkBuiltin[] = [
 	{
 		name: "loop",
 		description:
-			"Toggle loop mode. While enabled, the next prompt you send re-submits after every yield. Bound it with a count/duration, or gate it with `--until '<cmd>'` / `--while '<cmd>'` — the command's exit status decides whether the next iteration runs. Esc suspends the ongoing loop; /loop again to disable.",
+			"Toggle loop mode. While enabled, the next prompt you send re-submits after every yield. Bound it with a count/duration, or gate it with `--until '<cmd>'` / `--while '<cmd>'` — the command's exit status decides whether the next iteration runs. Esc suspends the ongoing loop. While a loop runs, typed messages steer it once; /loop <prompt> replaces its prompt and a bare /loop disables it.",
 		hint: "[count|duration] [--while|--until '<cmd>'] [prompt]",
 		sdkHandled: false,
 	},
@@ -92,6 +98,7 @@ export const SDK_BUILTINS: readonly SdkBuiltin[] = [
 		name: "model",
 		aliases: ["models"],
 		description: "Show current model selection",
+		hint: "[model]",
 		sdkHandled: true,
 	},
 	{
@@ -102,16 +109,18 @@ export const SDK_BUILTINS: readonly SdkBuiltin[] = [
 	},
 	{
 		name: "fast",
-		description: "Toggle fast mode",
-		hint: "[on|ultra|off|status]",
-		subcommands: ["on", "ultra", "off", "status"],
+		description: "Toggle fast service (priority tier)",
+		sdkHandled: true,
+	},
+	{
+		name: "ultrafast",
+		description: "Toggle Ultrafast service on supported OpenAI-family models",
 		sdkHandled: true,
 	},
 	{
 		name: "slow",
-		description: "Toggle slow mode",
-		hint: "[on|off|status]",
-		subcommands: ["on", "off", "status"],
+		description:
+			"Toggle slow mode: flex tier on OpenAI/Google; on Anthropic, continue at low priority after the Claude session limit",
 		sdkHandled: true,
 	},
 	{
@@ -130,9 +139,7 @@ export const SDK_BUILTINS: readonly SdkBuiltin[] = [
 	},
 	{
 		name: "computer",
-		description: "Toggle computer use",
-		hint: "[on|off|status]",
-		subcommands: ["on", "off", "status"],
+		description: "Toggle computer use for this session",
 		sdkHandled: true,
 	},
 	{
@@ -156,10 +163,17 @@ export const SDK_BUILTINS: readonly SdkBuiltin[] = [
 		sdkHandled: true,
 	},
 	{
+		name: "sampling",
+		description: "Show or set sampling overrides for this session (provider support varies)",
+		hint: "[parameter] [value|default]",
+		subcommands: ["temperature", "top_p", "top_k"],
+		sdkHandled: true,
+	},
+	{
 		name: "effort",
 		description: "Set or show reasoning effort (thinking level, intelligence)",
 		hint: "[level]",
-		subcommands: ["off", "minimal", "low", "medium", "high", "xhigh", "max", "auto"],
+		subcommands: ["off", "minimal", "low", "medium", "high", "xhigh", "max", "persistent", "auto"],
 		sdkHandled: true,
 	},
 	{
@@ -220,6 +234,18 @@ export const SDK_BUILTINS: readonly SdkBuiltin[] = [
 		sdkHandled: false,
 	},
 	{
+		name: "secrets",
+		description: "Manage saved and session secrets (list, add, rm)",
+		subcommands: ["list", "add", "rm"],
+		sdkHandled: false,
+	},
+	{
+		name: "schedule",
+		description: "Send a prompt later: after a duration, at a time, or when the rate limit resets",
+		subcommands: ["list", "cancel"],
+		sdkHandled: false,
+	},
+	{
 		name: "todo",
 		description: "Manage todos",
 		hint: "<subcommand>",
@@ -241,8 +267,8 @@ export const SDK_BUILTINS: readonly SdkBuiltin[] = [
 	{
 		name: "session",
 		description: "Show or configure the current session",
-		hint: "[info|delete|pin [account]]",
-		subcommands: ["info", "delete", "pin"],
+		hint: "[info|delete|pin [account]|unpin]",
+		subcommands: ["info", "delete", "pin", "unpin"],
 		sdkHandled: true,
 	},
 	{
@@ -263,6 +289,12 @@ export const SDK_BUILTINS: readonly SdkBuiltin[] = [
 		name: "stats",
 		description: "Launch the local stats dashboard",
 		hint: "[--port <port>] [--host <host>]",
+		sdkHandled: true,
+	},
+	{
+		name: "perf",
+		description: "Show the CPU sampling report: top CPU eaters and worst stalls",
+		hint: "[days]",
 		sdkHandled: true,
 	},
 	{
@@ -383,8 +415,8 @@ export const SDK_BUILTINS: readonly SdkBuiltin[] = [
 	{
 		name: "compact",
 		description: "Compact the conversation",
-		hint: "[soft|remote|snapcompact|handoff] [focus]",
-		subcommands: ["soft", "remote", "snapcompact", "handoff"],
+		hint: "[remote|snapcompact|handoff|spotlight|shake|smolscan|soft] [focus]",
+		subcommands: ["remote", "snapcompact", "handoff", "spotlight", "shake", "smolscan", "soft"],
 		sdkHandled: true,
 	},
 	{
@@ -396,14 +428,15 @@ export const SDK_BUILTINS: readonly SdkBuiltin[] = [
 	},
 	{
 		name: "handoff",
-		description: "Compact in the background with a handoff summary (alias for /compact handoff)",
-		hint: "[focus instructions]",
+		description:
+			"Compact with a handoff summary, or export a model-free continuation brief with --local",
+		hint: "[--local | focus instructions]",
 		sdkHandled: true,
 	},
 	{
 		name: "resume",
 		description: "Resume a different session",
-		hint: "[session id|@claude|@codex]",
+		hint: "[session id|@claude|@codex|@agy]",
 		sdkHandled: false,
 	},
 	{
@@ -443,7 +476,27 @@ export const SDK_BUILTINS: readonly SdkBuiltin[] = [
 		sdkHandled: false,
 	},
 	{ name: "retry", description: "Retry the last failed agent turn", sdkHandled: true },
-	{ name: "debug", description: "Open debug tools selector", sdkHandled: false },
+	{
+		name: "debug",
+		description: "Open debug tools selector",
+		subcommands: [
+			"open-artifacts",
+			"performance",
+			"work",
+			"dump",
+			"memory",
+			"logs",
+			"system",
+			"terminal",
+			"protocols",
+			"request",
+			"raw-sse",
+			"remote-debugger",
+			"transcript",
+			"clear-cache",
+		],
+		sdkHandled: false,
+	},
 	{
 		name: "memory",
 		description: "Manage memory",
@@ -476,6 +529,7 @@ export const SDK_BUILTINS: readonly SdkBuiltin[] = [
 	},
 	{
 		name: "move",
+		aliases: ["cd"],
 		description: "Move the current session to a different directory",
 		hint: "[<path>]",
 		sdkHandled: true,
@@ -532,11 +586,15 @@ export const SDK_BUILTINS: readonly SdkBuiltin[] = [
 		subcommands: ["list", "enable", "disable"],
 		sdkHandled: true,
 	},
-	{ name: "reload-plugins", description: "Reload all plugins", sdkHandled: true },
+	{
+		name: "reload-plugins",
+		description: "Reload plugin skills and commands (restart for extension hooks/tools)",
+		sdkHandled: true,
+	},
 	{
 		name: "skills",
-		description: "Search, install, and update skills from the skills.omp.sh registry",
-		subcommands: ["search", "install", "installed", "update"],
+		description: "Search, install, and update registry skills; review learned skills",
+		subcommands: ["search", "install", "installed", "update", "learned", "forget"],
 		sdkHandled: false,
 	},
 	{

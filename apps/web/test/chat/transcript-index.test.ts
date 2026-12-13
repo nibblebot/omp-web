@@ -73,24 +73,26 @@ function tool(name: string, over: Partial<ToolItem> = {}): ToolItem {
 type Options = IndexModule.TranscriptIndexOptions;
 const OPTIONS: Options = {
 	consolidated: true,
-	hideToolActivity: false,
+	toolActivityHidden: false,
 	hideActivityCards: false,
 	hideThinking: false,
 	proseOnlyThinking: true,
-	showTokenUsage: false,
-	turnTime: false,
+	usageItems: new Set(),
 	cacheMiss: false,
 };
 
 /** What a from-scratch build of the list says each tool, wait and assistant item is. */
 function expected(items: readonly ChatItem[], options: Options) {
-	const meta = buildTurnMeta(items, { turnTime: options.turnTime, cacheMiss: options.cacheMiss });
-	const waits: ReadonlyMap<number, WaitRun> = options.hideToolActivity
+	const meta = buildTurnMeta(items, {
+		turnTime: options.usageItems.has("request.delta"),
+		cacheMiss: options.cacheMiss,
+	});
+	const waits: ReadonlyMap<number, WaitRun> = options.toolActivityHidden
 		? new Map()
 		: buildWaitRuns(items, {
 				hideThinking: options.hideThinking,
 				proseOnlyThinking: options.proseOnlyThinking,
-				showTokenUsage: options.showTokenUsage,
+				usageItems: options.usageItems,
 				turnMeta: meta,
 			});
 	const drawn = options.hideActivityCards
@@ -98,7 +100,7 @@ function expected(items: readonly ChatItem[], options: Options) {
 		: items;
 	const runs = indexToolRuns(drawn, {
 		consolidated: options.consolidated,
-		hideToolActivity: options.hideToolActivity,
+		toolActivityHidden: options.toolActivityHidden,
 		waitRuns: waits,
 	});
 	return { meta, waits, runs, drawn };
@@ -162,8 +164,7 @@ describe("createTranscriptIndex", () => {
 			const [state, setState] = clientStore.createStore<{ items: ChatItem[] }>({ items: [] });
 			const [options, setOptions] = clientSolid.createSignal<Options>({
 				...OPTIONS,
-				showTokenUsage: true,
-				turnTime: true,
+				usageItems: new Set(["request.delta", "request.input", "request.output"]),
 			});
 			const index = createTranscriptIndex(() => state.items, options);
 			const push = (item: ChatItem) => {
@@ -216,8 +217,9 @@ describe("createTranscriptIndex", () => {
 			for (const change of [
 				{ consolidated: false },
 				{ consolidated: true, hideActivityCards: true },
-				{ hideActivityCards: false, hideToolActivity: true },
-				{ hideToolActivity: false, hideThinking: true },
+				{ hideActivityCards: false, toolActivityHidden: true },
+				{ toolActivityHidden: false, hideThinking: true },
+				{ usageItems: new Set() },
 				{ hideThinking: false },
 			] as Partial<Options>[]) {
 				setOptions((was) => ({ ...was, ...change }));

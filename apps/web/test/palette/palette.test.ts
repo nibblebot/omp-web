@@ -166,19 +166,19 @@ describe("settingItems", () => {
 						name: "Display",
 						items: [
 							{
-								path: "display.showTokenUsage",
-								label: "Show Token Usage",
-								description: "",
-								type: "boolean" as const,
-								value: false,
-								changed: false,
-							},
-							{
-								path: "images.autoResize",
-								label: "Auto-resize images",
+								path: "display.usage.enabled",
+								label: "Usage Lines",
 								description: "",
 								type: "boolean" as const,
 								value: true,
+								changed: false,
+							},
+							{
+								path: "images.noAutoResize",
+								label: "Keep Original Image Size",
+								description: "",
+								type: "boolean" as const,
+								value: false,
 								changed: false,
 							},
 						],
@@ -192,17 +192,17 @@ describe("settingItems", () => {
 
 	test("rows the Appearance sheet owns open it instead of a settings tab", () => {
 		const items = settingItems(model, [], [{ label: "Soft Fade", tabId: APPEARANCE_MENU_TAB }]);
-		expect(byLabel(items, "Show Token Usage")?.action).toEqual({
+		expect(byLabel(items, "Usage Lines")?.action).toEqual({
 			kind: "open",
 			target: "appearance",
 		});
-		expect(byLabel(items, "Show Token Usage")?.detail).toBe("Appearance · Status");
+		expect(byLabel(items, "Usage Lines")?.detail).toBe("Appearance · Status");
 		expect(byLabel(items, "Soft Fade")?.action).toEqual({ kind: "open", target: "appearance" });
 		expect(byLabel(items, "Soft Fade")?.detail).toBe("Appearance");
-		expect(byLabel(items, "Auto-resize images")?.action).toEqual({
+		expect(byLabel(items, "Keep Original Image Size")?.action).toEqual({
 			kind: "setting",
 			tabId: "appearance",
-			query: "Auto-resize images",
+			query: "Keep Original Image Size",
 		});
 	});
 

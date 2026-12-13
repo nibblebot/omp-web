@@ -56,15 +56,19 @@ interface BashResult {
 	details?: { trace?: unknown };
 }
 
-/** The settled result of the SDK's bash tool for `command`, trace and all. */
-async function runBash(toolCallId: string, command: string): Promise<BashResult> {
+/** The settled result of the SDK's bash tool for `command`, trace and all; `onUpdate` sees its progress frames. */
+async function runBash(
+	toolCallId: string,
+	command: string,
+	onUpdate?: (partial: BashResult) => void,
+): Promise<BashResult> {
 	const bash = session.agent.state.tools.find((tool) => tool.name === "bash");
 	if (!bash) throw new Error("the session has no bash tool");
 	return (await bash.execute(
 		toolCallId,
 		{ command },
 		undefined,
-		undefined,
+		onUpdate && ((partial) => onUpdate(partial as BashResult)),
 		undefined,
 	)) as BashResult;
 }
@@ -145,16 +149,58 @@ describe("settled calls", () => {
 		]);
 	});
 
-	test("variable values ride the row that set them, with tones on tokens", async () => {
-		const result = await runBash("vars-1", "n=0\nfor i in 1 2 3; do n=$((n+i)); done");
-		const answer = available(
+	test("variable values ride the row that set them while the call runs, with tones on tokens", async () => {
+		const handle = "shell-viz-vars";
+		const looped = Promise.withResolvers<void>();
+		// The trailing sleep keeps the run going, its executor holding it, once the loop has bound `n`.
+		const run = runBash("vars-1", "n=0\nfor i in 1 2 3; do n=$((n+i)); done\nsleep 1", (frame) => {
+			const trace = frame.details?.trace as
+				| { status?: number; history?: Array<{ kind: string }> }
+				| undefined;
+			if (
+				trace?.status !== undefined ||
+				!trace?.history?.some((record) => record.kind === "LoopEnd")
+			)
+				return;
+			toWireEvent(handle, {
+				type: "tool_execution_update",
+				toolCallId: "vars-1",
+				toolName: "bash",
+				args: {},
+				partialResult: { content: [], details: { trace } },
+			} as unknown as AgentSessionEvent);
+			looped.resolve();
+		});
+		await Promise.race([looped.promise, run]);
+		const live = available(await ask(entryWith([], handle), { toolCallId: "vars-1" }));
+		expect(live.running).toBe(true);
+		expect(live.pseudo.flatMap((row) => row.variables ?? [])).toContainEqual({
+			name: "n",
+			value: "6",
+		});
+		expect(
+			live.pseudo.flatMap((row) => row.segments).some((segment) => segment.tone === "keyword"),
+		).toBe(true);
+		// A replay step counts the live run's own journal, the timeline it answered.
+		const step = live.timeline.length - 1;
+		const replayed = available(
+			await ask(entryWith([], handle), { toolCallId: "vars-1", cursor: step }),
+		);
+		expect(replayed.timeline.cursor).toBe(step);
+		const result = await run;
+		toWireEvent(handle, {
+			type: "tool_execution_end",
+			toolCallId: "vars-1",
+			toolName: "bash",
+			result,
+			isError: false,
+		} as unknown as AgentSessionEvent);
+		// The settled result's trace keeps no expanded values (SDK `persistedShellTrace`), so neither does its answer.
+		const settled = available(
 			await ask(entryWith([toolResult("vars-1", result.details)]), { toolCallId: "vars-1" }),
 		);
-		const variables = answer.pseudo.flatMap((row) => row.variables ?? []);
-		expect(variables).toContainEqual({ name: "n", value: "6" });
-		expect(
-			answer.pseudo.flatMap((row) => row.segments).some((segment) => segment.tone === "keyword"),
-		).toBe(true);
+		expect(settled.pseudo.flatMap((row) => row.variables ?? [])).toEqual([]);
+		expect(settled.pseudo.map(text).join("\n")).toContain("for i in");
 	});
 
 	test("replay: a cursor shows the run as of that many history records", async () => {
@@ -249,7 +295,7 @@ describe("calls whose arguments are still streaming", () => {
 	test("an unfinished command renders as the command that will complete it, not as written", async () => {
 		const entry = entryWith([], "shell-viz-streaming");
 		// What the same text reads like once it is a complete script that ran.
-		const asWritten = shellVizDto(
+		const asWritten = await shellVizDto(
 			(await runBash("stream-ref", "for i in 1 2 3; do\n  echo $i; done")).details?.trace as never,
 		);
 		expect(asWritten).not.toHaveProperty("streaming");
@@ -271,7 +317,9 @@ describe("calls whose arguments are still streaming", () => {
 		expect(pseudoText(await ask(entry, { toolCallId: "stream-bg" }))).toEqual(['print("hi")']);
 		// A complete background command keeps the spawn marker the streaming one drops.
 		const done = await runBash("stream-bg-done", "echo hi &");
-		expect(pseudoText(shellVizDto(done.details?.trace as never)).join("\n")).toContain("spawn");
+		expect(pseudoText(await shellVizDto(done.details?.trace as never)).join("\n")).toContain(
+			"spawn",
+		);
 	});
 
 	test("it ends with the message: once committed the call has a trace or none", async () => {
@@ -352,10 +400,21 @@ describe("bounds", () => {
 			{ length: 4000 },
 			(_, i) => `echo statement number ${i} with some padding text`,
 		).join("\n");
+		// The SDK persists no trace for a script this large: the settled call has nothing to show.
 		const result = await runBash("huge-1", script);
-		const answer = available(
+		expect(
 			await ask(entryWith([toolResult("huge-1", result.details)]), { toolCallId: "huge-1" }),
-		);
+		).toEqual({ available: false, reason: "no_trace" });
+		// While the model writes it, the call still renders from its script, bounded.
+		const entry = entryWith([], "shell-viz-huge");
+		trackStreamingAssistant(entry, {
+			type: "message_update",
+			message: {
+				role: "assistant",
+				content: [{ type: "toolCall", id: "huge-1", name: "bash", arguments: { command: script } }],
+			},
+		} as unknown as AgentSessionEvent);
+		const answer = available(await ask(entry, { toolCallId: "huge-1" }));
 		expect(answer.omittedRows).toBeDefined();
 		expect(answer.omittedRows?.pseudo).toBeGreaterThan(0);
 		expect(answer.pseudo.length + (answer.omittedRows?.pseudo ?? 0)).toBeGreaterThanOrEqual(4000);
@@ -372,7 +431,7 @@ describe("bounds", () => {
 		const result = await runBash("long-1", `echo ${"x".repeat(5000)}`);
 		const trace = result.details?.trace;
 		if (!(typeof trace === "object" && trace !== null)) throw new Error("no trace");
-		const dto = available(shellVizDto(trace as never));
+		const dto = available(await shellVizDto(trace as never));
 		expect(
 			dto.raw.flatMap((row) => row.segments).every((segment) => segment.text.length <= 600),
 		).toBe(true);

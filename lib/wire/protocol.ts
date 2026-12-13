@@ -2533,6 +2533,8 @@ export interface PromptCacheStatusDto {
 	touchedAt: number;
 	/** Lifetime after the last touch; absent when the provider never expires the entry. */
 	ttlMs?: number;
+	/** Epoch ms the entry lapses: `touchedAt + ttlMs`, or later while a provider keepalive holds it. Absent with `ttlMs`. */
+	expiresAt?: number;
 	cachedTokens: number;
 	nextTokens: number;
 	warming?: PromptCacheWarmingDto;
@@ -2619,7 +2621,7 @@ export type ShellVizUnavailableReason =
  * the call has one to ask for; a running call's updates carry no `details`, so a running bash call may always be asked.
  * A call whose arguments the model is still writing (no trace yet) is answered from its partial `command` as a running call whose unfinished end is drawn as it will continue (SDK `streaming`); a started call never is.
  * Args `[{ toolCallId, subagentId?, cursor? }]`: `subagentId` names a subagent (absent: this session's own call),
- * `cursor` replays the first N retained history records (0..`timeline.length`; absent: the end).
+ * `cursor` replays the first N records of the engine's replay journal, in `timeline` units (0..`timeline.length`; absent: the end).
  */
 export type ShellVizDto =
 	| { available: false; reason: ShellVizUnavailableReason }

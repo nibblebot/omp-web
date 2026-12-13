@@ -23,6 +23,7 @@ mock.module("@oh-my-pi/pi-coding-agent/modes/rpc/rpc-goal", () => ({
 		stopForHostAbort(): void {}
 		async beginSessionChange(): Promise<void> {}
 		async endSessionChange(_options?: { detachedRun?: boolean }): Promise<void> {}
+		async settled(): Promise<void> {}
 	},
 }));
 const { createWebMethods } = await import("../methods");
@@ -75,6 +76,7 @@ function fakeSession(
 		getQueuedMessages: () => options.queued ?? { steering: [], followUp: [], liveSteered: 0 },
 		agent: options.agent ?? {
 			peekLiveSteeredMessages: () => [],
+			peekDeliveringMessages: () => [],
 			peekSteeringQueue: () => [],
 			peekFollowUpQueue: () => [],
 		},
@@ -228,6 +230,7 @@ describe("steer, follow-up and paused chips report image counts only", () => {
 	});
 	const agent = {
 		peekLiveSteeredMessages: () => [],
+		peekDeliveringMessages: () => [],
 		peekSteeringQueue: () => [userMessage("s1"), userMessage("s2", [image])],
 		peekFollowUpQueue: () => [userMessage("f1", [image, image2])],
 	};

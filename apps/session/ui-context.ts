@@ -19,12 +19,16 @@ import type {
 import type { CollabHostAdapter } from "./collab-host";
 import { buildFormParams, formGivenFromReport, formResultFromSubmit } from "./ui-form";
 import { formFields } from "#lib/wire/ask-form";
-import { defaultFormData, fieldError, textValue } from "@oh-my-pi/pi-tui/html-form/data";
-import { parseHtmlForm, spansText } from "@oh-my-pi/pi-tui/html-form/parse";
+import {
+	defaultFormData,
+	fieldError,
+	textValue,
+} from "@oh-my-pi/pi-coding-agent/tools/html-form/data";
+import { parseHtmlForm, spansText } from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
 import {
 	disambiguateDisplayLabels,
 	sanitizeCarriageReturns,
-} from "@oh-my-pi/pi-tui/render/render-utils";
+} from "@oh-my-pi/pi-coding-agent/utils/render-utils";
 import type {
 	UiFormChoiceAnswer,
 	UiFormChoiceField,
@@ -775,13 +779,16 @@ export function rejectStreamUiRequests(
 }
 
 /**
- * The ask tool's HTML form, whole. The session parses it (the SDK's `parseHtmlForm`) and
- * sends the structured form with its pictures resolved to `data:` URIs; the browser (or a
- * collab guest walking it field by field) answers with {@link UiFormSubmit}, which becomes
+ * The ask tool's HTML form, whole (MCP elicitation forms ride it too). The session parses it
+ * (the SDK's `parseHtmlForm`) and sends the structured form with its pictures resolved to
+ * `data:` URIs and a `<booldeck>` deck's cards as radio groups of their sides and Skip (see
+ * {@link buildFormParams}); the browser (or a collab guest walking it field by field, cards
+ * included, as the SDK's own guest walk does) answers with {@link UiFormSubmit}, which becomes
  * the SDK's form data plus the browser's notes on chosen options (a guest's walk has none,
  * like the SDK's field-by-field hosts). With `dialogOptions.acceptImages` the request says so
  * (`acceptImages`) and a note may carry pasted images, which come back as `OptionNote.images`
- * with `[Image #N, WxH]` markers in its text. Cancel is `undefined`. An invalid answer rejects
+ * with `[Image #N, WxH]` markers in its text; the browser takes no images in free-text answers
+ * (the SDK's `images` result), only in notes. Cancel is `undefined`. An invalid answer rejects
  * (see {@link formResultFromSubmit}). `dialogOptions.timeout` is a fixed deadline from the
  * moment the form is shown: at it the form's defaults submit with `timedOut`, `onTimeout`
  * fires and the web dialog ends (typing does not postpone it, unlike the TUI's inactivity

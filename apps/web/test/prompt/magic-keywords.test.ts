@@ -1,10 +1,7 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { MAGIC_KEYWORDS as SDK_MAGIC_KEYWORDS } from "@oh-my-pi/pi-coding-agent/modes/magic-keywords";
-import {
-	magicKeywordRanges as sdkMagicKeywordRanges,
-	setMagicKeywords as sdkSetMagicKeywords,
-} from "@oh-my-pi/pi-tui/prompt/magic-keywords";
-import { maskNonProse as sdkMaskNonProse } from "@oh-my-pi/pi-tui/prompt/markdown-prose";
+import { maskNonProse as sdkMaskNonProse } from "@oh-my-pi/pi-coding-agent/modes/view-model/prompt/markdown-prose";
+import { magicKeywordRanges as sdkKeywordRanges } from "@oh-my-pi/pi-coding-agent/session/magic-keywords";
 import {
 	MAGIC_KEYWORDS,
 	magicKeywordGradient,
@@ -70,14 +67,15 @@ describe("drift guard", () => {
 	});
 });
 
-describe("parity with the pi-tui engine", () => {
-	beforeAll(() => {
-		sdkSetMagicKeywords(SDK_MAGIC_KEYWORDS);
-	});
-	afterAll(() => {
-		sdkSetMagicKeywords([]);
-	});
+/** The SDK engine's ranges for every registered keyword, without the matched word. */
+function sdkMagicKeywordRanges(text: string): { from: number; to: number }[] {
+	return sdkKeywordRanges(
+		text,
+		SDK_MAGIC_KEYWORDS.map(({ word }) => word),
+	).map(({ from, to }) => ({ from, to }));
+}
 
+describe("parity with the SDK engine", () => {
 	for (const text of CORPUS) {
 		test(`maskNonProse and magicKeywordRanges agree with the SDK on ${JSON.stringify(text)}`, () => {
 			expect(maskNonProse(text)).toBe(sdkMaskNonProse(text));

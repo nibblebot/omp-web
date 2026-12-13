@@ -293,14 +293,17 @@ export async function listWorkers(entry: SessionEntry): Promise<WorkerRecord[]> 
 				else if (!manager || !factory || !registered)
 					unavailableReason = "worker revival dependencies are unavailable";
 				else {
+					let reason =
+						"worker history, persisted contract or workspace is unavailable or nonresumable";
 					try {
-						revivable = !!(await factory(registered));
+						const reviver = await factory(registered);
+						// A refusal (an isolated run) is permanent and says why; only a reviver function can resume.
+						if (typeof reviver === "function") revivable = true;
+						else if (reviver) reason = `worker cannot be resumed: ${reviver.refused}`;
 					} catch {
 						/* Fail closed on inaccessible artifacts. */
 					}
-					if (!revivable)
-						unavailableReason =
-							"worker history, persisted contract or workspace is unavailable or nonresumable";
+					if (!revivable) unavailableReason = reason;
 				}
 			}
 			const finishedMeta = finishedSubagentMeta(entry, id);

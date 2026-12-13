@@ -1,6 +1,6 @@
 /**
  * `^` model mention completion, ported from the SDK editor
- * (pi-tui prompt/model-mention-autocomplete.ts): `^` lists models, and after
+ * (pi-coding-agent autocomplete/model-mention.ts): `^` lists models, and after
  * `^provider/model:` the efforts that model supports. Pure: the caller hands
  * in the browser catalog (`getModelBrowser`, which carries each model's
  * SDK-derived `thinkingEfforts` and the `scoped` marker of the session's model scope) and the recent list.

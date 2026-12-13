@@ -74,15 +74,18 @@ describe("worker roster depth", () => {
 			return {
 				session: {
 					sessionFile: root,
-					// createSession watches `disabledExtensions` on the session's settings.
-					settings: Settings.isolated({}),
+					// createSession watches `disabledExtensions` on the session's settings. Cross-instance
+					// messaging off: the mesh would join the per-user daemon with this fake.
+					settings: Settings.isolated({ "task.crossInstance": false }),
 					subscribe: () => () => {},
 					getEnabledToolNames: () => [],
-					getMountedXdevToolNames: () => [],
+					getMountedToolCommandNames: () => [],
 					getAllToolNames: () => [],
 					setPlanProposalHandler: () => {},
 					// createSession binds the agent mesh to the session, released on dispose.
 					addDisposer: () => {},
+					// createSession scopes extension widgets to the conversation (browser-ui.ts).
+					onBeforeSessionSwitchHooks: () => () => {},
 					sessionManager: {
 						getSessionId: () => "root-session",
 						getCwd: () => dir,

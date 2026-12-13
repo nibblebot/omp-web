@@ -169,6 +169,23 @@ function isRunning(pid: number): boolean {
 	return stat.slice(close + 2, close + 3) !== "Z";
 }
 
+/** Live omp daemon workers (the SDK's `__omp_worker_daemon`) whose HOME is `home`. */
+function daemonsWithHome(home: string): number[] {
+	const out: number[] = [];
+	for (const name of readdirSync("/proc")) {
+		if (!/^\d+$/.test(name)) continue;
+		try {
+			const args = readFileSync(`/proc/${name}/cmdline`, "utf8").split("\0");
+			if (!args.includes("__omp_worker_daemon")) continue;
+			const environ = readFileSync(`/proc/${name}/environ`, "utf8").split("\0");
+			if (environ.includes(`HOME=${home}`) && isRunning(Number(name))) out.push(Number(name));
+		} catch {
+			// exited between readdir and read
+		}
+	}
+	return out;
+}
+
 function argAfter(args: string[], flag: string): string | undefined {
 	const i = args.indexOf(flag);
 	return i >= 0 ? args[i + 1] : undefined;
@@ -675,13 +692,19 @@ describe("e2e: real fleet + real omp-session processes", () => {
 			expect(isRunning(pid)).toBe(true);
 			// The session runs in the clone's checkout with its home inside the volume.
 			expect(readFileSync(`/proc/${pid}/cmdline`, "utf8")).toContain("--fleet-stdin");
+			const home = join(volume, ".home");
 			const environ = readFileSync(`/proc/${pid}/environ`, "utf8").split("\0");
-			expect(environ).toContain(`HOME=${join(volume, ".home")}`);
+			expect(environ).toContain(`HOME=${home}`);
 			expect(environ.some((line) => line.startsWith("OMP_SESSION_CALLBACK_"))).toBe(false);
+			// The session joins the agent mesh (task.crossInstance), which starts the per-user omp
+			// daemon of its HOME: a detached process inside the volume that outlives the session.
+			await waitUntil(() => daemonsWithHome(home).length > 0, 30_000, "the clone's omp daemon");
 
 			const stopped = await postJson("/ctl/stop", { selector: entry.workspaceId });
 			expect(stopped.status).toBe(200);
-			await waitUntil(() => !isRunning(pid), 30_000, "the host clone process to exit");
+			// Stop answers only once the runtime and the clone's own daemon are proven gone.
+			expect(isRunning(pid)).toBe(false);
+			expect(daemonsWithHome(home)).toEqual([]);
 			expect(existsSync(checkout)).toBe(true);
 
 			const removed = await fetch(`${base()}/ctl/worktrees/${entry.workspaceId}`, {

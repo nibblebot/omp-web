@@ -73,9 +73,13 @@ export function formatThinkingForDisplay(text: string, proseOnly: boolean): stri
 	return out.join("\n");
 }
 
-/** Raw text that is empty or only dots/ellipses/whitespace (a placeholder, not content). */
+/**
+ * Raw text that is a wire filler, not content: empty or only dots/ellipses/whitespace, or the
+ * replay placeholder Responses hosts get for empty reasoning. Mirrors the SDK's
+ * `isReasoningPlaceholder` (pi-ai `utils/reasoning-source.ts`), which imports Node-only utilities.
+ */
 function isPlaceholder(text: string): boolean {
-	return /^[.…\s]*$/.test(text);
+	return /^[.…\s]*$/.test(text) || text.trim() === "reasoning unavailable";
 }
 
 /** Whether a thinking block has content worth rendering once formatted. */

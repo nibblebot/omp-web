@@ -1,4 +1,7 @@
+import type { ImageContent } from "@oh-my-pi/pi-ai";
+import { compactImageMarkers } from "@oh-my-pi/pi-coding-agent/modes/view-model/prompt/composer-attachments";
 import {
+	cardQuestion,
 	choiceValue,
 	defaultFormData,
 	fieldError,
@@ -7,19 +10,18 @@ import {
 	isArrayChoice,
 	type OptionNote,
 	textValue,
-} from "@oh-my-pi/pi-tui/html-form/data";
-import type { ImageContent } from "@oh-my-pi/pi-ai";
-import { SUPPORTED_INPUT_IMAGE_MIME_TYPES } from "@oh-my-pi/pi-tui/chat/image-loading";
-import { loadMedia, type Media, svgMedia } from "@oh-my-pi/pi-tui/media";
-import { compactImageAttachments } from "@oh-my-pi/pi-tui/prompt/composer-attachments";
+} from "@oh-my-pi/pi-coding-agent/tools/html-form/data";
 import {
 	type ChoiceField,
 	type ChoiceOption,
 	type FormBlock,
 	type FormField,
+	type FormSpan,
 	type HtmlForm,
 	spansText,
-} from "@oh-my-pi/pi-tui/html-form/parse";
+	type SwipeCard,
+} from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
+import { SUPPORTED_INPUT_IMAGE_MIME_TYPES } from "@oh-my-pi/pi-coding-agent/utils/image-input";
 import {
 	UI_FORM_IMAGES_MAX,
 	UI_FORM_IMAGES_MAX_BYTES,
@@ -32,15 +34,19 @@ import {
 	type UiFormFieldAnswer,
 	type UiFormNoteImage,
 	type UiFormParams,
+	type UiFormSection,
+	type UiFormSpan,
 } from "#lib/wire/ask-form";
 import { MAX_IMAGE_BYTES } from "#lib/wire/image-limits";
+import { loadMedia, type Media, svgMedia } from "./form-media";
 
 // ---------------------------------------------------------------------------
 // The `formDialog` ui_request, session side: the SDK's parsed HTML form as the
 // JSON-safe structure the browser draws, and the browser's (or a collab
 // guest's) answer back as the SDK's form data and option notes. The SDK helpers
 // do every value and validation rule, so submitted data matches the TUI's byte
-// for byte.
+// for byte. A `<booldeck>` deck's cards ride as radio groups (see
+// {@link cardChoice}), so the browser asks them with the controls it already draws.
 // ---------------------------------------------------------------------------
 
 /** Largest picture the browser is sent (decoded bytes). Frames ride a 1 MiB envelope, so far below the SDK's 10 MiB load cap. */
@@ -53,6 +59,62 @@ export class InvalidFormAnswerError extends Error {}
 
 function dataUri(media: Media): string {
 	return `data:${media.mime};base64,${media.bytes.toBase64()}`;
+}
+
+/** The row of a card's radio group that leaves the card unanswered, named as the SDK's own hosts name it. */
+const CARD_SKIP = "Skip";
+
+/**
+ * A named `<booldeck>` card as the browser asks it: a radio group of its two sides and Skip,
+ * nothing checked and nothing required. The SDK's deck swipes a card right (`true`), left
+ * (`false`) or skips it (left out of the data); its hosts without a deck ask a card the same
+ * way, a select of its sides and Skip (the ask tool's `askCard`, a collab guest's
+ * `#runGuestCard` in `modes/controllers/extension-ui-controller.ts`).
+ */
+function cardChoice(card: SwipeCard): ChoiceField {
+	const option = (text: string, value: string): ChoiceOption => ({
+		value,
+		label: [{ text }],
+		checked: false,
+		disabled: false,
+	});
+	return {
+		kind: "choice",
+		name: card.name,
+		multi: false,
+		select: false,
+		other: false,
+		label: [],
+		options: [option(card.yes, "true"), option(card.no, "false"), option(CARD_SKIP, "")],
+		required: false,
+	};
+}
+
+/** A card's verdict for the row of its {@link cardChoice} group: `true`/`false` for its sides, nothing for Skip. */
+function cardVerdict(row: number | undefined): boolean | undefined {
+	return row === 0 ? true : row === 1 ? false : undefined;
+}
+
+/** One control the browser answers by index: a form field, or a named card as its {@link cardChoice} group. */
+interface Answerable {
+	field: FormField;
+	card?: SwipeCard;
+}
+
+/** What the browser answers, by answer index: the form's fields in document order, then its named cards. */
+function answerables(form: HtmlForm): Answerable[] {
+	return [
+		...form.fields.map((field) => ({ field })),
+		...form.cards.flatMap((card) => (card.name ? [{ field: cardChoice(card), card }] : [])),
+	];
+}
+
+/**
+ * Spans as the wire carries them. `<mark>` highlighting (SDK 19.4.1) has no wire style, so its
+ * text reads plain, as it did before the SDK parsed it.
+ */
+function uiSpans(spans: readonly FormSpan[]): UiFormSpan[] {
+	return spans.map(({ text, style }) => (style && style !== "mark" ? { text, style } : { text }));
 }
 
 type PictureBlock = Extract<FormBlock, { kind: "image" | "svg" }>;
@@ -77,14 +139,22 @@ async function loadPicture(
  * fetches a URL or reads a path: each becomes a bounded `data:` URI (inline
  * `<svg>` too, shown by the browser only as an `<img>`). A picture that fails
  * to load, or does not fit the bounds, becomes its alt text (nothing without one).
+ * A Mermaid diagram shows its source as preformatted text. Each named card of a
+ * `<booldeck>` deck follows the form's sections as an untitled section of its own:
+ * its content (its question first), then its {@link cardChoice} radio group.
  */
 export async function buildFormParams(
 	form: HtmlForm,
 	options: { cwd: string; signal: AbortSignal },
 ): Promise<UiFormParams> {
+	const entries = answerables(form);
 	const pictures: PictureBlock[] = [];
-	for (const section of form.sections) {
-		for (const block of section.blocks) {
+	const blockLists = [
+		...form.sections.map((section) => section.blocks),
+		...entries.flatMap(({ card }) => (card ? [card.blocks] : [])),
+	];
+	for (const blocks of blockLists) {
+		for (const block of blocks) {
 			if (block.kind === "image" || block.kind === "svg") pictures.push(block);
 		}
 	}
@@ -97,14 +167,21 @@ export async function buildFormParams(
 	let budget = FORM_IMAGES_MAX_BYTES;
 
 	const questions = fieldQuestions(form);
-	const indices = new Map<FormField, number>(form.fields.map((field, i) => [field, i]));
-	const uiField = (field: FormField): UiFormField => {
+	const indices = new Map<FormField, number>(entries.map(({ field }, i) => [field, i]));
+	const uiField = (field: FormField, card?: SwipeCard): UiFormField => {
+		// ChoiceField/TextField are the wire's field shapes plus index and question.
 		const base = {
 			index: indices.get(field)!,
-			question: questions.get(field) ?? field.name,
+			question: card ? cardQuestion(card) : (questions.get(field) ?? field.name),
 		};
-		// ChoiceField/TextField are the wire's field shapes plus index and question.
-		return { ...field, ...base } as UiFormField;
+		return field.kind === "choice"
+			? {
+					...field,
+					...base,
+					label: uiSpans(field.label),
+					options: field.options.map((option) => ({ ...option, label: uiSpans(option.label) })),
+				}
+			: { ...field, ...base, label: uiSpans(field.label) };
 	};
 	const uiBlock = (block: FormBlock): UiFormBlock | undefined => {
 		switch (block.kind) {
@@ -122,18 +199,38 @@ export async function buildFormParams(
 					? { kind: "text", spans: [{ text: alt, style: "em" }], heading: false }
 					: undefined;
 			}
-			default:
+			case "mermaid":
+				return { kind: "pre", text: block.source };
+			case "text":
+				return { kind: "text", spans: uiSpans(block.spans), heading: block.heading };
+			case "list":
+				return { kind: "list", items: block.items.map(uiSpans), ordered: block.ordered };
+			case "table":
+				return {
+					kind: "table",
+					rows: block.rows.map((row) => row.map(uiSpans)),
+					headerRows: block.headerRows,
+				};
+			case "pre":
 				return block;
 		}
 	};
 
-	return {
-		sections: form.sections.map((section) => ({
-			title: section.title,
-			blocks: section.blocks.flatMap((block) => uiBlock(block) ?? []),
-		})),
-		hidden: form.hidden,
-	};
+	const sections: UiFormSection[] = form.sections.map((section) => ({
+		title: uiSpans(section.title),
+		blocks: section.blocks.flatMap((block) => uiBlock(block) ?? []),
+	}));
+	for (const { field, card } of entries) {
+		if (!card) continue;
+		sections.push({
+			title: [],
+			blocks: [
+				...card.blocks.flatMap((block) => uiBlock(block) ?? []),
+				{ kind: "field", field: uiField(field, card) },
+			],
+		});
+	}
+	return { sections, hidden: form.hidden };
 }
 
 /** A choice field's initial checked indices as a browser would hold them: the last of several checked radios wins. */
@@ -242,9 +339,12 @@ function checkNotes(
 	}
 }
 
-/** The raw answers of a `kind` report (a submit or a given report) by field index; a malformed entry is invalid. */
+/**
+ * The raw answers of a `kind` report (a submit or a given report) by answer index (see
+ * {@link answerables}); a malformed entry is invalid.
+ */
 function answersByIndex(
-	form: HtmlForm,
+	entries: readonly Answerable[],
 	raw: unknown,
 	kind: "submit" | "given",
 	acceptImages: boolean,
@@ -267,10 +367,10 @@ function answersByIndex(
 			other?: unknown;
 			notes?: unknown;
 		} | null;
-		if (typeof entry !== "object" || entry === null || !isIndex(entry.index, form.fields.length)) {
+		if (typeof entry !== "object" || entry === null || !isIndex(entry.index, entries.length)) {
 			throw new InvalidFormAnswerError("an answer names a field the form does not have");
 		}
-		const field = form.fields[entry.index]!;
+		const field = entries[entry.index]!.field;
 		if (entry.kind !== field.kind) {
 			throw new InvalidFormAnswerError(`the answer to field ${entry.index} has the wrong kind`);
 		}
@@ -296,10 +396,10 @@ function answersByIndex(
 }
 
 /**
- * An option's shown label as the TUI names it in a note: its label text without control
- * characters, whitespace folded to single spaces, else its value. Derived here because
- * the SDK's `optionText` (`pi-tui/src/html-form/dialog.ts`) is private: tabs become
- * spaces, every other control character but `\n` goes, then whitespace runs fold.
+ * An option's shown label as a note names it: its label text without control characters,
+ * whitespace folded to single spaces, else its value: tabs become spaces, every other
+ * control character but `\n` goes, then whitespace runs fold (the SDK's form dialog
+ * `optionText`, which was private, as of SDK 19.0).
  */
 function optionLabel(option: ChoiceOption): string {
 	return (
@@ -314,18 +414,22 @@ function optionLabel(option: ChoiceOption): string {
 /**
  * A note's text and pasted images as the SDK's dialog saves them: the trimmed text, then
  * images whose `[Image #N]` marker is gone dropped and the rest renumbered by appearance
- * (`compactImageAttachments`), so `images[N-1]` is marker N's image.
+ * (`compactImageMarkers` by appearance), so `images[N-1]` is marker N's image.
  */
 function noteWithImages(
 	text: string,
 	images: readonly UiFormNoteImage[] | undefined,
 ): { text: string; images?: ImageContent[] } {
 	if (!images?.length) return { text };
-	const compacted = compactImageAttachments(
-		text,
-		images.map((image) => ({ type: "image", data: image.data, mimeType: image.mimeType })),
-	);
-	return compacted.images.length > 0 ? compacted : { text: compacted.text };
+	const attached = images.map((image): ImageContent => ({
+		type: "image",
+		data: image.data,
+		mimeType: image.mimeType,
+	}));
+	const compacted = compactImageMarkers(text, attached.length, { byAppearance: true });
+	if (!compacted) return { text, images: attached };
+	const kept = compacted.keep.map((index) => attached[index]!);
+	return kept.length > 0 ? { text: compacted.text, images: kept } : { text: compacted.text };
 }
 
 /**
@@ -333,13 +437,15 @@ function noteWithImages(
  * the submitted value (checked, enabled, and not set aside by a single-choice group's
  * Other text) of a named field, with its text trimmed; a blank note is no note, and its
  * images go with it. Fields and options keep form order, as the TUI's `optionNotes` lists
- * them.
+ * them. `valueOf` gives a note's `value`: the option's value, or for a card's group its
+ * verdict (`true`/`false`, none for Skip, as the SDK's deck notes carry it).
  */
 function chosenNotes(
 	field: ChoiceField,
 	answer: UiFormChoiceAnswer,
 	checked: readonly number[],
 	question: string,
+	valueOf: (index: number) => OptionNote["value"] = (index) => field.options[index]!.value,
 ): OptionNote[] {
 	if (!field.name || !answer.notes) return [];
 	const typed = field.other ? answer.other?.trim() : undefined;
@@ -349,12 +455,13 @@ function chosenNotes(
 		const text = note?.text.trim();
 		const chosen = checked.includes(index) && !option.disabled && (isArrayChoice(field) || !typed);
 		if (!note || !text || !chosen) return [];
+		const value = valueOf(index);
 		return [
 			{
 				name: field.name,
 				question,
 				option: optionLabel(option),
-				value: option.value,
+				...(value === undefined ? {} : { value }),
 				...noteWithImages(text, note.images),
 			},
 		];
@@ -363,21 +470,32 @@ function chosenNotes(
 
 /**
  * The form's data and notes under `answers`: hidden pairs, then each named field's value from
- * `choiceValue`/`textValue` (a field the answers leave out keeps its default), and the notes on
- * chosen options (see {@link chosenNotes}). With `validate`, every named or answered field must
- * pass the SDK's `fieldError`.
+ * `choiceValue`/`textValue` (a field the answers leave out keeps its default), each named card's
+ * verdict (a skipped or unanswered card is left out), and the notes on chosen options (see
+ * {@link chosenNotes}). With `validate`, every named or answered field must pass the SDK's
+ * `fieldError`; a card has no rules.
  */
 function answeredForm(
 	form: HtmlForm,
+	entries: readonly Answerable[],
 	answers: Map<number, UiFormFieldAnswer>,
 	validate: boolean,
 ): { data: HtmlFormData; notes: OptionNote[] } {
 	const questions = fieldQuestions(form);
-	const data: HtmlFormData = {};
+	// A null prototype keeps a control named `__proto__` an ordinary key, as the SDK's own form data does.
+	const data: HtmlFormData = Object.create(null);
 	const notes: OptionNote[] = [];
 	for (const [name, value] of form.hidden) data[name] = value;
-	form.fields.forEach((field, index) => {
+	entries.forEach(({ field, card }, index) => {
 		const answer = answers.get(index);
+		if (card && field.kind === "choice") {
+			const given = answer?.kind === "choice" ? answer : undefined;
+			const checked = given ? given.checked.slice(-1) : [];
+			const verdict = cardVerdict(checked[0]);
+			if (verdict !== undefined) data[card.name] = verdict;
+			if (given) notes.push(...chosenNotes(field, given, checked, cardQuestion(card), cardVerdict));
+			return;
+		}
 		// An unnamed control submits nothing: unanswered, it has no value to check either.
 		if (!field.name && !answer) return;
 		const question = questions.get(field) ?? field.name;
@@ -404,12 +522,13 @@ function answeredForm(
 /**
  * The SDK's form dialog result for a submitted answer. `data`: hidden pairs, then each
  * named field's value from `choiceValue`/`textValue`; a field the answer leaves out keeps
- * its default. `notes`: the notes on chosen options (see {@link chosenNotes}), present
- * only when there is one, so an answer without notes gives exactly `{ data }`. Every named
- * or answered field must pass the SDK's `fieldError` (required, min/max, length, pattern,
- * email/url): the browser checks the same rules before it submits, so a rejection here
- * comes from a stale or foreign client. Note images are accepted only with `acceptImages`
- * (the request's flag) and are bounded in type, size and count (see {@link checkNoteImages}).
+ * its default; then each named card answered with a side, `true` or `false`. `notes`: the
+ * notes on chosen options (see {@link chosenNotes}), present only when there is one, so an
+ * answer without notes gives exactly `{ data }`. Every named or answered field must pass the
+ * SDK's `fieldError` (required, min/max, length, pattern, email/url): the browser checks the
+ * same rules before it submits, so a rejection here comes from a stale or foreign client.
+ * Note images are accepted only with `acceptImages` (the request's flag) and are bounded in
+ * type, size and count (see {@link checkNoteImages}).
  *
  * @throws {InvalidFormAnswerError} the answer or its notes are malformed, or a field fails its rules.
  */
@@ -418,17 +537,19 @@ export function formResultFromSubmit(
 	raw: unknown,
 	options: { acceptImages?: boolean } = {},
 ): { data: HtmlFormData; notes?: OptionNote[] } {
-	const answers = answersByIndex(form, raw, "submit", options.acceptImages === true);
-	const { data, notes } = answeredForm(form, answers, true);
+	const entries = answerables(form);
+	const answers = answersByIndex(entries, raw, "submit", options.acceptImages === true);
+	const { data, notes } = answeredForm(form, entries, answers, true);
 	return notes.length > 0 ? { data, notes } : { data };
 }
 
 /**
  * What a `ui_given` report says the user has answered so far, as the SDK's TUI form gives it
- * to `onAbandon` when a message closes it before a submit (`HtmlFormDialog.givenAnswers`): the
- * named fields whose value differs from the form's defaults, and the notes on chosen options
- * (text only: a report carries no images). Undefined when there are neither. Partial answers
- * are no submit, so the form's rules (required, ranges, patterns) do not apply.
+ * to `onAbandon` when a message closes it before a submit (`givenFormAnswers` in
+ * `modes/controllers/extension-ui-controller.ts`): the named fields and cards whose value
+ * differs from the form's defaults, and the notes on chosen options (text only: a report
+ * carries no images). Undefined when there are neither. Partial answers are no submit, so the
+ * form's rules (required, ranges, patterns) do not apply.
  *
  * @throws {InvalidFormAnswerError} the report or its notes are malformed.
  */
@@ -436,9 +557,10 @@ export function formGivenFromReport(
 	form: HtmlForm,
 	raw: unknown,
 ): { data: HtmlFormData; notes: OptionNote[] } | undefined {
-	const current = answeredForm(form, answersByIndex(form, raw, "given", false), false);
+	const entries = answerables(form);
+	const current = answeredForm(form, entries, answersByIndex(entries, raw, "given", false), false);
 	const defaults = defaultFormData(form);
-	const data: HtmlFormData = {};
+	const data: HtmlFormData = Object.create(null);
 	let changed = false;
 	for (const [name, value] of Object.entries(current.data)) {
 		if (JSON.stringify(value) === JSON.stringify(defaults[name])) continue;

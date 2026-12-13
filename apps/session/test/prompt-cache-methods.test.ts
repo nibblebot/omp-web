@@ -3,8 +3,11 @@
  * brief and detail rows, JSON safety of the status, and the read-only classification.
  */
 import { describe, expect, test } from "bun:test";
-import type { PromptCacheStatus } from "@oh-my-pi/pi-tui/status-line/host";
-import { promptCacheBrief, promptCacheDetails } from "@oh-my-pi/pi-tui/status-line/prompt-cache";
+import type { PromptCacheStatus } from "@oh-my-pi/pi-coding-agent/modes/view-model/status-line/host";
+import {
+	promptCacheBrief,
+	promptCacheDetails,
+} from "@oh-my-pi/pi-coding-agent/modes/view-model/status-line/prompt-cache";
 import { READ_ONLY_METHODS } from "#lib/wire/protocol";
 import type { PromptCacheStatusReply } from "#lib/wire/protocol";
 import { createPromptCacheMethods } from "../prompt-cache-methods";
@@ -26,12 +29,14 @@ function entryWith(status: PromptCacheStatus | undefined, seen: number[] = []): 
 const answer = async (entry: SessionEntry) =>
 	(await methods.getPromptCacheStatus?.(entry, [])) as PromptCacheStatusReply;
 
+const touchedAt = Date.now() - 60_000;
 const warm: PromptCacheStatus = {
 	state: "warm",
 	inferred: false,
 	tier: "short",
-	touchedAt: Date.now() - 60_000,
+	touchedAt,
 	ttlMs: 300_000,
+	expiresAt: touchedAt + 300_000,
 	cachedTokens: 48_000,
 	nextTokens: 52_000,
 	warming: {
@@ -92,6 +97,13 @@ describe("getPromptCacheStatus", () => {
 		]);
 	});
 
+	test("a keepalive's later expiry rides the answer beside the lifetime", async () => {
+		const heldUntil = touchedAt + 3_600_000;
+		const reply = await answer(entryWith({ ...warm, expiresAt: heldUntil }));
+		expect(reply.status?.ttlMs).toBe(300_000);
+		expect(reply.status?.expiresAt).toBe(heldUntil);
+	});
+
 	test("omits what the SDK leaves undefined, so the answer survives JSON", async () => {
 		const inferred: PromptCacheStatus = {
 			state: "warm",
@@ -101,6 +113,7 @@ describe("getPromptCacheStatus", () => {
 			cachedTokens: 10,
 			nextTokens: 20,
 			ttlMs: undefined,
+			expiresAt: undefined,
 			reason: undefined,
 			warming: undefined,
 		};

@@ -6,8 +6,11 @@
  */
 
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
-import type { PromptCacheStatus } from "@oh-my-pi/pi-tui/status-line/host";
-import { promptCacheBrief, promptCacheDetails } from "@oh-my-pi/pi-tui/status-line/prompt-cache";
+import type { PromptCacheStatus } from "@oh-my-pi/pi-coding-agent/modes/view-model/status-line/host";
+import {
+	promptCacheBrief,
+	promptCacheDetails,
+} from "@oh-my-pi/pi-coding-agent/modes/view-model/status-line/prompt-cache";
 import type { PromptCacheStatusDto, PromptCacheStatusReply } from "#lib/wire/protocol";
 import type { SessionEntry } from "./session-entry";
 
@@ -22,6 +25,7 @@ function statusDto(status: PromptCacheStatus): PromptCacheStatusDto {
 		tier: status.tier,
 		touchedAt: status.touchedAt,
 		...(status.ttlMs === undefined ? {} : { ttlMs: status.ttlMs }),
+		...(status.expiresAt === undefined ? {} : { expiresAt: status.expiresAt }),
 		cachedTokens: status.cachedTokens,
 		nextTokens: status.nextTokens,
 		...(status.warming === undefined ? {} : { warming: { ...status.warming } }),

@@ -165,11 +165,12 @@ describe("approve over the session's browser UI context", () => {
 
 	test("the SDK's requestApproval uses the dialog and honors the browser's answer", async () => {
 		const ui = buildUiContext(entry);
-		const answer = await withBrowser(
+		// No broker: the host's dialog answers directly, as the SDK does for a session without one.
+		const outcome = await withBrowser(
 			() => "session",
-			() => requestApproval(ui, { name: "bash" }, {}, { sessionSubject: "bash" }),
+			() => requestApproval(ui, { name: "bash" }, {}, { sessionSubject: "bash", broker: null }),
 		);
-		expect(answer).toBe("session");
+		expect(outcome).toEqual({ answer: "session", by: "local" });
 		expect(seen[0]?.method).toBe("approve");
 	});
 

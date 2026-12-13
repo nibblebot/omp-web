@@ -20,6 +20,7 @@ import {
 	unknownCommandNotice,
 	type CommandEntry,
 } from "./command-registry";
+import { SDK_BUILTINS } from "./sdk-builtins";
 import {
 	addBashItem,
 	call,
@@ -173,10 +174,17 @@ export function renameDispatch(
 	return title ? { method: "setSessionName", title } : { method: "prompt", text: "/rename" };
 }
 
-/** `/handoff [focus...]`; free-text focus joins into one optional instructions arg. */
-export function handoffArgs(args: string): [string | undefined] {
+/**
+ * `/handoff [--local | focus...]`: `--local` asks the session for the SDK's model-free
+ * continuation brief (its headless handler saves it as an artifact and changes nothing);
+ * anything else is free-text focus for the in-place handoff compaction.
+ */
+export function handoffDispatch(
+	args: string,
+): { kind: "local-brief" } | { kind: "compact"; instructions?: string } {
 	const focus = args.trim();
-	return [focus || undefined];
+	if (focus === "--local") return { kind: "local-brief" };
+	return focus ? { kind: "compact", instructions: focus } : { kind: "compact" };
 }
 
 /**
@@ -185,7 +193,7 @@ export function handoffArgs(args: string): [string | undefined] {
  * never a silently ignored argument, never accidental agent input.
  */
 
-/** `/resume [session-id|@claude|@codex]`: bare opens the picker; an id arg switches directly. */
+/** `/resume [session-id]`: bare opens the picker; an id arg switches directly. */
 export function resumeDispatch(
 	args: string,
 ): { kind: "picker" } | { kind: "switch"; target: string } {
@@ -235,12 +243,24 @@ function modelPresetRoute(args: string): void {
 	void runModelPresetCommand(action as ModelPresetAction, words.slice(1).join(" ") || undefined);
 }
 
+/** `/compact` modes in the SDK's order: the mirrored registry row is drift-tested against the SDK. */
+const COMPACT_MODES: readonly string[] =
+	SDK_BUILTINS.find((builtin) => builtin.name === "compact")?.subcommands ?? [];
+
+/** Modes the SDK marks `rejectsFocus` (session/compaction/registry.ts), with the reason. */
+const FOCUSLESS_COMPACT_MODES: Readonly<Record<string, string>> = {
+	snapcompact: "it archives history without an LLM summary",
+	shake: "it elides heavy content in place without an LLM call",
+};
+
 /**
- * `/compact [soft|remote|snapcompact|handoff] [focus]`: mirrors the SDK's own
- * parseCompactArgs verdicts (compact-modes.ts) client-side: empty means the
- * configured order, an unknown first token is focus text, snapcompact plus
- * focus is a usage error, so invalid input reports precisely instead of
- * firing a compaction that means something else.
+ * `/compact [mode] [focus]`: mirrors the SDK's own parseCompactArgs verdicts
+ * (session/compaction/registry.ts) client-side: empty means the configured
+ * order, an unknown first token is focus text, a focus-less mode (snapcompact,
+ * shake) plus focus is a usage error, so invalid input reports precisely
+ * instead of firing a compaction that means something else. A mode the
+ * session cannot run (spotlight without Stencil access, smolscan without a
+ * smol role) is refused by the session with its reason.
  */
 export function compactDispatch(
 	args: string,
@@ -250,18 +270,12 @@ export function compactDispatch(
 	const spaceIndex = trimmed.search(/\s/);
 	const first = (spaceIndex === -1 ? trimmed : trimmed.slice(0, spaceIndex)).toLowerCase();
 	const rest = (spaceIndex === -1 ? "" : trimmed.slice(spaceIndex + 1)).trim();
-	const modes: Record<string, true> = {
-		soft: true,
-		remote: true,
-		snapcompact: true,
-		handoff: true,
-	};
-	if (!modes[first]) return { kind: "run", instructions: trimmed };
-	if (first === "snapcompact" && rest) {
+	if (!COMPACT_MODES.includes(first)) return { kind: "run", instructions: trimmed };
+	const focusless = FOCUSLESS_COMPACT_MODES[first];
+	if (focusless && rest) {
 		return {
 			kind: "usage",
-			message:
-				"Usage: /compact [soft|remote|snapcompact|handoff] [focus]. /compact snapcompact takes no focus instructions (it archives history without an LLM summary).",
+			message: `Usage: /compact [${COMPACT_MODES.join("|")}] [focus]. /compact ${first} takes no focus instructions (${focusless}).`,
 		};
 	}
 	return { kind: "run", mode: first, instructions: rest || undefined };
@@ -483,8 +497,13 @@ export const LOCAL_COMMANDS: Record<string, (args: string) => void> = {
 	},
 	// Handoff compacts IN PLACE (the SDK's `/compact handoff` commits a
 	// compaction entry; no new session file, same identity) in the background,
-	// while the live turn keeps going (see runHandoff).
-	handoff: (args) => handoffRoute(...handoffArgs(args)),
+	// while the live turn keeps going (see runHandoff). `--local` is the SDK's
+	// model-free brief, which the session's headless handler writes.
+	handoff: (args) => {
+		const d = handoffDispatch(args);
+		if (d.kind === "local-brief") forwardSlash("/handoff --local", "handoff", "builtin", "--local");
+		else handoffRoute(d.instructions);
+	},
 	delete: (args) => {
 		if (args.trim()) return pushNotice("error", "Usage: /delete takes no arguments.");
 		if (state.streaming)
@@ -546,10 +565,17 @@ export const LOCAL_COMMANDS: Record<string, (args: string) => void> = {
 		if (!text && isFeatureEnabled("plugins")) openIntegrations("plugins");
 		else forwardSlash(text ? `/plugins ${text}` : "/plugins", "plugins", "builtin", text);
 	},
-	// Skill install, update, and search are terminal commands (`omp skill ...`); the dialog covers listing and toggling.
+	// Registry skill install, update, and search are terminal commands (`omp skill ...`), and
+	// learned skills are reviewed in the terminal UI; the dialog covers listing and toggling.
 	skills: (args) => {
 		const sub = args.trim();
+		const verb = sub.split(/\s/, 1)[0]!.toLowerCase();
 		if (sub === "" || sub === "installed") openIntegrations("skills");
+		else if (verb === "learned" || verb === "forget")
+			pushNotice(
+				"error",
+				`/skills ${verb} is terminal-only. Review or forget learned skills with /skills ${verb} in the omp terminal UI; turn skills on or off in the Extensions dialog.`,
+			);
 		else
 			pushNotice(
 				"error",

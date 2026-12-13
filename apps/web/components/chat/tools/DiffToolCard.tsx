@@ -3,6 +3,7 @@ import type { DiffRow } from "../../../text/diff";
 import {
 	capDiffSections,
 	cheapEditStats,
+	editInputPaths,
 	editPreview,
 	highlightDiffRows,
 	type DiffFile,
@@ -114,7 +115,10 @@ export const DiffToolCard: Component<{ item: ToolItem }> = (props) => {
 	const stats = () => cheap() ?? headerPreview();
 	const target = () => {
 		const p = stats();
-		return p && p.files > 1 ? `${p.files} files` : p?.path;
+		if (p) return p.files > 1 ? `${p.files} files` : (p.path ?? undefined);
+		// Nothing to diff yet (a sloppy or apply_patch call still running): the files its payload opens.
+		const paths = editInputPaths(props.item.args);
+		return paths.length > 1 ? `${paths.length} files` : paths[0];
 	};
 	return (
 		<ToolCardShell

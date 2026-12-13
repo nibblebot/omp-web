@@ -159,18 +159,18 @@ const NO_RUNS: ToolRunIndex = { runOf: new Map(), consumedAssistantIds: new Set(
 /**
  * The runs the transcript draws as summary rows, indexed for its per-item lookups.
  * Empty unless `consolidated` (the Consolidated tool cards mode) and the tool
- * activity is shown: with `hideToolActivity` no call draws, so no run forms and
+ * activity is shown: with `toolActivityHidden` no call draws, so no run forms and
  * thinking stays on its own assistant card.
  */
 export function indexToolRuns(
 	items: readonly ChatItem[],
 	options: {
 		consolidated: boolean;
-		hideToolActivity: boolean;
+		toolActivityHidden: boolean;
 		waitRuns: ReadonlyMap<number, WaitRun>;
 	},
 ): ToolRunIndex {
-	if (!options.consolidated || options.hideToolActivity) return NO_RUNS;
+	if (!options.consolidated || options.toolActivityHidden) return NO_RUNS;
 	const runOf = new Map<number, Run>();
 	const consumedAssistantIds = new Set<number>();
 	for (const run of groupToolRuns(items, options.waitRuns)) {

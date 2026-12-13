@@ -114,6 +114,25 @@ export const streamingEditToolItem: ToolItem = {
 	output: "",
 };
 
+/** Sloppy edit (the SDK's default edit mode) still running: args carry only the payload, so the header names the file its `@@:open` opens. */
+export const runningSloppyEditToolItem: ToolItem = {
+	...base,
+	id: 8,
+	toolCallId: "call_edit_sloppy_8",
+	name: "edit",
+	args: {
+		input: [
+			"@@:open apps/web/store/toasts.ts",
+			"@@:find",
+			"export const TOAST_DISMISS_MS = 4000;",
+			"@@:rep",
+			"export const TOAST_DISMISS_MS = 5000;",
+		].join("\n"),
+	},
+	status: "running",
+	output: "",
+};
+
 // ---------------------------------------------------------------------------
 // Images. Real, self-contained SVG payloads so thumbnails and the full-size
 // overlay show something meaningful without shipping binary assets.

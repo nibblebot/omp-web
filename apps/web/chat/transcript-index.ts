@@ -30,6 +30,7 @@ import {
 	untrack,
 	type Owner,
 } from "solid-js";
+import type { UsageItem } from "@oh-my-pi/pi-coding-agent/modes/view-model/overlays/usage-row";
 import { unwrap } from "solid-js/store";
 import type { ChatItem, ToolItem } from "../state";
 import { hiddenWhileActivitiesOpen } from "./activity-cards";
@@ -55,15 +56,14 @@ export function isRunMember(slot: object): slot is RunMember {
 export interface TranscriptIndexOptions {
 	/** Consolidated tool cards mode. */
 	consolidated: boolean;
-	/** `display.hideToolActivity`: no call draws, so no run forms. */
-	hideToolActivity: boolean;
+	/** `display.toolActivity` is `hidden`: no call draws, so no run forms. */
+	toolActivityHidden: boolean;
 	/** The open Activities panel shows these cards instead (the main stream only). */
 	hideActivityCards: boolean;
 	hideThinking: boolean;
 	proseOnlyThinking: boolean;
-	showTokenUsage: boolean;
-	/** `display.showTurnTime`. */
-	turnTime: boolean;
+	/** `display.usage.items`, none while `display.usage.enabled` is off. */
+	usageItems: ReadonlySet<UsageItem>;
 	/** `display.cacheMissMarker`. */
 	cacheMiss: boolean;
 }
@@ -278,14 +278,17 @@ export function createTranscriptIndex(
 			}
 		}
 
-		const meta = buildTurnMeta(raw, { turnTime: opts.turnTime, cacheMiss: opts.cacheMiss });
+		const meta = buildTurnMeta(raw, {
+			turnTime: opts.usageItems.has("request.delta"),
+			cacheMiss: opts.cacheMiss,
+		});
 		const fold: WaitFoldOptions = {
 			hideThinking: opts.hideThinking,
 			proseOnlyThinking: opts.proseOnlyThinking,
-			showTokenUsage: opts.showTokenUsage,
+			usageItems: opts.usageItems,
 			turnMeta: meta,
 		};
-		const waitFull = opts.hideToolActivity ? NO_WAIT : buildWaitRuns(raw, fold);
+		const waitFull = opts.toolActivityHidden ? NO_WAIT : buildWaitRuns(raw, fold);
 
 		const hiddenIds = new Map<number, true>();
 		let drawn = raw;
@@ -298,7 +301,7 @@ export function createTranscriptIndex(
 		}
 		const toolIndex = indexToolRuns(drawn, {
 			consolidated: opts.consolidated,
-			hideToolActivity: opts.hideToolActivity,
+			toolActivityHidden: opts.toolActivityHidden,
 			waitRuns: waitFull,
 		});
 

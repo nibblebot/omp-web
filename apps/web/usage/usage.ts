@@ -1,4 +1,5 @@
 import type { UsageLimit, UsageReport } from "@oh-my-pi/pi-ai";
+import type { UsageItem } from "@oh-my-pi/pi-coding-agent/modes/view-model/overlays/usage-row";
 import { formatTokens } from "./context";
 
 /**
@@ -62,15 +63,25 @@ export function formatTokensPerSec(tps: number): string {
 }
 
 /**
- * Compact one-line rendering: "↑1.2k ↓340 · cache 5.1k/0 · ttft 0.8s · 425 tok/s".
- * Segments with zero/absent values are dropped.
+ * Compact one-line rendering of the row's `request.*` facts that `items` selects
+ * (display.usage.items): "↑1.2k ↓340 · cache 5.1k/0 · ttft 0.8s · 425 tok/s" with input,
+ * output, cache, ttft and rate selected. Segments with zero/absent values are dropped;
+ * empty when nothing shows.
  */
-export function formatUsageRow(row: UsageRow): string {
-	const parts = [`↑${formatTokens(row.tokensIn)} ↓${formatTokens(row.tokensOut)}`];
-	if (row.cacheRead > 0 || row.cacheWrite > 0)
+export function formatUsageRow(row: UsageRow, items: ReadonlySet<UsageItem>): string {
+	const tokens = [
+		items.has("request.input") ? `↑${formatTokens(row.tokensIn)}` : "",
+		items.has("request.output") ? `↓${formatTokens(row.tokensOut)}` : "",
+	]
+		.filter((part) => part !== "")
+		.join(" ");
+	const parts = tokens === "" ? [] : [tokens];
+	if (items.has("request.cache") && (row.cacheRead > 0 || row.cacheWrite > 0))
 		parts.push(`cache ${formatTokens(row.cacheRead)}/${formatTokens(row.cacheWrite)}`);
-	if (row.ttftMs !== undefined) parts.push(`ttft ${formatDurationMs(row.ttftMs)}`);
-	if (row.tokensPerSec !== undefined) parts.push(formatTokensPerSec(row.tokensPerSec));
+	if (items.has("request.ttft") && row.ttftMs !== undefined)
+		parts.push(`ttft ${formatDurationMs(row.ttftMs)}`);
+	if (items.has("request.rate") && row.tokensPerSec !== undefined)
+		parts.push(formatTokensPerSec(row.tokensPerSec));
 	return parts.join(" · ");
 }
 

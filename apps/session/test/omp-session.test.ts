@@ -1619,7 +1619,18 @@ test("SDK persistence relocation updates live state and locks its new journal", 
 		const original = hello.sessionFile;
 		if (typeof original !== "string") throw new Error("missing session file");
 		expect(original).toBe(fixture);
-		expect(readFileSync(original, "utf8")).toBe(fixtureContent);
+		// Resume leaves the durable history as it was; the SDK only appends its activation
+		// boundary (agent-session.ts switchSession, session/exit-diagnostics.ts), which no transcript renders.
+		const resumed = readFileSync(original, "utf8");
+		expect(resumed.startsWith(fixtureContent)).toBe(true);
+		const appended = resumed
+			.slice(fixtureContent.length)
+			.split("\n")
+			.filter(Boolean)
+			.map((line) => JSON.parse(line) as Frame);
+		expect(appended).toEqual([
+			expect.objectContaining({ type: "custom", customType: "session_activation" }),
+		]);
 		// A fresh session's title changes are memory-only until the SDK's lazy
 		// journal gate is crossed. Resume a durable journal instead; without a
 		// title slot, its first rename must perform a guarded full rewrite.

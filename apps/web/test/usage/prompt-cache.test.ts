@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { PromptCacheStatusDto } from "#lib/wire/protocol";
-import { promptCacheExpiresAt, promptCacheIndicator } from "../../usage/prompt-cache";
+import { promptCacheIndicator } from "../../usage/prompt-cache";
 
 const base: PromptCacheStatusDto = {
 	state: "warm",
@@ -8,6 +8,7 @@ const base: PromptCacheStatusDto = {
 	tier: "short",
 	touchedAt: 10_000,
 	ttlMs: 300_000,
+	expiresAt: 10_000 + 300_000,
 	cachedTokens: 40_000,
 	nextTokens: 42_000,
 };
@@ -39,9 +40,8 @@ describe("promptCacheIndicator", () => {
 		expect(promptCacheIndicator(cold, 99_000_000).expired).toBe(false);
 	});
 
-	test("warm flips to cold at touchedAt + ttlMs, not before", () => {
+	test("warm flips to cold at expiresAt, not before", () => {
 		const expiresAt = 10_000 + 300_000;
-		expect(promptCacheExpiresAt(base)).toBe(expiresAt);
 		expect(promptCacheIndicator(base, expiresAt - 1).tone).toBe("warm");
 		expect(promptCacheIndicator(base, expiresAt)).toEqual({
 			tone: "cold",
@@ -51,9 +51,15 @@ describe("promptCacheIndicator", () => {
 		expect(promptCacheIndicator({ ...base, inferred: true }, expiresAt + 1).tone).toBe("cold");
 	});
 
+	test("a keepalive that holds the entry past its lifetime keeps it warm until it lets go", () => {
+		const heldUntil = 10_000 + 3_600_000;
+		const held: PromptCacheStatusDto = { ...base, expiresAt: heldUntil };
+		expect(promptCacheIndicator(held, 10_000 + 300_000).tone).toBe("warm");
+		expect(promptCacheIndicator(held, heldUntil).expired).toBe(true);
+	});
+
 	test("an entry the provider never expires stays warm", () => {
-		const { ttlMs: _ttl, ...forever } = base;
-		expect(promptCacheExpiresAt(forever)).toBeUndefined();
+		const { ttlMs: _ttl, expiresAt: _expiresAt, ...forever } = base;
 		expect(promptCacheIndicator(forever, Number.MAX_SAFE_INTEGER).tone).toBe("warm");
 	});
 });

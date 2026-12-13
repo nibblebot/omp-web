@@ -19,6 +19,7 @@ const THINKING_SUFFIXES: Record<string, true> = {
 	high: true,
 	xhigh: true,
 	max: true,
+	persistent: true,
 };
 
 export interface RankedModel {

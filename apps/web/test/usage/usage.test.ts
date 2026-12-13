@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { UsageLimit, UsageReport, UsageWindow } from "@oh-my-pi/pi-ai";
+import type { UsageItem } from "@oh-my-pi/pi-coding-agent/modes/view-model/overlays/usage-row";
 import { usageSubscriptionPlan as sdkUsageSubscriptionPlan } from "@oh-my-pi/pi-ai/usage";
 import { claudeProfilePlan } from "@oh-my-pi/pi-ai/usage/claude";
 import {
@@ -52,23 +53,46 @@ describe("buildUsageRow", () => {
 });
 
 describe("formatUsageRow", () => {
+	const metrics = new Set<UsageItem>([
+		"request.input",
+		"request.output",
+		"request.cache",
+		"request.ttft",
+		"request.rate",
+	]);
+
 	test("full row renders all segments", () => {
 		const row = buildUsageRow(
 			{ input: 1200, output: 340, cacheRead: 5120, cacheWrite: 80 },
 			812,
 			4200,
 		)!;
-		expect(formatUsageRow(row)).toBe("↑1.2k ↓340 · cache 5.1k/80 · ttft 0.8s · 81 tok/s");
+		expect(formatUsageRow(row, metrics)).toBe("↑1.2k ↓340 · cache 5.1k/80 · ttft 0.8s · 81 tok/s");
 	});
 
 	test("cache segment dropped when both buckets are zero", () => {
 		const row = buildUsageRow({ input: 10, output: 5, cacheRead: 0, cacheWrite: 0 })!;
-		expect(formatUsageRow(row)).toBe("↑10 ↓5");
+		expect(formatUsageRow(row, metrics)).toBe("↑10 ↓5");
 	});
 
 	test("ttft and throughput segments optional", () => {
 		const row = buildUsageRow({ input: 100, output: 50, cacheRead: 0, cacheWrite: 0 })!;
-		expect(formatUsageRow(row)).toBe("↑100 ↓50");
+		expect(formatUsageRow(row, metrics)).toBe("↑100 ↓50");
+	});
+
+	test("each display.usage.items request fact gates its own segment", () => {
+		const row = buildUsageRow(
+			{ input: 1200, output: 340, cacheRead: 5120, cacheWrite: 80 },
+			812,
+			4200,
+		)!;
+		expect(formatUsageRow(row, new Set(["request.output", "request.rate"]))).toBe(
+			"↓340 · 81 tok/s",
+		);
+		expect(formatUsageRow(row, new Set(["request.input", "request.cache"]))).toBe(
+			"↑1.2k · cache 5.1k/80",
+		);
+		expect(formatUsageRow(row, new Set(["turn.tokens", "request.cost"]))).toBe("");
 	});
 });
 

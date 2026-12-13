@@ -16,6 +16,7 @@ mock.module("@oh-my-pi/pi-coding-agent/modes/rpc/rpc-goal", () => ({
 		stopForHostAbort(): void {}
 		async beginSessionChange(): Promise<void> {}
 		async endSessionChange(): Promise<void> {}
+		async settled(): Promise<void> {}
 	},
 }));
 
