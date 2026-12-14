@@ -38,11 +38,11 @@ omp-web update --force --version x.y.z  # reinstall or downgrade to a specific r
 
 ## Manual install
 
-Install from this repo (build → pack → install):
+Install from this repo (sync dependencies → build → pack → install):
 
 ```sh
 git clone https://github.com/nibblebot/omp-web.git && cd omp-web
 bun install
-bun run install:omp-web       # build → pack → install into ~/.omp-web/install/
+bun run install:omp-web       # bun install → build → pack → install into ~/.omp-web/install/
 omp-web --version             # verify: prints <version>
 ```

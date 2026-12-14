@@ -24,8 +24,10 @@
  * (only omp-web itself; the @oh-my-pi packages there belong to omp).
  *
  * Usage: bun run install:omp-web [./omp-web-<version>.tgz] [--prefix <dir>] [--bin-dir <dir>]
- * With no tarball argument it builds + packs first (bun run build && bun pm pack)
- * and installs the freshly produced omp-web-<version>.tgz.
+ * With no tarball argument it syncs the repo's node_modules to the lockfile,
+ * then builds + packs (bun install --frozen-lockfile && bun run build && bun pm pack)
+ * and installs the freshly produced omp-web-<version>.tgz. The sync keeps a
+ * pull that bumped the pinned SDK from building against the old node_modules.
  */
 
 import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -64,7 +66,11 @@ async function resolveTarball(tarball: string): Promise<string> {
 		if (!existsSync(tarball)) fail(`tarball not found: ${tarball}`);
 		return tarball;
 	}
-	console.log("install:omp-web: no tarball given, running bun run build + bun pm pack");
+	console.log(
+		"install:omp-web: no tarball given, running bun install --frozen-lockfile + bun run build + bun pm pack",
+	);
+	const sync = Bun.spawn(["bun", "install", "--frozen-lockfile"], { cwd: ROOT });
+	if (((await sync.exited) ?? 1) !== 0) fail("bun install --frozen-lockfile failed");
 	const build = Bun.spawn(["bun", "run", "build"], { cwd: ROOT });
 	if (((await build.exited) ?? 1) !== 0) fail("bun run build failed");
 	const pack = Bun.spawn(["bun", "pm", "pack"], { cwd: ROOT });

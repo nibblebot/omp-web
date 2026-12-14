@@ -46,7 +46,7 @@ bun run build:web                   # fails on any build warning (apps/web/build
 bun run build                       # installable bundle
 bun run build:docs                  # static docs site (docs/dist)
 bun run build:demo [dir]            # static App demo (default apps/design-system/dist/)
-bun run install:omp-web             # build, pack, install into ~/.omp-web/install/
+bun run install:omp-web             # sync deps, build, pack, install into ~/.omp-web/install/
 ```
 
 ## Repo layout
