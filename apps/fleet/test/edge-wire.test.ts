@@ -11,7 +11,7 @@ import { mkdirSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { FileSessionStorage } from "@oh-my-pi/pi-coding-agent/session/session-storage";
-import { __resetDirsFromEnvForTests, setAgentDir } from "@oh-my-pi/pi-utils";
+import { __resetDirsFromEnvForTests, __saveDirsForTests, setAgentDir } from "@oh-my-pi/pi-utils";
 import { tempDir } from "#lib/testkit/temp-dir.testkit";
 import { OMP_PROTO } from "#lib/wire/protocol";
 import { MAX_COMMAND_BYTES } from "#lib/wire/command-limits";
@@ -41,6 +41,16 @@ import {
 import { hermeticStatsConfig } from "./server.testkit";
 
 afterAll(cleanupTempDirs);
+
+// The edge lists a row's sessions (list_workspace_sessions, a picked spawn_resume) from the
+// process agent dir, creating the cwd's session bucket, so the suite runs against a temp agent
+// dir, never the user's ~/.omp/agent.
+let restoreDirs: () => void = () => {};
+beforeAll(() => {
+	restoreDirs = __saveDirsForTests();
+	setAgentDir(tempDir("omp-web-edge-agent-"));
+});
+afterAll(() => restoreDirs());
 
 /** Second session's cwd, a different projectDir for cross-session merge tests. */
 const OTHER_CWD = join(tempDir("omp-web-edge-other-cwd-"), "other-proj");

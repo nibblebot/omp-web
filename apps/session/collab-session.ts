@@ -30,7 +30,6 @@ import {
 	USER_INTERRUPT_LABEL,
 } from "@oh-my-pi/pi-coding-agent/session/messages";
 import type { SessionEntry as SdkSessionEntry } from "@oh-my-pi/pi-coding-agent/session/session-entries";
-import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { executeAcpBuiltinSlashCommand } from "@oh-my-pi/pi-coding-agent/slash-commands/acp-builtins";
 import type { SlashCommandRuntime } from "@oh-my-pi/pi-coding-agent/slash-commands/types";
 import {
@@ -409,7 +408,7 @@ export function createCollabSession(deps: CollabSessionDeps): CollabSession {
 			authStorage: deps.authStorage,
 			modelRegistry: deps.modelRegistry,
 			settings: deps.settings,
-			sessionManager: SessionManager.create(sessionCwd),
+			// No sessionManager: the SDK's default writes the transcript under deps.agentDir's session root.
 			eventBus,
 			// Nested spawns emit lifecycle/progress to this bus too; sharing the root bus keeps depth >= 2 visible to wireSession.
 			subagentEventBus: eventBus,
