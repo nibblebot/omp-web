@@ -1,12 +1,27 @@
-import { createMemo, createSignal, For, onCleanup, onMount, Show, type Component } from "solid-js";
 import {
+	batch,
+	createEffect,
+	createMemo,
+	createSignal,
+	For,
+	on,
+	onCleanup,
+	onMount,
+	Show,
+	type Component,
+} from "solid-js";
+import { Dynamic } from "solid-js/web";
+import { PickerRow } from "../components/ui/PickerRow";
+import {
+	branchRowFor,
+	branchRowsMatching,
 	branchSummary,
 	loadBranches,
 	type BranchGraphShape,
 	type BranchRow,
 	type SessionBranchesPage,
 } from "../store/branches";
-import type { FeatureModule } from "./registry";
+import type { BranchesTabProps, FeatureModule } from "./registry";
 import "./branches.css";
 
 /** Horizontal room of one lane and height of a branch row, in px; the copy column follows. */
@@ -20,18 +35,21 @@ function laneTone(lane: number): string {
 	return LANE_TONES[lane % LANE_TONES.length]!;
 }
 
+function laneCount(shape: BranchGraphShape): number {
+	return Math.max(1, shape.cells.length, shape.below.length);
+}
+
 /**
  * The graph gutter of one row: its marker in its lane, rails past it, and the
  * branch-out from the marker to the lanes its forks open. Decorative: the row's
  * label and detail carry the meaning for assistive tech.
  */
-export const BranchLanes: Component<{
+const BranchLanes: Component<{
 	shape: BranchGraphShape;
 	kind: BranchRow["kind"];
 	current: boolean;
 }> = (props) => {
-	const laneCount = () => Math.max(1, props.shape.cells.length, props.shape.below.length);
-	const width = () => laneCount() * LANE_PX;
+	const width = () => laneCount(props.shape) * LANE_PX;
 	const nodeLane = () => Math.max(0, props.shape.cells.indexOf("node"));
 	const nodeX = () => nodeLane() * LANE_PX + LANE_PX / 2;
 	/** Lanes a rail runs through on this row (a cross is a rail under the branch-out). */
@@ -141,125 +159,220 @@ export const BranchLanes: Component<{
 	);
 };
 
+/** The lanes still running under a row, carried down beside the block shown under it. Decorative. */
+const BranchRails: Component<{ shape: BranchGraphShape }> = (props) => (
+	<span
+		class="branches-rails"
+		style={{ width: `${laneCount(props.shape) * LANE_PX}px` }}
+		aria-hidden="true"
+	>
+		<For each={props.shape.below}>
+			{(running, lane) => (
+				<Show when={running}>
+					<span
+						class="branches-rails-line"
+						style={{ left: `${lane() * LANE_PX + LANE_PX / 2}px`, background: laneTone(lane()) }}
+					/>
+				</Show>
+			)}
+		</For>
+	</span>
+);
+
 export interface BranchesGraphProps {
 	rows: readonly BranchRow[];
-	/** Show a Refresh control (the dock panel passes its loader); absent leaves the graph read-only. */
-	onRefresh?: () => void;
-	busy?: boolean;
+	/** The selected row's entry: that row is marked and shows `detail` under it. */
+	selectedAt?: string | null;
+	/** A row was picked, by click or Up/Down. */
+	onSelect?: (at: string) => void;
+	/** Enter on a row; Shift+Enter asks for a summary of the branch left behind. */
+	onActivate?: (row: BranchRow, opts: { summarize: boolean }) => void;
+	/** Shown under the selected row, beside the lanes running past it (the session tree pane's actions). */
+	detail?: Component<{ row: BranchRow }>;
 }
 
 /**
- * The session tree's Branches graph: one row per split (where branches part)
- * and branch end, in the SDK's `/tree` Branches order, with the lane graph the
- * terminal draws beside each. A session that never branched has one row and is
- * shown as such by its host (the SDK's tree swaps to its entry list).
+ * The session tree's Branches graph: one selectable row per split (where
+ * branches part) and branch end, in the SDK's `/tree` Branches order, with the
+ * lane graph the terminal draws beside each. Up/Down move between rows, Enter
+ * activates the focused one.
  */
 export const BranchesGraph: Component<BranchesGraphProps> = (props) => {
-	const summary = createMemo(() => branchSummary(props.rows));
+	let listEl: HTMLOListElement | undefined;
+
+	/** Select a row and move DOM focus to it, so Enter acts on the same row. */
+	const pick = (at: string): void => {
+		props.onSelect?.(at);
+		const item = Array.from(listEl?.querySelectorAll<HTMLElement>("[data-at]") ?? []).find(
+			(el) => el.dataset.at === at,
+		);
+		item?.querySelector<HTMLElement>("button.branches-row")?.focus();
+		item?.scrollIntoView({ block: "nearest" });
+	};
+
+	const onKeyDown = (e: KeyboardEvent): void => {
+		// Only the row buttons own these keys; inputs in the detail block keep theirs.
+		if (!(e.target instanceof HTMLElement) || !e.target.matches("button.branches-row")) return;
+		const rows = props.rows;
+		if (rows.length === 0) return;
+		// Keys act from the focused row so Tab focus and arrows agree; selection is the fallback.
+		const focusedAt = e.target.closest<HTMLElement>("[data-at]")?.dataset.at;
+		const idx = rows.findIndex((row) => row.at === (focusedAt ?? props.selectedAt));
+		if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+			e.preventDefault();
+			const from = idx < 0 ? (e.key === "ArrowDown" ? -1 : rows.length) : idx;
+			const to = Math.min(rows.length - 1, Math.max(0, from + (e.key === "ArrowDown" ? 1 : -1)));
+			pick(rows[to]!.at);
+			return;
+		}
+		if (e.key === "Enter" && idx >= 0) {
+			// preventDefault also stops the button's synthetic click.
+			e.preventDefault();
+			props.onActivate?.(rows[idx]!, { summarize: e.shiftKey });
+		}
+	};
+
 	return (
-		<section class="branches-graph" aria-label="Session branches">
-			<header class="branches-head">
-				<span class="branches-count">
-					{summary().branches} {summary().branches === 1 ? "branch" : "branches"} ·{" "}
-					{summary().splits} {summary().splits === 1 ? "split point" : "split points"}
-				</span>
-				<Show when={props.onRefresh !== undefined}>
-					<button
-						type="button"
-						class="branches-refresh"
-						onClick={() => props.onRefresh?.()}
-						disabled={props.busy}
-						aria-busy={props.busy === true}
-					>
-						Refresh
-					</button>
-				</Show>
-			</header>
-			<div class="branches-legend" aria-hidden="true">
-				<span class="branches-legend-item">
-					<i class="branches-key" data-kind="leaf" /> branch end
-				</span>
-				<span class="branches-legend-item">
-					<i class="branches-key" data-kind="split" /> split point
-				</span>
-				<span class="branches-legend-item">
-					<i class="branches-key" data-kind="current" /> current
-				</span>
-			</div>
-			<ol class="branches-rows">
-				<For each={props.rows}>
-					{(row) => (
+		<ol
+			class="branches-rows"
+			aria-label="Session branches"
+			ref={(el) => (listEl = el)}
+			onKeyDown={onKeyDown}
+		>
+			<For each={props.rows}>
+				{(row) => {
+					const selected = () => props.selectedAt === row.at;
+					return (
 						<li
-							class="branches-row"
+							class="branches-item"
+							data-at={row.at}
 							data-kind={row.kind}
 							data-current={row.current ? "true" : undefined}
 						>
-							<BranchLanes shape={row.shape} kind={row.kind} current={row.current} />
-							<div class="branches-copy">
-								<div class="branches-line">
-									<span class="branches-label" title={row.label}>
-										{row.label}
+							<PickerRow
+								class="branches-row"
+								aria-selected={selected()}
+								onClick={() => pick(row.at)}
+							>
+								<BranchLanes shape={row.shape} kind={row.kind} current={row.current} />
+								<span class="branches-copy">
+									<span class="branches-line">
+										<span class="branches-label" title={row.label}>
+											{row.label}
+										</span>
+										<span class="branches-tag" data-kind={row.kind}>
+											{row.kind === "split" ? "split" : "end"}
+										</span>
+										<Show when={row.current}>
+											<span class="branches-tag branches-tag-current">current</span>
+										</Show>
+										<Show when={row.entryLabel}>
+											{(label) => (
+												<span class="branches-badge" title={`Label: ${label()}`}>
+													{label()}
+												</span>
+											)}
+										</Show>
 									</span>
-									<span class="branches-tag" data-kind={row.kind}>
-										{row.kind === "split" ? "split" : "end"}
-									</span>
-									<Show when={row.current}>
-										<span class="branches-tag branches-tag-current">current</span>
+									<Show when={row.detail}>
+										{(detail) => <span class="branches-detail">{detail()}</span>}
 									</Show>
-								</div>
-								<Show when={row.detail !== undefined}>
-									<span class="branches-detail">{row.detail}</span>
-								</Show>
-							</div>
+								</span>
+							</PickerRow>
+							<Show when={selected() ? props.detail : undefined}>
+								{(detail) => (
+									<div class="branches-under">
+										<BranchRails shape={row.shape} />
+										<div class="branches-under-body">
+											<Dynamic component={detail()} row={row} />
+										</div>
+									</div>
+								)}
+							</Show>
 						</li>
-					)}
-				</For>
-			</ol>
-		</section>
+					);
+				}}
+			</For>
+		</ol>
 	);
 };
 
 /**
- * Dock body for the eventual Branches panel. In development: the manifest keeps
- * the feature off, so the app never mounts this; the design-system story renders
- * its graph directly, and this host exercises the real wire answer.
+ * The session tree pane's Branches tab (the TUI tree selector's first tab): the
+ * session's splits and branch ends from `getSessionBranches`, searched in the
+ * browser by the pane's search text. The selected row shows the pane's action
+ * block; Enter switches to the row's entry, Shift+Enter with a summary of the
+ * branch left behind. The pane runs every switch and says when the tree changed,
+ * which reloads the rows.
  */
-export const BranchesPanel: Component = () => {
+export const BranchesTab: Component<BranchesTabProps> = (props) => {
 	const [page, setPage] = createSignal<SessionBranchesPage | null>(null);
 	const [error, setError] = createSignal<string | null>(null);
-	const [busy, setBusy] = createSignal(false);
+	const [loading, setLoading] = createSignal(false);
+	const [selectedAt, setSelectedAt] = createSignal<string | null>(null);
 	/** Latest load: an older answer that lands late never replaces the shown page. */
 	let issue = 0;
 
-	const load = (refresh: boolean): void => {
+	const load = (): void => {
 		const mine = ++issue;
-		setBusy(true);
-		void loadBranches({ refresh })
-			.then((next) => {
-				if (mine !== issue) return;
-				setPage(next);
-				setError(null);
-			})
-			.catch((err) => {
-				if (mine === issue) setError(err instanceof Error ? err.message : String(err));
-			})
+		setLoading(true);
+		void loadBranches()
+			.then(
+				(next) => {
+					if (mine !== issue) return;
+					// The first page starts on the entry list's selection; a reload keeps the row
+					// picked while it still stands, else lands on the current branch's row.
+					const from = page() === null ? props.initialEntry : selectedAt();
+					batch(() => {
+						setPage(next);
+						setError(null);
+						setSelectedAt(branchRowFor(next.rows, from, next.leafId)?.at ?? null);
+					});
+					props.onLoad(next.rows.length);
+				},
+				(err: unknown) => {
+					if (mine !== issue) return;
+					setError(err instanceof Error ? err.message : String(err));
+					props.onLoad(null);
+				},
+			)
 			.finally(() => {
-				if (mine === issue) setBusy(false);
+				if (mine === issue) setLoading(false);
 			});
 	};
 
-	onMount(() => load(false));
+	onMount(load);
+	createEffect(on(() => props.treeVersion, load, { defer: true }));
 	onCleanup(() => {
 		issue += 1;
 	});
 
+	const rows = () => page()?.rows ?? [];
+	const shown = createMemo(() => branchRowsMatching(rows(), props.query));
+	/** The selection as shown: the picked row while the search shows it, else the first row shown. */
+	const selected = createMemo(() => {
+		const at = selectedAt();
+		const visible = shown();
+		return visible.some((row) => row.at === at) ? at : (visible[0]?.at ?? null);
+	});
+	createEffect(
+		on(selected, (at) => {
+			if (at !== null) props.onSelect(at);
+		}),
+	);
+	const summary = createMemo(() => branchSummary(rows()));
+	const revision = () => page()?.revision ?? "";
+	const Actions: Component<{ row: BranchRow }> = (p) => (
+		<Dynamic component={props.actions} entryId={p.row.at} revision={revision()} />
+	);
+
 	return (
-		<div class="branches-panel">
+		<div class="branches-tab">
 			<Show when={error()}>
 				{(message) => (
 					<div class="branches-error" role="alert">
 						<span>{message()}</span>
-						<button type="button" class="branches-refresh" onClick={() => load(true)}>
+						<button type="button" class="branches-retry" onClick={load} disabled={loading()}>
 							Retry
 						</button>
 					</div>
@@ -268,25 +381,49 @@ export const BranchesPanel: Component = () => {
 			<Show
 				when={page()}
 				fallback={
-					<Show when={busy()}>
+					<Show when={loading()}>
 						<div class="branches-loading" role="status">
 							Loading branches…
 						</div>
 					</Show>
 				}
 			>
-				{(data) => (
-					<Show
-						when={data().rows.length > 1}
-						fallback={
-							<div class="branches-empty">
-								This session has not branched yet. Rewinds, edits, and retries add branches here.
-							</div>
-						}
-					>
-						<BranchesGraph rows={data().rows} onRefresh={() => load(true)} busy={busy()} />
+				<Show
+					when={rows().length > 1}
+					fallback={
+						<div class="branches-empty">
+							This session has not branched yet. Rewinds, edits, and retries add branches here.
+						</div>
+					}
+				>
+					<div class="branches-head">
+						<span class="branches-count">
+							{summary().branches} {summary().branches === 1 ? "branch" : "branches"} ·{" "}
+							{summary().splits} {summary().splits === 1 ? "split point" : "split points"}
+						</span>
+						<span class="branches-legend" aria-hidden="true">
+							<span class="branches-legend-item">
+								<i class="branches-key" data-kind="leaf" /> branch end
+							</span>
+							<span class="branches-legend-item">
+								<i class="branches-key" data-kind="split" /> split point
+							</span>
+							<span class="branches-legend-item">
+								<i class="branches-key" data-kind="current" /> current
+							</span>
+						</span>
+					</div>
+					<BranchesGraph
+						rows={shown()}
+						selectedAt={selected()}
+						onSelect={setSelectedAt}
+						onActivate={(row, opts) => props.onSwitch(row.at, revision(), opts)}
+						detail={Actions}
+					/>
+					<Show when={shown().length === 0}>
+						<div class="tool-collapsed-note">no matching branches</div>
 					</Show>
-				)}
+				</Show>
 			</Show>
 		</div>
 	);
@@ -294,5 +431,5 @@ export const BranchesPanel: Component = () => {
 
 export default {
 	id: "branches",
-	docks: { branches: { title: "Branches", body: BranchesPanel } },
+	branchesTab: BranchesTab,
 } satisfies FeatureModule;

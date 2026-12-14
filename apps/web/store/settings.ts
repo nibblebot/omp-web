@@ -74,6 +74,8 @@ export const BOOT_SETTING_PATHS: readonly string[] = [
 	"btw.inject",
 	// The sidebar usage widget's auto-refresh period follows this row.
 	"usage.refreshInterval",
+	// The session tree pane opens on the list this row names.
+	"treeFilterMode",
 ];
 
 // What the full model reflects. It loads on first use (the sheets and the palette), not at attach,

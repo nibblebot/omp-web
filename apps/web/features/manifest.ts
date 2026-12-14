@@ -59,12 +59,12 @@ export const FEATURES: readonly FeatureInfo[] = [
 		id: "branches",
 		label: "Branches Graph",
 		description:
-			"Preview of the session tree's Branches graph: where a conversation's rewinds, edits, and retries part and where each branch ended.",
-		status: "in-development",
-		defaultEnabled: false,
+			"Branches tab in the session tree (/tree): where a conversation's rewinds, edits, and retries part and where each branch ended. Pick one to switch to it.",
+		status: "stable",
+		defaultEnabled: true,
 		commands: [],
 		modals: [],
-		docks: ["branches"],
+		docks: [],
 	},
 	{
 		id: "plan",

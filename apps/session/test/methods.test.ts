@@ -9,7 +9,9 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Settings } from "@oh-my-pi/pi-coding-agent";
 import { cfgModelRoleStorage, cfgModelTags } from "@oh-my-pi/pi-coding-agent/config/model-settings";
+import { conversationRows } from "@oh-my-pi/pi-coding-agent/modes/view-model/overlays/conversation-rows";
 import { setCompactionPresentation } from "@oh-my-pi/pi-coding-agent/session/compaction/presentation";
+import { sessionConversationTree } from "@oh-my-pi/pi-coding-agent/session/conversation-tree";
 import { ENVELOPE_MAX_BYTES } from "#lib/wire/callback-protocol";
 import { TOOL_BRIEF_DESCRIPTION_CHARS } from "#lib/wire/protocol";
 import type { DownloadManifestResult } from "../download-manifest";
@@ -741,8 +743,16 @@ describe("session graph rows", () => {
 	});
 });
 
-/** A session that forked at a1: one split and two branch ends, with `leafId` attached. */
-function branchedGraphEntry(leafId = "a2") {
+/**
+ * A session that forked at a1: one split and two branch ends, with `leafId` attached and `labels`
+ * set on entries. `secondRoot` adds a conversation started over from before the first entry
+ * (`SessionManager.resetLeaf`), so the branches part before any entry.
+ */
+function branchedGraphEntry(
+	leafId = "a2",
+	labels: Readonly<Record<string, string>> = {},
+	secondRoot = false,
+) {
 	const entries = [
 		{
 			type: "message",
@@ -786,6 +796,24 @@ function branchedGraphEntry(leafId = "a2") {
 			timestamp: "2026-01-01T00:00:05.000Z",
 			message: { role: "assistant", content: [{ type: "text", text: "another answer" }] },
 		},
+		...(secondRoot
+			? [
+					{
+						type: "message",
+						id: "u4",
+						parentId: null,
+						timestamp: "2026-01-01T00:00:06.000Z",
+						message: { role: "user", content: "fresh start" },
+					},
+					{
+						type: "message",
+						id: "a4",
+						parentId: "u4",
+						timestamp: "2026-01-01T00:00:07.000Z",
+						message: { role: "assistant", content: [{ type: "text", text: "fresh answer" }] },
+					},
+				]
+			: []),
 	];
 	interface StubTreeNode {
 		entry: (typeof entries)[number];
@@ -801,11 +829,25 @@ function branchedGraphEntry(leafId = "a2") {
 		getTree: () => roots,
 		getEntry: (id: string) => entries.find((entry) => entry.id === id),
 		getLeafId: () => leafId,
-		getLabel: () => undefined,
+		getLabel: (id: string) => labels[id],
 		getHeader: () => undefined,
 	};
 	const session = { sessionId: "sess-branches", sessionManager };
-	return { entry: { handle: "s1", session } as unknown as SessionEntry };
+	return { entry: { handle: "s1", session } as unknown as SessionEntry, roots };
+}
+
+interface BranchRowView {
+	kind: string;
+	at?: string;
+	keys: string[];
+	entryLabel?: string;
+}
+
+/** Every row stands on a defined entry, each entry once. */
+function expectRowsOnUniqueEntries(rows: BranchRowView[]): void {
+	const ats = rows.map((row) => row.at);
+	expect(ats.every((at) => typeof at === "string")).toBe(true);
+	expect(new Set(ats).size).toBe(ats.length);
 }
 
 describe("session branch rows", () => {
@@ -835,9 +877,38 @@ describe("session branch rows", () => {
 			rows: Array<{ kind: string; keys: string[]; current: boolean }>;
 		};
 		expect(page.rows[0]).toMatchObject({ kind: "split", keys: ["a1"], current: true });
+		expectRowsOnUniqueEntries(page.rows as BranchRowView[]);
 		const web = webMethods();
 		expect(web.readOnly.getSessionBranches).toBe(true);
 		expect(web.historyReload.getSessionBranches).toBeUndefined();
+	});
+
+	test("a row carries the label set on its entry, and only then", async () => {
+		const { entry } = branchedGraphEntry("a2", { a3: "checkpoint" });
+		const page = (await methodsTable().getSessionBranches!(entry, [])) as {
+			rows: BranchRowView[];
+		};
+		expectRowsOnUniqueEntries(page.rows);
+		expect(page.rows.map(({ kind, at, entryLabel }) => ({ kind, at, entryLabel }))).toEqual([
+			{ kind: "split", at: "a1", entryLabel: undefined },
+			{ kind: "leaf", at: "a3", entryLabel: "checkpoint" },
+			{ kind: "leaf", at: "a2", entryLabel: undefined },
+		]);
+		expect(page.rows.filter((row) => Object.hasOwn(row, "entryLabel"))).toHaveLength(1);
+	});
+
+	test("a split before any entry (several roots) is dropped: it has nothing to switch to", async () => {
+		const { entry, roots } = branchedGraphEntry("a2", {}, true);
+		const tree = sessionConversationTree(roots, "a2");
+		// The SDK's rows hold the split where the roots part, standing on no entry.
+		expect(tree ? conversationRows(tree, true).some((row) => row.at === undefined) : false).toBe(
+			true,
+		);
+		const page = (await methodsTable().getSessionBranches!(entry, [])) as {
+			rows: BranchRowView[];
+		};
+		expectRowsOnUniqueEntries(page.rows);
+		expect(page.rows.map((row) => row.at).toSorted()).toEqual(["a1", "a2", "a3", "a4"]);
 	});
 });
 

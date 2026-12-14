@@ -104,16 +104,21 @@ export interface BranchGraphShape {
 	below: boolean[];
 }
 
-/** A split (where branches part) or a leaf (where one ends) of the session's conversation tree. */
+/**
+ * A split (where branches part) or a leaf (where one ends) of the session's conversation tree,
+ * standing on the entry a pick switches to.
+ */
 export interface BranchRow {
 	kind: "split" | "leaf";
 	/** The entry the row stands on: a split's last shared entry, a leaf's last entry. */
-	at?: string;
+	at: string;
 	/** The path keys ending on a leaf. A split carries the ends folded into it. */
 	keys: string[];
 	shape: BranchGraphShape;
 	/** A split's closest prompt before it, a leaf's name (why its branch split). */
 	label: string;
+	/** The label the user set on the `at` entry, as `GraphNode.label`; absent when it has none. */
+	entryLabel?: string;
 	/** A split's nested branch prompt or a leaf's ending exchange. */
 	detail?: string;
 	/** The current branch runs through this row (or ends on it). */
@@ -122,7 +127,8 @@ export interface BranchRow {
 
 /**
  * The session tree's branches as rows: every branch end and the splits above them, the current
- * branch first, in the order the SDK's `/tree` Branches graph draws them.
+ * branch first, in the order the SDK's `/tree` Branches graph draws them. As there, only rows that
+ * stand on an entry, each entry once: any row's `at`, sent with `revision`, is a `navigateTree` target.
  */
 export interface SessionBranchesPage {
 	sessionId: string;
@@ -417,14 +423,19 @@ export function createGraphModelHandlers(deps: {
 				id = node.parentId;
 			}
 			const tree = sessionConversationTree(manager.getTree(), leafId);
-			const rows = tree ? conversationRows(tree, true) : [];
-			return {
-				sessionId: session.sessionId,
-				revision,
-				leafId,
-				rows: rows.map((row) => ({
+			const rows: BranchRow[] = [];
+			// As the SDK's Branches tab (tree-selector.tsx `branchRows`): a split before any entry
+			// (several roots) has nothing to switch to, and a leaf moved back onto a split (the
+			// current leaf, with nothing new after it) is that split's row, so the first row wins.
+			const placed = new Set<string>();
+			for (const row of tree ? conversationRows(tree, true) : []) {
+				const at = row.at;
+				if (at === undefined || !byId.has(at) || placed.has(at)) continue;
+				placed.add(at);
+				const entryLabel = manager.getLabel(at);
+				rows.push({
 					kind: row.kind,
-					...(row.at !== undefined ? { at: row.at } : {}),
+					at,
 					keys: [...row.keys],
 					shape: {
 						depth: row.shape.depth,
@@ -434,13 +445,12 @@ export function createGraphModelHandlers(deps: {
 						below: [...row.shape.below],
 					},
 					label: row.label,
+					...(entryLabel !== undefined ? { entryLabel } : {}),
 					...(row.detail !== undefined ? { detail: row.detail } : {}),
-					current:
-						row.kind === "split"
-							? row.at !== undefined && onCurrentBranch.has(row.at)
-							: row.keys.includes(leafId ?? ""),
-				})),
-			};
+					current: row.kind === "split" ? onCurrentBranch.has(at) : row.keys.includes(leafId ?? ""),
+				});
+			}
+			return { sessionId: session.sessionId, revision, leafId, rows };
 		},
 		async navigateTree(
 			entry: SessionEntry,

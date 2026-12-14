@@ -43,7 +43,7 @@ import {
 	chatTurnSummary,
 	chatUsageOffSettingsModel,
 } from "../../fixtures/chat";
-import { sessionGraphPage } from "../../fixtures/dialogs";
+import { sessionGraphBranches, sessionGraphPage } from "../../fixtures/dialogs";
 import { genericDoneTool } from "../../fixtures/tools";
 import { defineStory } from "../../registry";
 import type { Story } from "../../registry";
@@ -67,6 +67,7 @@ const answerTurnActions = () => {
 		}),
 		findTurnEntry: () => ({ entryId: "n06" }),
 		getSessionGraph: () => sessionGraphPage,
+		getSessionBranches: () => sessionGraphBranches,
 		navigateTree: () => ({
 			revision: sessionGraphPage.revision,
 			previousLeafId: "n07",

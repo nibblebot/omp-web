@@ -11,6 +11,7 @@ import {
 } from "../../web/store/compaction";
 import { answerCalls, type CallHandlers } from "../session";
 import type { GraphNode, GraphPage } from "../../web/store/graph";
+import type { SessionBranchesPage } from "../../web/store/branches";
 import type { UiApprovalParams, WebSessionState } from "#lib/wire/protocol";
 import { state, type DebugEntry } from "../../web/state";
 import type { FleetDebug } from "../../web/fleet-ui/fleet-debug";
@@ -974,6 +975,164 @@ export const sessionGraphAskProbe = {
 </form>`,
 	},
 	revision: "rev_19",
+};
+
+/**
+ * `getSessionBranches` for `sessionGraphPage`: the two read results n02 left mid-turn end a branch
+ * each, and the leaf moved back to n07 with n08 to n10 still under it, so n07 is a split too.
+ */
+export const sessionGraphBranches: SessionBranchesPage = {
+	sessionId: "sess_9d2c",
+	revision: "rev_17",
+	leafId: "n07",
+	rows: [
+		{
+			kind: "split",
+			at: "n02",
+			keys: [],
+			shape: {
+				depth: 0,
+				top: false,
+				parent: true,
+				cells: ["node", "tee", "corner"],
+				below: [true, true, true],
+			},
+			label: "after “Split the overlay stories by tier”",
+			current: true,
+		},
+		{
+			kind: "leaf",
+			at: "n03",
+			keys: ["n03"],
+			shape: {
+				depth: 1,
+				top: true,
+				parent: false,
+				cells: ["rail", "node", "rail"],
+				below: [true, false, true],
+			},
+			label: "→ Reading the component graph for the overlay group",
+			detail: "Split the overlay stories by tier · from mid-turn",
+			entryLabel: "read",
+			current: false,
+		},
+		{
+			kind: "leaf",
+			at: "n04",
+			keys: ["n04"],
+			shape: {
+				depth: 1,
+				top: true,
+				parent: false,
+				cells: ["rail", "blank", "node"],
+				below: [true],
+			},
+			label: "→ Reading the component graph for the overlay group",
+			detail: "Split the overlay stories by tier · from mid-turn",
+			entryLabel: "read",
+			current: false,
+		},
+		{
+			kind: "split",
+			at: "n07",
+			keys: ["n07"],
+			shape: { depth: 0, top: true, parent: true, cells: ["node"], below: [true] },
+			label: "after “Keep the legacy header path in the story too”",
+			current: true,
+		},
+		{
+			kind: "leaf",
+			at: "n10",
+			keys: ["n10"],
+			shape: { depth: 0, top: true, parent: false, cells: ["node"], below: [] },
+			label: "Fork the graph story from here",
+			current: false,
+		},
+	],
+};
+
+/**
+ * A session rewound twice: the release question was asked again (Friday, then Monday), and so was
+ * Monday's follow-up (a minimal plan, then a rollout note, where the leaf is now).
+ */
+export const sessionGraphPageBranched: GraphPage = {
+	sessionId: "sess_9d2c",
+	revision: "rev_21",
+	leafId: "b10",
+	nodes: [
+		node("b01", null, "user", "Plan the release for the overlay stories", 58, 1),
+		node(
+			"b02",
+			"b01",
+			"assistant",
+			"Two options: ship on Friday, or on Monday after review",
+			57,
+			2,
+		),
+		node("b03", "b02", "user", "Ship on Friday", 55, 1),
+		node("b04", "b03", "assistant", "Friday works if the visual tests stay green", 54, 0),
+		node("b05", "b02", "user", "Ship on Monday", 40, 1),
+		node("b06", "b05", "assistant", "Monday gives the review a weekend", 39, 2),
+		node("b07", "b06", "user", "Keep it minimal", 30, 1),
+		node("b08", "b07", "assistant", "Minimal plan: one PR, no flags", 29, 0, "minimal-plan"),
+		node("b09", "b06", "user", "Add a rollout note", 12, 1),
+		node("b10", "b09", "assistant", "Rollout note added to the plan", 11, 0),
+	],
+	hasMore: false,
+	nextCursor: null,
+};
+
+/** `getSessionBranches` for `sessionGraphPageBranched`: each `at` is one of its nodes. */
+export const sessionBranchesPage: SessionBranchesPage = {
+	sessionId: "sess_9d2c",
+	revision: "rev_21",
+	leafId: "b10",
+	rows: [
+		{
+			kind: "split",
+			at: "b02",
+			keys: [],
+			shape: { depth: 0, top: false, parent: true, cells: ["node", "corner"], below: [true, true] },
+			label: "after “Plan the release for the overlay stories”",
+			current: true,
+		},
+		{
+			kind: "leaf",
+			at: "b04",
+			keys: ["b04"],
+			shape: { depth: 1, top: true, parent: false, cells: ["rail", "node"], below: [true] },
+			label: "Ship on Friday",
+			detail: "→ Friday works if the visual tests stay green",
+			current: false,
+		},
+		{
+			kind: "split",
+			at: "b06",
+			keys: [],
+			shape: { depth: 0, top: true, parent: true, cells: ["node", "corner"], below: [true, true] },
+			label: "after “Ship on Monday”",
+			current: true,
+		},
+		{
+			kind: "leaf",
+			at: "b08",
+			keys: ["b08"],
+			shape: { depth: 1, top: true, parent: false, cells: ["rail", "node"], below: [true] },
+			label: "Keep it minimal",
+			detail: "→ Minimal plan: one PR, no flags",
+			entryLabel: "minimal-plan",
+			current: false,
+		},
+		{
+			kind: "leaf",
+			at: "b10",
+			keys: ["b10"],
+			shape: { depth: 0, top: true, parent: false, cells: ["node"], below: [] },
+			label: "Add a rollout note",
+			detail: "→ Rollout note added to the plan",
+			current: true,
+		},
+	],
 };
 
 // ---------------------------------------------------------------------------

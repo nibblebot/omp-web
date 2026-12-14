@@ -1,5 +1,4 @@
-import { call, state } from "../state";
-import { graphGeneration } from "./graph";
+import { call } from "../state";
 
 /**
  * Browser-side branch graph vocabulary. The wire answer is composed by
@@ -26,8 +25,8 @@ export interface BranchGraphShape {
 /** A split (where branches part) or a leaf (where one ends) of the session's conversation tree. */
 export interface BranchRow {
 	kind: "split" | "leaf";
-	/** The entry the row stands on: a split's last shared entry, a leaf's last entry. */
-	at?: string;
+	/** The entry the row stands on, and a switch moves the leaf to: a split's last shared entry, a leaf's last entry. */
+	at: string;
 	/** The path keys ending on a leaf. A split carries the ends folded into it. */
 	keys: string[];
 	shape: BranchGraphShape;
@@ -35,6 +34,8 @@ export interface BranchRow {
 	label: string;
 	/** A split's nested branch prompt or a leaf's ending exchange. */
 	detail?: string;
+	/** The label the user set on the `at` entry; absent when it has none. */
+	entryLabel?: string;
 	/** The current branch runs through this row (or ends on it). */
 	current: boolean;
 }
@@ -42,8 +43,10 @@ export interface BranchRow {
 /** The session tree's split and branch-end rows, the current branch first. */
 export interface SessionBranchesPage {
 	sessionId: string;
+	/** The tree revision `navigateTree` checks: a switch to a row passes this page's. */
 	revision: string;
 	leafId: string | null;
+	/** Each row stands on its own entry: no two rows share an `at`. */
 	rows: BranchRow[];
 }
 
@@ -60,31 +63,41 @@ export function branchSummary(rows: readonly BranchRow[]): { branches: number; s
 	return { branches, splits };
 }
 
-/** Last answer, keyed by session and graph generation: a navigation or switch refetches. */
-let cached: SessionBranchesPage | null = null;
-let cacheKey = "";
-/** Latest load: an older answer that lands late never replaces a newer one or the cache. */
-let issue = 0;
+/**
+ * The rows a search shows, as the TUI's Branches tab searches: every whitespace-separated token
+ * of `query` must occur, case-insensitive, in what the row reads (its label, detail and entry label).
+ * Runs in the browser on the loaded rows, never as a request.
+ */
+export function branchRowsMatching(
+	rows: readonly BranchRow[],
+	query: string,
+): readonly BranchRow[] {
+	const tokens = query.toLowerCase().split(/\s+/).filter(Boolean);
+	if (tokens.length === 0) return rows;
+	return rows.filter((row) => {
+		const text = `${row.label} ${row.detail ?? ""} ${row.entryLabel ?? ""}`.toLowerCase();
+		return tokens.every((token) => text.includes(token));
+	});
+}
 
 /**
- * Load the session tree's branches. The answer is cached until the transcript is
- * replaced (`noteTranscriptReplaced` bumps `graphGeneration`) or the session
- * changes; `refresh` asks the server again. A call in flight when the graph
- * changes is dropped rather than cached, since its rows would name a tree the
- * browser no longer shows.
+ * The row a selection lands on: the one standing on `entryId`, else the current branch's own row
+ * (the one standing on the leaf, else the last row the current branch runs through), else the first.
  */
-export async function loadBranches(
-	options: { refresh?: boolean } = {},
-): Promise<SessionBranchesPage> {
-	const generation = graphGeneration();
-	const key = `${state.sessionId}\u0000${generation}`;
-	if (!options.refresh && cached !== null && cacheKey === key) return cached;
-	const mine = ++issue;
-	const page = (await call("getSessionBranches", [])) as SessionBranchesPage;
-	if (generation !== graphGeneration()) throw new Error("Branches changed while loading; refresh");
-	if (mine === issue) {
-		cached = page;
-		cacheKey = `${page.sessionId}\u0000${graphGeneration()}`;
-	}
-	return page;
+export function branchRowFor(
+	rows: readonly BranchRow[],
+	entryId: string | null,
+	leafId: string | null,
+): BranchRow | undefined {
+	return (
+		(entryId === null ? undefined : rows.find((row) => row.at === entryId)) ??
+		(leafId === null ? undefined : rows.find((row) => row.at === leafId)) ??
+		rows.findLast((row) => row.current) ??
+		rows[0]
+	);
+}
+
+/** The session's branches as they are now: every load asks the session (each turn changes them). */
+export async function loadBranches(): Promise<SessionBranchesPage> {
+	return (await call("getSessionBranches", [])) as SessionBranchesPage;
 }

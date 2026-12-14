@@ -49,7 +49,7 @@ export const TAB_SECTION_ORDER: Readonly<Record<string, readonly string[]>> = {
 export const ADVANCED_GROUP = "Advanced";
 
 /**
- * Rows that never appear on the web (95): terminal-only rows and rows for a feature the web has
+ * Rows that never appear on the web (93): terminal-only rows and rows for a feature the web has
  * no counterpart for yet. A comment gives the reason where the path does not.
  */
 export const HIDDEN_SETTING_PATHS: Readonly<Record<string, true>> = {
@@ -100,7 +100,6 @@ export const HIDDEN_SETTING_PATHS: Readonly<Record<string, true>> = {
 	"tools.approvalKeys": true,
 	// The console overlay of an interactive `pty` command is the TUI's; the web draws none.
 	"pty.notify": true,
-	treeFilterMode: true,
 	"stt.enabled": true,
 	"stt.submitTrigger": true,
 	"stream.serverUrl": true,

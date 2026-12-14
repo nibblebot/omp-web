@@ -10,11 +10,14 @@ import {
 	type Component,
 } from "solid-js";
 import { pushNotice, state } from "../../state";
+import { featureBranchesTab } from "../../features/registry";
 import { PickerRow } from "../ui/PickerRow";
 import {
 	forkFromEntry,
+	graphGeneration,
 	loadGraph,
 	navigateToEntry,
+	openingTreeView,
 	reanswerAsk,
 	takeTreeFocus,
 	takeTreeSeed,
@@ -26,13 +29,17 @@ import {
 } from "../../store/graph";
 import { stashUnsent } from "../../store/drafts";
 import { createDebouncer } from "../../store/search-debounce";
+import { settingValue } from "../../store/settings";
 
 /**
  * Session tree pane body, hosted by the dock (DockHost). Mirrors the
- * TUI tree selector: nodes indented by depth, the active path marked, server
- * filters, Up/Down to move, Enter to navigate, Shift+Enter to navigate with an
- * abandoned-branch summary. Rewind stays in this file; Fork copies to a
- * new file. Selecting a node keeps the pane open and the transcript follows.
+ * TUI tree selector: while the Branches Graph feature fills its slot, a
+ * Branches tab (the session's splits and branch ends) beside the entry list,
+ * whose nodes are indented by depth with the active path marked and server
+ * filters. Up/Down to move, Enter to navigate, Shift+Enter to navigate with an
+ * abandoned-branch summary. Rewind and Switch stay in this file; Fork copies to
+ * a new file. Selecting a node keeps the pane open and the transcript follows.
+ * `treeFilterMode` picks the list the pane opens on.
  */
 
 const FILTERS: Array<{ value: GraphFilter; label: string }> = [
@@ -118,13 +125,19 @@ export const SessionTreePanel: Component = () => {
 	const [error, setError] = createSignal<string | null>(null);
 	const [filter, setFilter] = createSignal("");
 	const [kind, setKind] = createSignal<GraphFilter>("all");
+	/** The Branches tab is the chosen list; it shows while a feature fills the slot. */
+	const [branchesOn, setBranchesOn] = createSignal(false);
 	const [selectedId, setSelectedId] = createSignal<string | null>(null);
 	const [summarize, setSummarize] = createSignal(false);
 	const [instructions, setInstructions] = createSignal("");
-	const [busyId, setBusyId] = createSignal<string | null>(null);
+	const [busy, setBusy] = createSignal<{ id: string; action: "navigate" | "fork" } | null>(null);
 	const [askPending, setAskPending] = createSignal(false);
 	const [foldNote, setFoldNote] = createSignal<string | null>(null);
+	/** Bumped whenever the session tree changed: the Branches tab reloads its rows. */
+	const [treeVersion, setTreeVersion] = createSignal(0);
 	let listEl: HTMLDivElement | undefined;
+
+	const showingBranches = () => branchesOn() && featureBranchesTab() !== undefined;
 
 	const revision = createMemo(() => page()?.revision);
 	const nodes = createMemo(() => page()?.nodes ?? []);
@@ -138,17 +151,30 @@ export const SessionTreePanel: Component = () => {
 		return counts;
 	});
 	const onPath = createMemo(() => activePath(nodes(), page()?.leafId ?? null));
+	const busyWith = (id: string, action: "navigate" | "fork"): boolean =>
+		busy()?.id === id && busy()?.action === action;
 
 	/** Typing in the node search refreshes once per pause, not per keystroke. */
 	const typingPause = createDebouncer();
 	onCleanup(typingPause.cancel);
 	/** Issue number of the latest fresh load: an older answer, or an append for an older page, is dropped. */
 	let refreshIssue = 0;
+	/** Filter and search of the latest fresh entry load. */
+	let loadedQuery = "";
 	/** Node to select once a load shows it (a card's Rewind to here…); a miss searches for its id. */
 	let pendingFocus: string | null = null;
+	/** Entry the next entry load selects when it holds it (the row Branches had selected). */
+	let pendingSelect: string | null = null;
+	/** The Branches row selected last; the entry list selects its entry when the pane swaps back. */
+	let branchAt: string | null = null;
+	/** Branches came from `treeFilterMode`, not a click: the tab's first load may still turn it down. */
+	let automatic = false;
+	/** `treeFilterMode` as the pane opened. */
+	let openingMode: unknown;
 	const refresh = (opts: { cursor?: string; append?: boolean; keepError?: boolean } = {}): void => {
 		typingPause.cancel();
 		const issue = opts.append ? refreshIssue : ++refreshIssue;
+		if (!opts.append) loadedQuery = `${kind()}\u0000${filter().trim()}`;
 		void loadGraph({
 			filter: kind(),
 			text: filter().trim(),
@@ -164,7 +190,8 @@ export const SessionTreePanel: Component = () => {
 					setPage(p);
 				}
 				if (!opts.keepError) setError(null);
-				if (pendingFocus !== null && !opts.append) {
+				if (opts.append) return;
+				if (pendingFocus !== null) {
 					const id = pendingFocus;
 					if (p.nodes.some((n) => n.id === id)) {
 						pendingFocus = null;
@@ -174,11 +201,50 @@ export const SessionTreePanel: Component = () => {
 						setFilter(id);
 						refresh();
 					} else pendingFocus = null;
+				} else if (pendingSelect !== null) {
+					const id = pendingSelect;
+					pendingSelect = null;
+					if (p.nodes.some((n) => n.id === id)) select(id);
 				}
 			})
 			.catch((err) => {
 				if (issue === refreshIssue) setError(String(err instanceof Error ? err.message : err));
 			});
+	};
+
+	/** The session tree changed: reload the entry list and have the Branches tab reload its rows. */
+	const treeChanged = (opts: { keepError?: boolean } = {}): void => {
+		setTreeVersion((v) => v + 1);
+		refresh(opts);
+	};
+
+	/**
+	 * Show the entry list under `next`. Leaving Branches selects the entry of the row Branches had
+	 * selected when the list holds it; the list reloads only when its filter or search moved.
+	 */
+	const showEntries = (next: GraphFilter): void => {
+		if (branchesOn()) pendingSelect = branchAt;
+		automatic = false;
+		setBranchesOn(false);
+		setKind(next);
+		if (`${next}\u0000${filter().trim()}` !== loadedQuery) {
+			refresh();
+			return;
+		}
+		const id = pendingSelect;
+		pendingSelect = null;
+		if (id !== null && nodes().some((n) => n.id === id)) select(id);
+	};
+
+	/** The tab's loads: the first one turns an automatic Branches choice down for an unbranched session. */
+	const onBranchesLoad = (rows: number | null): void => {
+		if (!automatic) return;
+		automatic = false;
+		const view = openingTreeView(openingMode, rows ?? 0);
+		if (view === "branches") return;
+		// Nobody picked a row yet: the entry list opens as it would have, focus untouched.
+		branchAt = null;
+		showEntries(view);
 	};
 
 	onMount(() => {
@@ -189,6 +255,15 @@ export const SessionTreePanel: Component = () => {
 		if (pre) setFilter(pre);
 		const focus = takeTreeFocus();
 		if (focus) focusOn(focus);
+		// A card's Rewind to here… or branch opens the entry list; otherwise the setting picks.
+		if (pre === null && focus === null) {
+			openingMode = settingValue("treeFilterMode");
+			const view = openingTreeView(openingMode);
+			if (view === "branches") {
+				automatic = true;
+				setBranchesOn(true);
+			} else setKind(view);
+		}
 		refresh();
 	});
 	// A card branch re-seeds the filter even when the pane is already open.
@@ -198,6 +273,8 @@ export const SessionTreePanel: Component = () => {
 			(seed) => {
 				if (seed === null) return;
 				takeTreeSeed();
+				automatic = false;
+				setBranchesOn(false);
 				setFilter(seed);
 				refresh();
 			},
@@ -211,6 +288,8 @@ export const SessionTreePanel: Component = () => {
 			(focus) => {
 				if (focus === null) return;
 				takeTreeFocus();
+				automatic = false;
+				setBranchesOn(false);
 				focusOn(focus);
 				refresh();
 			},
@@ -223,7 +302,20 @@ export const SessionTreePanel: Component = () => {
 		on(
 			() => state.streaming,
 			(streaming, was) => {
-				if (was && !streaming) refresh();
+				if (was && !streaming) treeChanged();
+			},
+			{ defer: true },
+		),
+	);
+	// A replaced transcript (a landed rewind, switch, fork or ask re-answer, from this pane or
+	// a transcript card) moves the tree under both lists.
+	createEffect(on(graphGeneration, () => treeChanged(), { defer: true }));
+	// Turning the Branches Graph off while its tab shows drops back to the entry list.
+	createEffect(
+		on(
+			featureBranchesTab,
+			(tab, prev) => {
+				if (tab === undefined && prev !== undefined && branchesOn()) showEntries(kind());
 			},
 			{ defer: true },
 		),
@@ -232,13 +324,15 @@ export const SessionTreePanel: Component = () => {
 	/** Show every node unfiltered so the next load can select `id`. */
 	const focusOn = (id: string): void => {
 		pendingFocus = id;
+		pendingSelect = null;
 		setKind("all");
 		setFilter("");
 	};
 
 	const onFilterInput = (value: string): void => {
 		setFilter(value);
-		typingPause.schedule(refresh);
+		// The Branches tab searches its loaded rows; the entry list reloads when it shows again.
+		if (!showingBranches()) typingPause.schedule(refresh);
 	};
 
 	/** Select a row and move DOM focus to it so Enter acts on the same node. */
@@ -269,56 +363,57 @@ export const SessionTreePanel: Component = () => {
 		if (e.key === "Enter" && idx >= 0) {
 			// preventDefault also stops the button's synthetic click.
 			e.preventDefault();
-			runNavigate(rows[idx]!, { summarize: e.shiftKey });
+			runNavigate(rows[idx]!.id, { summarize: e.shiftKey });
 		}
 	};
 
-	const runNavigate = (node: GraphNode, opts: { summarize?: boolean } = {}): void => {
-		if (busyId()) return;
-		setBusyId(node.id);
+	/**
+	 * Rewind or switch to `targetId`, against `opts.revision` (a Branches page's) or the entry
+	 * page's. A landed pick replaces the transcript, so the generation effect reloads both lists;
+	 * the store toasts the rewind and its Undo ("Already at this point" included).
+	 */
+	const runNavigate = (
+		targetId: string,
+		opts: { summarize?: boolean; revision?: string } = {},
+	): void => {
+		if (busy()) return;
+		setBusy({ id: targetId, action: "navigate" });
 		setFoldNote(null);
 		const summary = opts.summarize ?? summarize();
 		void navigateToEntry(
-			node.id,
+			targetId,
 			{
 				...(summary ? { summarize: true } : {}),
 				...(instructions().trim() ? { customInstructions: instructions().trim() } : {}),
 			},
-			revision(),
+			opts.revision ?? revision(),
 		)
 			.then((out) => {
 				if (out.kind === "askReopen") {
-					// busyId stays set until the re-answer settles.
-					runAskReanswer(node.id);
+					// busy stays set until the re-answer settles.
+					runAskReanswer(targetId);
 					return;
 				}
-				setBusyId(null);
-				if (out.kind === "cancelled") return;
-				// The store toasts the rewind and its Undo ("Already at this point" included).
-				refresh();
+				setBusy(null);
 			})
 			.catch((err) => {
-				setBusyId(null);
+				setBusy(null);
 				const text = String(err instanceof Error ? err.message : err);
 				setError(text);
 				// A stale selection means the page revision moved on (a turn finished or the
 				// transcript was replaced); reload so the next pick runs against the current tree.
-				if (/stale/i.test(text)) refresh({ keepError: true });
+				if (/stale/i.test(text)) treeChanged({ keepError: true });
 			});
 	};
 
-	const runFork = (node: GraphNode): void => {
-		if (busyId()) return;
-		setBusyId(node.id);
-		void forkFromEntry(node.id)
-			.then((out) => {
-				setBusyId(null);
-				if (out.kind === "cancelled") return;
-				// The session moved onto the new file; load its tree.
-				refresh();
-			})
+	/** Fork at `entryId`; the session moves onto the new file and the generation effect loads its tree. */
+	const runFork = (entryId: string): void => {
+		if (busy()) return;
+		setBusy({ id: entryId, action: "fork" });
+		void forkFromEntry(entryId)
+			.then(() => setBusy(null))
 			.catch((err) => {
-				setBusyId(null);
+				setBusy(null);
 				setError(String(err instanceof Error ? err.message : err));
 			});
 	};
@@ -328,41 +423,96 @@ export const SessionTreePanel: Component = () => {
 		setAskPending(true);
 		void reanswerAsk(targetId)
 			.then((committed) => {
-				if (committed) refresh();
-				else pushNotice("info", "Re-answer cancelled.");
+				if (!committed) pushNotice("info", "Re-answer cancelled.");
 			})
 			.catch((err) => {
 				const text = String(err instanceof Error ? err.message : err);
 				setError(text);
-				if (/stale|changed/i.test(text)) refresh({ keepError: true });
+				if (/stale|changed/i.test(text)) treeChanged({ keepError: true });
 			})
 			.finally(() => {
 				setAskPending(false);
-				setBusyId(null);
+				setBusy(null);
 			});
 	};
+
+	/** The summarize option and its focus instructions, in both lists' action blocks. */
+	const SummaryOptions: Component = () => (
+		<>
+			<label class="graph-opt">
+				<input
+					type="checkbox"
+					checked={summarize()}
+					onChange={(e) => setSummarize(e.currentTarget.checked)}
+				/>
+				summarize abandoned branch at target (Shift+Enter)
+			</label>
+			<Show when={summarize()}>
+				<input
+					class="picker-filter"
+					aria-label="Summary instructions"
+					placeholder="Summary focus (optional)…"
+					value={instructions()}
+					onInput={(e) => setInstructions(e.currentTarget.value)}
+				/>
+			</Show>
+		</>
+	);
+
+	/**
+	 * The action block under the Branches tab's selected row: the pane runs its switch. No Fork, as
+	 * in the TUI's Branches tab: a branch end usually stands on bookkeeping, which the SDK cannot fork at.
+	 */
+	const BranchActions: Component<{ entryId: string; revision: string }> = (p) => (
+		<div class="graph-detail">
+			<SummaryOptions />
+			<div class="graph-actions">
+				<button
+					type="button"
+					class="graph-action-primary"
+					title="Switch here: same-file navigation to this point, the branch you leave is kept (stops a running response)"
+					disabled={busy() !== null}
+					onClick={() => runNavigate(p.entryId, { revision: p.revision })}
+				>
+					{busyWith(p.entryId, "navigate") ? "Switching…" : "Switch here"}
+				</button>
+			</div>
+		</div>
+	);
 
 	return (
 		<>
 			<div class="picker-group-name">
-				Rewind stays in this file (previous branch preserved). Fork copies to a NEW file.
+				Rewind and Switch stay in this file (the branch you leave is kept). Fork copies to a NEW
+				file.
 			</div>
 			<Show when={askPending()}>
 				<div class="tool-collapsed-note" role="status">
 					Answer the question in the composer (the old answer is kept).
 				</div>
 			</Show>
-			<div class="graph-filters" role="group" aria-label="Node kind filter">
+			<div class="graph-filters" role="group" aria-label="Session tree filter">
+				<Show when={featureBranchesTab()}>
+					<button
+						type="button"
+						class="graph-filter"
+						aria-pressed={showingBranches()}
+						onClick={() => {
+							// Picked by hand: it stays, even for a session that has not branched.
+							automatic = false;
+							setBranchesOn(true);
+						}}
+					>
+						branches
+					</button>
+				</Show>
 				<For each={FILTERS}>
 					{(f) => (
 						<button
 							type="button"
 							class="graph-filter"
-							aria-pressed={kind() === f.value}
-							onClick={() => {
-								setKind(f.value);
-								refresh();
-							}}
+							aria-pressed={!showingBranches() && kind() === f.value}
+							onClick={() => showEntries(f.value)}
 						>
 							{f.label}
 						</button>
@@ -371,117 +521,133 @@ export const SessionTreePanel: Component = () => {
 			</div>
 			<input
 				class="picker-filter"
-				aria-label="Search nodes"
-				placeholder="Search text or label…"
+				aria-label={showingBranches() ? "Search branches" : "Search nodes"}
+				placeholder={showingBranches() ? "Search branches…" : "Search text or label…"}
 				value={filter()}
 				onInput={(e) => onFilterInput(e.currentTarget.value)}
 			/>
 			<Show when={error()}>{(err) => <div class="msg-notice">{err()}</div>}</Show>
 			<Show when={foldNote()}>{(n) => <div class="tool-collapsed-note">{n()}</div>}</Show>
-			<div class="picker-list graph-list" ref={(el) => (listEl = el)} onKeyDown={onListKeyDown}>
-				<For each={nodes()}>
-					{(n) => {
-						const selected = () => selectedId() === n.id;
-						const kids = () => childCounts().get(n.id) ?? 0;
-						const sibs = () => (n.parentId === null ? 0 : (childCounts().get(n.parentId) ?? 1) - 1);
-						const isLeaf = () => n.id === page()?.leafId;
-						return (
-							<div
-								class="graph-node"
-								classList={{ active: selected(), "on-path": onPath().has(n.id) }}
-								data-node-id={n.id}
-							>
-								<PickerRow
-									class="picker-row graph-row"
-									aria-selected={selected()}
-									onClick={() => select(n.id)}
-								>
-									<span
-										class="graph-indent"
-										style={{ width: `${(depths().get(n.id) ?? 0) * 14}px` }}
-										aria-hidden="true"
-									/>
-									<span class="graph-marker" aria-hidden="true">
-										{isLeaf() ? "●" : onPath().has(n.id) ? "│" : " "}
-									</span>
-									<span class="picker-chip">{kindLabel(n)}</span>
-									<span class="picker-label">{n.preview || "(no text)"}</span>
-									<span class="picker-meta">
-										{n.label ? `🏷 ${n.label} · ` : ""}
-										{relTime(n.timestamp)}
-										{n.hasImages ? " · 🖼" : ""}
-										{isLeaf() ? " · leaf" : ""}
-									</span>
-								</PickerRow>
-								<Show when={selected()}>
-									<div class="graph-detail">
-										<Show when={sibs() > 0}>
-											<div class="tool-collapsed-note">
-												{sibs()} sibling{sibs() === 1 ? "" : "s"} on this fork (same page)
-											</div>
-										</Show>
-										<Show when={kids() > 0}>
-											<div class="tool-collapsed-note">
-												{kids()} child{kids() === 1 ? "" : "ren"} below
-											</div>
-										</Show>
-										<label class="graph-opt">
-											<input
-												type="checkbox"
-												checked={summarize()}
-												onChange={(e) => setSummarize(e.currentTarget.checked)}
-											/>
-											summarize abandoned branch at target (Shift+Enter)
-										</label>
-										<Show when={summarize()}>
-											<input
-												class="picker-filter"
-												aria-label="Summary instructions"
-												placeholder="Summary focus (optional)…"
-												value={instructions()}
-												onInput={(e) => setInstructions(e.currentTarget.value)}
-											/>
-										</Show>
-										<div class="graph-actions">
-											<button
-												type="button"
-												title="Rewind here: same-file navigation, previous branch kept (stops a running response)"
-												disabled={busyId() !== null}
-												onClick={() => runNavigate(n)}
+			<Show
+				when={showingBranches() ? featureBranchesTab() : undefined}
+				keyed
+				fallback={
+					<>
+						<div
+							class="picker-list graph-list"
+							ref={(el) => (listEl = el)}
+							onKeyDown={onListKeyDown}
+						>
+							<For each={nodes()}>
+								{(n) => {
+									const selected = () => selectedId() === n.id;
+									const kids = () => childCounts().get(n.id) ?? 0;
+									const sibs = () =>
+										n.parentId === null ? 0 : (childCounts().get(n.parentId) ?? 1) - 1;
+									const isLeaf = () => n.id === page()?.leafId;
+									return (
+										<div
+											class="graph-node"
+											classList={{ active: selected(), "on-path": onPath().has(n.id) }}
+											data-node-id={n.id}
+										>
+											<PickerRow
+												class="picker-row graph-row"
+												aria-selected={selected()}
+												onClick={() => select(n.id)}
 											>
-												{busyId() === n.id ? "Rewinding…" : "Rewind here"}
-											</button>
-											<button
-												type="button"
-												title="Fork into a new session file holding the conversation up to this entry"
-												disabled={busyId() !== null}
-												onClick={() => runFork(n)}
-											>
-												{busyId() === n.id ? "Forking…" : "Fork to new session"}
-											</button>
+												<span
+													class="graph-indent"
+													style={{ width: `${(depths().get(n.id) ?? 0) * 14}px` }}
+													aria-hidden="true"
+												/>
+												<span class="graph-marker" aria-hidden="true">
+													{isLeaf() ? "●" : onPath().has(n.id) ? "│" : " "}
+												</span>
+												<span class="picker-chip">{kindLabel(n)}</span>
+												<span class="picker-label">{n.preview || "(no text)"}</span>
+												<span class="picker-meta">
+													{n.label ? `🏷 ${n.label} · ` : ""}
+													{relTime(n.timestamp)}
+													{n.hasImages ? " · 🖼" : ""}
+													{isLeaf() ? " · leaf" : ""}
+												</span>
+											</PickerRow>
+											<Show when={selected()}>
+												<div class="graph-detail">
+													<Show when={sibs() > 0}>
+														<div class="tool-collapsed-note">
+															{sibs()} sibling{sibs() === 1 ? "" : "s"} on this fork (same page)
+														</div>
+													</Show>
+													<Show when={kids() > 0}>
+														<div class="tool-collapsed-note">
+															{kids()} child{kids() === 1 ? "" : "ren"} below
+														</div>
+													</Show>
+													<SummaryOptions />
+													<div class="graph-actions">
+														<button
+															type="button"
+															title="Rewind here: same-file navigation, previous branch kept (stops a running response)"
+															disabled={busy() !== null}
+															onClick={() => runNavigate(n.id)}
+														>
+															{busyWith(n.id, "navigate") ? "Rewinding…" : "Rewind here"}
+														</button>
+														<button
+															type="button"
+															title="Fork into a new session file holding the conversation up to this entry"
+															disabled={busy() !== null}
+															onClick={() => runFork(n.id)}
+														>
+															{busyWith(n.id, "fork") ? "Forking…" : "Fork to new session"}
+														</button>
+													</div>
+												</div>
+											</Show>
 										</div>
-									</div>
-								</Show>
-							</div>
-						);
-					}}
-				</For>
-				{nodes().length === 0 && !error() && (
-					<div class="tool-collapsed-note">no matching nodes</div>
+									);
+								}}
+							</For>
+							{nodes().length === 0 && !error() && (
+								<div class="tool-collapsed-note">no matching nodes</div>
+							)}
+						</div>
+						<Show when={page()?.hasMore}>
+							<button
+								type="button"
+								class="picker-row"
+								onClick={() => {
+									const c = page()?.nextCursor;
+									if (c) refresh({ cursor: c, append: true });
+									else
+										setFoldNote(
+											"Older history is available server-side; paging continues on next.",
+										);
+								}}
+							>
+								Load older history…
+							</button>
+						</Show>
+					</>
+				}
+			>
+				{(Tab) => (
+					<div class="picker-list graph-list">
+						<Tab
+							query={filter()}
+							treeVersion={treeVersion()}
+							initialEntry={selectedId()}
+							onSelect={(at) => (branchAt = at)}
+							onLoad={onBranchesLoad}
+							onSwitch={(at, rev, opts) =>
+								runNavigate(at, { summarize: opts.summarize, revision: rev })
+							}
+							actions={BranchActions}
+						/>
+					</div>
 				)}
-			</div>
-			<Show when={page()?.hasMore}>
-				<button
-					type="button"
-					class="picker-row"
-					onClick={() => {
-						const c = page()?.nextCursor;
-						if (c) refresh({ cursor: c, append: true });
-						else setFoldNote("Older history is available server-side; paging continues on next.");
-					}}
-				>
-					Load older history…
-				</button>
 			</Show>
 		</>
 	);

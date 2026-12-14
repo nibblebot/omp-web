@@ -1,14 +1,7 @@
-/* Branches graph (in-development feature): lane graph gutter, row copy, legend and states. Loaded only with the feature chunk. */
+/* Branches tab of the session tree pane: summary, lane graph gutter, selectable rows, the block under
+   the selected row, and states. Loaded only with the feature chunk. */
 
-.branches-panel {
-	display: flex;
-	flex-direction: column;
-	gap: var(--space-4);
-	min-width: 0;
-	padding: var(--space-4);
-}
-
-.branches-graph {
+.branches-tab {
 	display: flex;
 	flex-direction: column;
 	gap: var(--space-3);
@@ -20,7 +13,8 @@
 	flex-wrap: wrap;
 	align-items: center;
 	justify-content: space-between;
-	gap: var(--space-3);
+	gap: var(--space-2) var(--space-4);
+	padding: 0 var(--space-4);
 }
 
 .branches-count {
@@ -28,7 +22,7 @@
 	font-size: var(--fs-sm);
 }
 
-.branches-refresh {
+.branches-retry {
 	flex: none;
 	padding: var(--space-1) var(--space-4);
 	border: 1px solid var(--border);
@@ -40,13 +34,13 @@
 }
 
 @media (hover: hover) {
-	.branches-refresh:not(:disabled):hover {
+	.branches-retry:not(:disabled):hover {
 		background: var(--hover);
 		color: var(--text);
 	}
 }
 
-.branches-refresh:disabled {
+.branches-retry:disabled {
 	cursor: default;
 	opacity: 0.6;
 }
@@ -86,6 +80,7 @@
 	background: transparent;
 }
 
+/* Rows sit flush so each row's lanes meet the next row's. */
 .branches-rows {
 	display: flex;
 	flex-direction: column;
@@ -94,19 +89,26 @@
 	list-style: none;
 }
 
-/* One row is two columns: the lane gutter and the split/end copy. The current
-   branch rows are tinted so the lane the leaf sits on reads at a glance. */
-.branches-row {
+/* One row is two columns: the lane gutter and the split/end copy. The row is exactly as tall as its
+   gutter, and selection draws inside it, so the rails run on unbroken between rows. */
+button.branches-row {
 	display: flex;
+	flex-wrap: nowrap;
 	align-items: center;
 	gap: var(--space-3);
+	width: 100%;
 	min-width: 0;
 	height: 44px;
+	padding: 0 var(--space-2) 0 var(--space-3);
+	border: none;
 	border-radius: var(--r-md);
+	background: none;
+	text-align: left;
 }
 
-.branches-row[data-current="true"] {
+button.branches-row[aria-selected="true"] {
 	background: var(--accent-dim);
+	box-shadow: inset 0 0 0 1px var(--accent-border);
 }
 
 .branches-lanes {
@@ -134,7 +136,6 @@
 	flex-direction: column;
 	gap: 1px;
 	min-width: 0;
-	padding-right: var(--space-2);
 }
 
 .branches-line {
@@ -152,11 +153,12 @@
 	white-space: nowrap;
 }
 
-.branches-row[data-kind="split"] .branches-label {
+.branches-item[data-kind="split"] .branches-label {
 	color: var(--muted-3);
 }
 
-.branches-tag {
+.branches-tag,
+.branches-badge {
 	flex: none;
 	padding: 0 var(--space-2);
 	border: 1px solid var(--border);
@@ -164,6 +166,9 @@
 	color: var(--muted);
 	font-size: var(--fs-micro);
 	line-height: 1.4;
+}
+
+.branches-tag {
 	letter-spacing: 0.04em;
 	text-transform: uppercase;
 }
@@ -178,12 +183,48 @@
 	color: var(--accent);
 }
 
+/* The label the user set on the row's entry: its own words, so no uppercase. */
+.branches-badge {
+	overflow: hidden;
+	max-width: 12em;
+	flex-shrink: 1;
+	color: var(--muted-3);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 .branches-detail {
 	overflow: hidden;
 	color: var(--muted);
 	font-size: var(--fs-micro);
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+/* The block under the selected row: the lanes running past it carry down its left side. */
+.branches-under {
+	display: flex;
+	align-items: stretch;
+	min-width: 0;
+	padding-left: var(--space-3);
+}
+
+.branches-rails {
+	position: relative;
+	flex: none;
+}
+
+.branches-rails-line {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	width: 1.5px;
+	transform: translateX(-50%);
+}
+
+.branches-under-body {
+	flex: 1;
+	min-width: 0;
 }
 
 .branches-error {

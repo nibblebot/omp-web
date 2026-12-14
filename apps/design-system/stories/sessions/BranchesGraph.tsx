@@ -1,7 +1,7 @@
-import { BranchesGraph, BranchesPanel } from "../../../web/features/branches";
-import type { BranchRow, SessionBranchesPage } from "../../../web/store/branches";
+import { createSignal } from "solid-js";
+import { BranchesGraph } from "../../../web/features/branches";
+import type { BranchRow } from "../../../web/store/branches";
 import { defineStory } from "../../registry";
-import { answerCalls } from "../../session";
 
 /**
  * Fixtures are the SDK's own `/tree` Branches rows: the first question split
@@ -41,6 +41,7 @@ const nestedRows: BranchRow[] = [
 		shape: { depth: 1, top: true, parent: false, cells: ["rail", "node"], below: [true] },
 		label: "Keep it minimal",
 		detail: "→ Minimal plan",
+		entryLabel: "minimal-plan",
 		current: false,
 	},
 	{
@@ -83,24 +84,11 @@ const simpleRows: BranchRow[] = [
 	},
 ];
 
-const linearRows: BranchRow[] = [
-	{
-		kind: "leaf",
-		at: "l1",
-		keys: ["l1"],
-		shape: { depth: 0, top: false, parent: false, cells: ["node"], below: [] },
-		label: "Explain the build",
-		detail: "→ The build compiles the app",
-		current: true,
-	},
-];
-
-const page = (rows: BranchRow[], revision: string): SessionBranchesPage => ({
-	sessionId: "sess_9d2c",
-	revision,
-	leafId: rows.findLast((row) => row.current && row.kind === "leaf")?.at ?? null,
-	rows,
-});
+/** The graph with its selection held here, as the Branches tab holds it: click a row or use Up/Down. */
+const Selectable = (props: { rows: BranchRow[]; initial: string }) => {
+	const [selected, setSelected] = createSignal<string>(props.initial);
+	return <BranchesGraph rows={props.rows} selectedAt={selected()} onSelect={setSelected} />;
+};
 
 export default defineStory({
 	id: "sessions-branches-graph",
@@ -113,7 +101,7 @@ export default defineStory({
 		{
 			name: "Nested splits",
 			description:
-				"The current branch goes on through two split points; each abandoned branch closes before the line it left continues, as the terminal graph draws it.",
+				"The current branch goes on through two split points; each abandoned branch closes before the line it left continues, as the terminal graph draws it. The minimal plan's last entry carries a label.",
 			render: () => <BranchesGraph rows={nestedRows} />,
 		},
 		{
@@ -121,33 +109,10 @@ export default defineStory({
 			render: () => <BranchesGraph rows={simpleRows} />,
 		},
 		{
-			name: "Dock panel",
+			name: "Selected row",
 			description:
-				"The panel as its dock body mounts it: a real getSessionBranches answer, the summary line and Refresh control.",
-			seed: () => {
-				answerCalls({ getSessionBranches: () => page(nestedRows, "rev_24") });
-			},
-			render: () => <BranchesPanel />,
-		},
-		{
-			name: "No branches yet",
-			description:
-				"A session that never branched has one leaf row; like the terminal tree, the panel says so instead of drawing a one-branch graph.",
-			seed: () => {
-				answerCalls({ getSessionBranches: () => page(linearRows, "rev_25") });
-			},
-			render: () => <BranchesPanel />,
-		},
-		{
-			name: "Load failed",
-			seed: () => {
-				answerCalls({
-					getSessionBranches: () => {
-						throw new Error("revision mismatch: the session changed while branches loaded");
-					},
-				});
-			},
-			render: () => <BranchesPanel />,
+				"Rows are selectable: click one or move with Up/Down. In the session tree pane the selected row shows the summarize option and Switch here under it.",
+			render: () => <Selectable rows={nestedRows} initial="a5" />,
 		},
 	],
 });

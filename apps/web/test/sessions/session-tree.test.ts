@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { activePath, depthIndex } from "../../components/sessions/SessionTreePanel";
-import { seedTreeFilter, takeTreeSeed, type GraphNode } from "../../store/graph";
+import { openingTreeView, seedTreeFilter, takeTreeSeed, type GraphNode } from "../../store/graph";
 
 function node(id: string, parentId: string | null, type: GraphNode["type"] = "user"): GraphNode {
 	return {
@@ -84,5 +84,31 @@ describe("tree seed", () => {
 		seedTreeFilter("fork point");
 		expect(takeTreeSeed()).toBe("fork point");
 		expect(takeTreeSeed()).toBeNull();
+	});
+});
+
+describe("openingTreeView", () => {
+	test("each entry mode opens the entry list under the filter it names", () => {
+		expect(openingTreeView("default")).toBe("all");
+		expect(openingTreeView("all")).toBe("all");
+		expect(openingTreeView("no-tools")).toBe("conversation");
+		expect(openingTreeView("user-only")).toBe("user");
+		expect(openingTreeView("labeled-only")).toBe("label");
+	});
+
+	test("branches, an unset and an unknown mode open the Branches tab until its rows load", () => {
+		expect(openingTreeView("branches")).toBe("branches");
+		expect(openingTreeView(undefined)).toBe("branches");
+		expect(openingTreeView("graph")).toBe("branches");
+		expect(openingTreeView(7)).toBe("branches");
+	});
+
+	test("a session that has not branched opens on every entry instead", () => {
+		expect(openingTreeView("branches", 2)).toBe("branches");
+		expect(openingTreeView("branches", 1)).toBe("all");
+		expect(openingTreeView(undefined, 0)).toBe("all");
+		// An entry mode never turns into Branches, however branched the session is.
+		expect(openingTreeView("user-only", 5)).toBe("user");
+		expect(openingTreeView("default", 0)).toBe("all");
 	});
 });

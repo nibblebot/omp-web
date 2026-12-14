@@ -8,6 +8,12 @@ import type {
 } from "#lib/wire/protocol";
 import type { ResumeCandidate } from "../web/store/resume";
 import type { GraphNode, GraphPage } from "../web/store/graph";
+import type {
+	BranchGraphCell,
+	BranchGraphShape,
+	BranchRow,
+	SessionBranchesPage,
+} from "../web/store/branches";
 import { type ChatItem, setState, state } from "../web/state";
 import { settleFiles, settleSessions, settleWorkspaceSessions } from "../web/store/roster";
 import { currentThinkingSelector } from "../web/usage/model-search";
@@ -515,20 +521,264 @@ const turnItem = (item: ChatItem): item is TurnItem =>
 /** The demo's id for a transcript card's entry. */
 const entryIdOf = (item: TurnItem): string => `demo-${item.id}`;
 
+/** A prompt's or an answer's text, as the session tree previews it. */
+const turnText = (item: TurnItem): string =>
+	item.kind === "user"
+		? item.text
+		: item.blocks
+				.filter((block) => block.kind === "text")
+				.map((block) => block.text)
+				.join("\n");
+
+/** Whether `items` holds the turn whose entry is `id`. */
+const holdsEntry = (items: readonly ChatItem[], id: string): boolean =>
+	items.some((item) => turnItem(item) && entryIdOf(item) === id);
+
+/** A split (where branches part) or a branch end of the demo's conversation tree. */
+type DemoBranch =
+	| {
+			kind: "split";
+			/** Absent where several roots part, before any entry. */
+			at?: string;
+			/** The current leaf, when it moved back onto this split with nothing new after it. */
+			keys: string[];
+			prompt?: string;
+			from?: string;
+			children: DemoBranch[];
+	  }
+	| {
+			kind: "leaf";
+			at: string;
+			first?: string;
+			ownReply?: string;
+			lastPrompt?: string;
+			reply?: string;
+	  };
+
+/**
+ * `getSessionBranches` rows of the transcripts the demo holds (`paths`: the current one first, then
+ * the ones a rewind or a switch left): merged by entry id into splits and branch ends, named and
+ * laid out in lanes the way the SDK's `/tree` Branches tab does (`buildConversationTree`,
+ * `conversationRows`, `layoutForkTree`), each row on its own entry.
+ */
+function demoBranchRows(paths: readonly TurnItem[][], leafId: string | null): BranchRow[] {
+	const nodes = new Map<
+		string,
+		{ item: TurnItem; parent: string | null; children: string[]; end: boolean }
+	>();
+	const roots: string[] = [];
+	for (const path of paths) {
+		let parent: string | null = null;
+		for (const item of path) {
+			const id = entryIdOf(item);
+			if (!nodes.has(id)) {
+				nodes.set(id, { item, parent, children: [], end: false });
+				if (parent === null) roots.push(id);
+				else nodes.get(parent)!.children.push(id);
+			}
+			parent = id;
+		}
+		if (parent !== null) nodes.get(parent)!.end = true;
+	}
+	const line = (id: string): string => turnText(nodes.get(id)!.item).replace(/\s+/g, " ").trim();
+	/** The closest prompt at or above `id`, and the reply to it if one came yet. */
+	const exchangeAt = (id: string): { prompt?: string; reply?: string } => {
+		let reply: string | undefined;
+		for (let at: string | null = id; at !== null; at = nodes.get(at)!.parent) {
+			if (nodes.get(at)!.item.kind === "user") return { prompt: line(at), reply };
+			reply ??= line(at);
+		}
+		return { reply };
+	};
+	/** Down a branch from `start` to where it ends or parts: its first prompt and newest reply on the way. */
+	const follow = (start: string): { end: string; first?: string; ownReply?: string } => {
+		let first: string | undefined;
+		let ownReply: string | undefined;
+		for (let id = start; ;) {
+			const node = nodes.get(id)!;
+			if (node.item.kind === "user") first ??= line(id);
+			else ownReply = line(id);
+			if (node.children.length !== 1 || node.end) return { end: id, first, ownReply };
+			id = node.children[0]!;
+		}
+	};
+	const leafAt = (id: string, branch: { first?: string; ownReply?: string }): DemoBranch => {
+		const last = exchangeAt(id);
+		return {
+			kind: "leaf",
+			at: id,
+			first: branch.first,
+			ownReply: branch.ownReply,
+			lastPrompt: last.prompt,
+			reply: last.reply,
+		};
+	};
+	/** The branches leaving `id`; one that sends no prompt of its own (a retried answer) parts with them. */
+	const parting = (id: string): DemoBranch[] => {
+		const out = nodes.get(id)!.children.flatMap((child) => {
+			const branch = follow(child);
+			if (nodes.get(branch.end)!.children.length === 0) return [leafAt(branch.end, branch)];
+			return branch.first === undefined ? parting(branch.end) : [splitAt(branch.end, branch.first)];
+		});
+		if (nodes.get(id)!.end) out.push(leafAt(id, {}));
+		return out;
+	};
+	/** A split at `id`; a branch ending on its own entry is no row of its own but the split's keys. */
+	const splitAt = (id: string, first: string | undefined): DemoBranch => {
+		const all = parting(id);
+		const children = all.filter((child) => child.kind !== "leaf" || child.at !== id);
+		const prompt = exchangeAt(id).prompt;
+		return {
+			kind: "split",
+			at: id,
+			keys: children.length < all.length ? [id] : [],
+			prompt,
+			...(first !== undefined && first !== prompt ? { from: first } : {}),
+			children,
+		};
+	};
+	const tops = roots.map((root) => {
+		const branch = follow(root);
+		return nodes.get(branch.end)!.children.length === 0
+			? leafAt(branch.end, branch)
+			: splitAt(branch.end, undefined);
+	});
+	const tree: DemoBranch | undefined =
+		tops.length > 1 ? { kind: "split", keys: [], children: tops } : tops[0];
+	if (tree === undefined) return [];
+
+	// Lanes: a fork's first branch goes on in its lane, later ones open lanes to its right and
+	// are drawn first, one deeper.
+	const order: DemoBranch[] = [];
+	const shapes = new Map<DemoBranch, BranchGraphShape>();
+	const siblings = new Map<DemoBranch, DemoBranch[]>();
+	const lanes: (DemoBranch | null)[] = [];
+	const walk = (node: DemoBranch, depth: number, top: boolean): void => {
+		order.push(node);
+		const forks = node.kind === "split" ? node.children : [];
+		for (const fork of forks) siblings.set(fork, forks);
+		let column = lanes.indexOf(node);
+		if (column < 0) {
+			column = lanes.indexOf(null);
+			if (column < 0) column = lanes.push(null) - 1;
+		}
+		const opened: number[] = [];
+		lanes[column] = forks[0] ?? null;
+		for (const fork of forks.slice(1)) {
+			let lane = lanes.indexOf(null, column + 1);
+			if (lane < 0) lane = lanes.push(null) - 1;
+			lanes[lane] = fork;
+			opened.push(lane);
+		}
+		const reach = opened.at(-1) ?? column;
+		const cells: BranchGraphCell[] = [];
+		for (let lane = 0; lane < Math.max(lanes.length, reach + 1); lane++) {
+			const running = (lanes[lane] ?? null) !== null;
+			if (lane === column) cells.push("node");
+			else if (opened.includes(lane)) cells.push(lane === reach ? "corner" : "tee");
+			else if (lane > column && lane < reach) cells.push(running ? "cross" : "across");
+			else cells.push(running ? "rail" : "blank");
+		}
+		while (lanes.length > 0 && (lanes.at(-1) ?? null) === null) lanes.pop();
+		while (cells.at(-1) === "blank") cells.pop();
+		shapes.set(node, {
+			depth,
+			top,
+			parent: forks.length > 0,
+			cells,
+			below: lanes.map((lane) => lane !== null),
+		});
+		for (const fork of forks.slice(1)) walk(fork, depth + 1, true);
+		if (forks[0] !== undefined) walk(forks[0], depth, true);
+	};
+	walk(tree, 0, false);
+
+	const onCurrent = new Set((paths[0] ?? []).map(entryIdOf));
+	const ownName = (leaf: Extract<DemoBranch, { kind: "leaf" }>): string =>
+		leaf.first ?? (leaf.ownReply !== undefined ? `→ ${leaf.ownReply}` : "nothing new yet");
+	const placed = new Set<string>();
+	return order.flatMap((node): BranchRow[] => {
+		if (node.at === undefined || placed.has(node.at)) return [];
+		placed.add(node.at);
+		const shape = shapes.get(node)!;
+		if (node.kind === "split")
+			return [
+				{
+					kind: "split",
+					at: node.at,
+					keys: node.keys,
+					shape,
+					label: node.prompt !== undefined ? `after “${node.prompt}”` : "from the start",
+					...(node.from !== undefined ? { detail: `branched with “${node.from}”` } : {}),
+					current: onCurrent.has(node.at),
+				},
+			];
+		// A branch goes by why it split, or by its reply where a sibling goes by the same name.
+		const own = ownName(node);
+		const clash = (siblings.get(node) ?? []).some(
+			(other) => other !== node && other.kind === "leaf" && ownName(other) === own,
+		);
+		const label = clash && node.reply !== undefined ? `→ ${node.reply}` : own;
+		const reply = node.reply !== undefined && label !== `→ ${node.reply}` ? node.reply : undefined;
+		const prompt = node.lastPrompt !== node.first ? node.lastPrompt : undefined;
+		const detail = prompt && reply ? `${prompt} → ${reply}` : (prompt ?? (reply && `→ ${reply}`));
+		return [
+			{
+				kind: "leaf",
+				at: node.at,
+				keys: [node.at],
+				shape,
+				label,
+				...(detail ? { detail } : {}),
+				current: node.at === leafId,
+			},
+		];
+	});
+}
+
 /**
  * The session tree and the turn actions over the attached transcript: its prompts and answers
- * are the tree's one branch, and a rewind or an Undo swaps the transcript the way the session's
- * history resync would. A canned turn's cards carry message timestamps, so a visitor's own
- * prompts and answers offer Edit & resend, Retry turn, Rewind to here… and Fork from here.
+ * are the tree's current branch, and a rewind, a switch or an Undo swaps the transcript the way
+ * the session's history resync would. The transcripts a rewind or a switch left stay as the
+ * session's other branches, so the session tree's Branches tab draws them and switches back. A
+ * canned turn's cards carry message timestamps, so a visitor's own prompts and answers offer
+ * Edit & resend, Retry turn, Rewind to here… and Fork from here.
  */
 function turnCalls(): CallHandlers {
-	/** Transcripts the visitor rewound away from, by the leaf they ended on: an Undo restores one. */
-	const leftBehind = new Map<string, ChatItem[]>();
+	/** Transcripts the visitor left, per session, each as it stood at its end. */
+	const leftBySession = new Map<string, ChatItem[][]>();
 	const turns = () => state.items.filter(turnItem);
 	const leafId = () => {
 		const last = turns().at(-1);
 		return last ? entryIdOf(last) : null;
 	};
+	const turnIds = (items: readonly ChatItem[]): string[] => items.filter(turnItem).map(entryIdOf);
+	/**
+	 * The attached session's branches left behind. A session the page attached again carries
+	 * renumbered entries: what it left before shares no first entry with it and is dropped.
+	 */
+	const leftBehind = (): ChatItem[][] => {
+		const first = turnIds(state.items)[0];
+		const kept = (leftBySession.get(state.sessionId) ?? []).filter(
+			(items) => first === undefined || turnIds(items)[0] === first,
+		);
+		leftBySession.set(state.sessionId, kept);
+		return kept;
+	};
+	/** Keep `items` as a branch to switch back to, unless a kept branch already runs through its end. */
+	const leave = (items: ChatItem[]): void => {
+		const ids = turnIds(items);
+		if (ids.length === 0) return;
+		const startsWith = (longer: string[], shorter: string[]) =>
+			shorter.length <= longer.length && shorter.every((id, i) => longer[i] === id);
+		const kept = leftBehind();
+		if (kept.some((other) => startsWith(turnIds(other), ids))) return;
+		leftBySession.set(state.sessionId, [
+			...kept.filter((other) => !startsWith(ids, turnIds(other))),
+			items,
+		]);
+	};
+	const revision = () => `demo-${state.items.length}`;
 	const indexOfTurn = (args: unknown[]): number => {
 		const { role, at } = argRecord(args);
 		const index = state.items.findIndex(
@@ -542,14 +792,43 @@ function turnCalls(): CallHandlers {
 		const prompt = state.items[index];
 		if (prompt?.kind !== "user") throw new Error("No prompt to resend before this answer");
 		const previousLeafId = leafId();
-		if (previousLeafId !== null) leftBehind.set(previousLeafId, [...state.items]);
+		leave([...state.items]);
 		const rewoundTurns = state.items.slice(index).filter((item) => item.kind === "user").length;
 		setState("items", state.items.slice(0, index));
 		return {
-			revision: `demo-${state.items.length}`,
+			revision: revision(),
 			editorText: prompt.text,
 			...(prompt.images ? { editorImages: prompt.images } : {}),
 			entryId: entryIdOf(prompt),
+			previousLeafId,
+			rewoundTurns,
+			moved: true,
+		};
+	};
+	/** Over to a branch left behind, at its entry `target`: the transcript being left is kept in its place. */
+	const switchTo = (branch: ChatItem[], target: string) => {
+		const previousLeafId = leafId();
+		const index = branch.findIndex((item) => turnItem(item) && entryIdOf(item) === target);
+		const prompt = branch[index];
+		// A prompt as the target puts its text back in the composer, as a rewind past it does.
+		const next = branch.slice(0, prompt?.kind === "user" ? index : index + 1);
+		// Turns past the part both transcripts share are the ones rewound.
+		const nextIds = turnIds(next);
+		const rewoundTurns = turns().filter(
+			(item, i) => item.kind === "user" && nextIds[i] !== entryIdOf(item),
+		).length;
+		leave([...state.items]);
+		// The branch's end is the transcript's now, no longer one left behind.
+		if (turnIds(branch).at(-1) === target)
+			leftBySession.set(
+				state.sessionId,
+				leftBehind().filter((other) => other !== branch),
+			);
+		setState("items", next);
+		return {
+			revision: revision(),
+			...(prompt?.kind === "user" ? { editorText: prompt.text } : {}),
+			...(prompt?.kind === "user" && prompt.images ? { editorImages: prompt.images } : {}),
 			previousLeafId,
 			rewoundTurns,
 			moved: true,
@@ -563,25 +842,28 @@ function turnCalls(): CallHandlers {
 				parentId: i === 0 ? null : entryIdOf(shown[i - 1]!),
 				type: item.kind,
 				timestamp: new Date(item.timestamp ?? Date.now()).toISOString(),
-				preview:
-					item.kind === "user"
-						? item.text
-						: item.blocks
-								.filter((block) => block.kind === "text")
-								.map((block) => block.text)
-								.join("\n"),
+				preview: turnText(item),
 				hasImages: item.kind === "user" && (item.images?.length ?? 0) > 0,
 				childCount: i < shown.length - 1 ? 1 : 0,
 			}));
 			return {
 				sessionId: state.sessionId,
-				revision: `demo-${state.items.length}`,
+				revision: revision(),
 				leafId: leafId(),
 				nodes: nodes.reverse(),
 				hasMore: false,
 				nextCursor: null,
 			};
 		},
+		getSessionBranches: (): SessionBranchesPage => ({
+			sessionId: state.sessionId,
+			revision: revision(),
+			leafId: leafId(),
+			rows: demoBranchRows(
+				[turns(), ...leftBehind().map((items) => items.filter(turnItem))],
+				leafId(),
+			),
+		}),
 		findTurnEntry: (args) => ({ entryId: entryIdOf(state.items[indexOfTurn(args)] as TurnItem) }),
 		rewindTurn: (args) => {
 			const index = indexOfTurn(args);
@@ -593,28 +875,23 @@ function turnCalls(): CallHandlers {
 		},
 		navigateTree: (args) => {
 			const target = String(args[0]);
-			const restored = leftBehind.get(target);
-			if (restored !== undefined) {
-				leftBehind.delete(target);
-				setState("items", restored);
-				return { revision: `demo-${state.items.length}`, moved: true };
-			}
 			const index = state.items.findIndex((item) => turnItem(item) && entryIdOf(item) === target);
-			if (index < 0) throw new Error("Graph entry no longer exists");
+			if (index < 0) {
+				// An Undo's leaf, or a Branches row on a branch left behind.
+				const branch = leftBehind().find((items) => holdsEntry(items, target));
+				if (branch === undefined) throw new Error("Graph entry no longer exists");
+				return switchTo(branch, target);
+			}
 			if (state.items[index]?.kind === "user") return rewindPast(index);
 			const previousLeafId = leafId();
 			const rewoundTurns = state.items
 				.slice(index + 1)
 				.filter((item) => item.kind === "user").length;
-			if (previousLeafId !== null) leftBehind.set(previousLeafId, [...state.items]);
-			setState("items", state.items.slice(0, index + 1));
 			// A non-user target keeps itself: picking the leaf again moves nothing.
-			return {
-				revision: `demo-${state.items.length}`,
-				previousLeafId,
-				rewoundTurns,
-				moved: previousLeafId !== target,
-			};
+			const moved = previousLeafId !== target;
+			if (moved) leave([...state.items]);
+			setState("items", state.items.slice(0, index + 1));
+			return { revision: revision(), previousLeafId, rewoundTurns, moved };
 		},
 		// Fork from here: the session moves onto a new file holding the conversation up to the message.
 		fork: (args) => {

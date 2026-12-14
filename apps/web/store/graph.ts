@@ -53,6 +53,32 @@ export interface GraphPage {
 
 export type GraphFilter = "all" | "user" | "conversation" | "tool" | "label";
 
+/** What the session tree pane lists: the Branches tab, or the entry list under one filter. */
+export type TreeView = "branches" | GraphFilter;
+
+/**
+ * The list the session tree pane opens on for the `treeFilterMode` setting, as the TUI's tree
+ * selector picks its first tab: `branches` (also an unknown or unset mode) opens the Branches tab,
+ * and once its first load says the session has not branched (`branchRows` under 2; pass 0 for a
+ * failed load), the entry list with every entry. Every other mode is the entry filter it names.
+ * The pane shows the entry list with `all` meanwhile when no Branches tab is on the page.
+ */
+export function openingTreeView(mode: unknown, branchRows?: number): TreeView {
+	switch (mode) {
+		case "default":
+		case "all":
+			return "all";
+		case "no-tools":
+			return "conversation";
+		case "user-only":
+			return "user";
+		case "labeled-only":
+			return "label";
+		default:
+			return branchRows !== undefined && branchRows < 2 ? "all" : "branches";
+	}
+}
+
 export interface GraphQuery {
 	filter?: GraphFilter;
 	text?: string;
@@ -115,8 +141,9 @@ const REWIND_UNDO_MS = 10_000;
 
 /** Generation of the cached graph. Bumped whenever the transcript is
  *  replaced (compact/handoff/branch/clear/fork/reconnect resync), so picks
- *  made against an older page refuse instead of landing on a stale node. */
-let generation = 0;
+ *  made against an older page refuse instead of landing on a stale node.
+ *  Reactive: the session tree pane reloads its lists when it moves. */
+const [generation, setGeneration] = createSignal(0);
 let cachedPage: GraphPage | null = null;
 let loadIssue = 0;
 const askProbes = new Map<string, { revision: string; generation: number }>();
@@ -154,18 +181,19 @@ export function takeTreeFocus(): string | null {
  *  (successful branch/navigate, tree pane mount after reconnect). Clears the
  *  mirror; the next load fetches the authoritative page. */
 export function noteTranscriptReplaced(): void {
-	generation += 1;
+	setGeneration((value) => value + 1);
 	cachedPage = null;
 	askProbes.clear();
 }
 
+/** Reactive: tracked scopes rerun when the transcript is replaced. */
 export function graphGeneration(): number {
-	return generation;
+	return generation();
 }
 
 /** Load an authoritative page with server-side filtering and paging. */
 export async function loadGraph(query: GraphQuery = {}): Promise<GraphPage> {
-	const gen = generation;
+	const gen = generation();
 	const issue = ++loadIssue;
 	const data = (await call("getSessionGraph", [
 		{
@@ -175,7 +203,7 @@ export async function loadGraph(query: GraphQuery = {}): Promise<GraphPage> {
 			query: query.text ?? "",
 		},
 	])) as GraphPage;
-	if (gen !== generation) throw new Error("graph changed while loading; re-pick");
+	if (gen !== generation()) throw new Error("graph changed while loading; re-pick");
 	// Only the latest-issued load is the mirror a pick validates against; an older
 	// answer that arrives late is still returned to its caller, never cached.
 	if (issue === loadIssue) cachedPage = data;
@@ -214,7 +242,7 @@ export async function navigateToEntry(
 	}
 	const owner = attachedSession();
 	const draft = composerContent();
-	const probeGeneration = generation;
+	const probeGeneration = generation();
 	const data = (await call("navigateTree", [
 		targetId,
 		{
@@ -225,7 +253,7 @@ export async function navigateToEntry(
 		},
 	])) as NavigateTreeResult;
 	if (data.reopenAsk) {
-		if (probeGeneration !== generation) {
+		if (probeGeneration !== generation()) {
 			throw new Error("Session changed while reopening the question; re-pick.");
 		}
 		askProbes.set(targetId, { revision: data.revision, generation: probeGeneration });
@@ -313,7 +341,7 @@ export async function forkFromEntry(entryId: string): Promise<NavigateOutcome> {
  */
 export async function reanswerAsk(targetId: string): Promise<boolean> {
 	const probe = askProbes.get(targetId);
-	if (!probe || probe.generation !== generation) {
+	if (!probe || probe.generation !== generation()) {
 		throw new Error("Ask re-answer is stale; reopen the question from the session graph.");
 	}
 	askProbes.delete(targetId);

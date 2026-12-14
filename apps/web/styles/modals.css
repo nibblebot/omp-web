@@ -480,6 +480,19 @@ button.picker-row.kbd-active {
 	flex-wrap: wrap;
 	gap: var(--space-3);
 }
+/* The Branches tab's Switch here: the action block's one primary action. */
+.graph-actions .graph-action-primary {
+	background: var(--accent);
+	border-color: var(--accent);
+	color: var(--bg);
+	font-weight: 600;
+}
+@media (hover: hover) {
+	.graph-actions .graph-action-primary:not(:disabled):hover {
+		background: color-mix(in srgb, var(--accent), var(--bg) 12%);
+		border-color: color-mix(in srgb, var(--accent), var(--bg) 12%);
+	}
+}
 .stats-table {
 	border-collapse: collapse;
 	font-size: var(--fs-lg);

@@ -1,7 +1,7 @@
 import type { Component } from "solid-js";
 import { DockHost } from "../../../web/components/app/DockHost";
 import { answerCalls } from "../../session";
-import { sessionGraphPage } from "../../fixtures/dialogs";
+import { sessionGraphBranches, sessionGraphPage } from "../../fixtures/dialogs";
 import { openActivities, setActivityFilter } from "../../../web/store/activities";
 import { closeDock, openDock } from "../../../web/store/dock";
 import { seedActivities } from "../../fixtures/subagents";
@@ -41,7 +41,11 @@ export default defineStory({
 	id: "app-dock-host",
 	title: "DockHost",
 	component: { file: "apps/web/components/app/DockHost.tsx", export: "DockHost" },
-	seed: () => answerCalls({ getSessionGraph: () => sessionGraphPage }),
+	seed: () =>
+		answerCalls({
+			getSessionGraph: () => sessionGraphPage,
+			getSessionBranches: () => sessionGraphBranches,
+		}),
 	variants: [
 		{
 			name: "Closed",

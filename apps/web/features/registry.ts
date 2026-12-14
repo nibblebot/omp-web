@@ -37,6 +37,28 @@ export interface DockPanel {
 }
 
 /**
+ * What the session tree pane hands the Branches tab body it shows in place of its entry list.
+ * The pane keeps the search box, navigation (busy state, errors, the summarize option, ask
+ * re-answers) and the action block; the tab lists and selects rows and asks the pane to switch.
+ */
+export interface BranchesTabProps {
+	/** The pane's search text: the tab filters its loaded rows by it, never with a request. */
+	query: string;
+	/** Changes whenever the pane saw the session tree change: the tab loads its rows again. */
+	treeVersion: number;
+	/** The entry list's selection when the tab opens: the row standing on it is selected first. */
+	initialEntry: string | null;
+	/** The selected row's entry, on every change; the entry list selects it when the pane swaps back. */
+	onSelect(entryId: string): void;
+	/** Every settled load: its row count, or null when it failed. */
+	onLoad(rows: number | null): void;
+	/** Enter on a row (Shift+Enter: `summarize`): the pane switches to `entryId` against `revision`. */
+	onSwitch(entryId: string, revision: string, opts: { summarize: boolean }): void;
+	/** The pane's action block, shown under the selected row; `revision` is the tab's page revision. */
+	actions: Component<{ entryId: string; revision: string }>;
+}
+
+/**
  * Typed extension slots a feature may fill. Core code reads slots only through
  * the accessors below, and only while the feature is active; a feature never
  * contributes anything to a page where it is disabled.
@@ -57,6 +79,8 @@ export interface FeatureModule {
 	settingsAction?: Component;
 	/** Plugins tab body of the Extensions dialog; the dialog shows the tab only while a feature fills this. */
 	pluginsTab?: Component;
+	/** Branches tab body of the session tree pane; the pane offers the tab only while a feature fills this. */
+	branchesTab?: Component<BranchesTabProps>;
 }
 
 type Loader = () => Promise<{ default: FeatureModule }>;
@@ -202,6 +226,11 @@ export function featureView(id: "analysis"): Component | undefined {
 /** Plugins tab body for the Extensions dialog, when the plugins feature is active. */
 export function featurePluginsTab(): Component | undefined {
 	return activeModule("plugins")?.pluginsTab;
+}
+
+/** Branches tab body for the session tree pane, when the Branches Graph feature is active. */
+export function featureBranchesTab(): Component<BranchesTabProps> | undefined {
+	return activeModule("branches")?.branchesTab;
 }
 
 export function featureOverlays(): Component[] {
