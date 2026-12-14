@@ -1,10 +1,11 @@
 import type { Model } from "@oh-my-pi/pi-ai";
 import type { Effort } from "@oh-my-pi/pi-catalog/effort";
-import type {
-	ModelPresetDetail,
-	ModelRoleCatalogEntry,
-	PredictNextMessageReply,
-	SessionListEntry,
+import {
+	workspaceSessionsLimit,
+	type ModelPresetDetail,
+	type ModelRoleCatalogEntry,
+	type PredictNextMessageReply,
+	type SessionListEntry,
 } from "#lib/wire/protocol";
 import type { ResumeCandidate } from "../web/store/resume";
 import type { GraphNode, GraphPage } from "../web/store/graph";
@@ -933,8 +934,13 @@ export function answerDemoSession(): void {
 		...daemonCommands(),
 		...newWorkspaceCommands({ start: true }),
 		list_workspace_sessions: (cmd) => {
-			if (cmd.type === "list_workspace_sessions")
-				settleWorkspaceSessions(cmd.workspaceId, appWorkspaceSessions(cmd.workspaceId), cmd.limit);
+			if (cmd.type !== "list_workspace_sessions") return;
+			const sessions = appWorkspaceSessions(cmd.workspaceId);
+			settleWorkspaceSessions(
+				cmd.workspaceId,
+				sessions.slice(0, workspaceSessionsLimit(cmd.limit)),
+				cmd.limit,
+			);
 		},
 		list_sessions: (cmd) => {
 			if (cmd.type === "list_sessions") settleSessions(cmd.id, allSessions());

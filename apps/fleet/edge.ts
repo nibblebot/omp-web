@@ -186,7 +186,7 @@ import { FleetOperations, OperationError } from "./operations";
 import type { CloneCreateInput, LifecycleApi } from "./workspace-lifecycle";
 import type { FleetEventLog, FleetFacts } from "./events";
 import { NOT_GIT_PROJECT_MESSAGE } from "./discovery";
-import { listProjectBranches, realpathOf } from "./worktrees";
+import { assertSessionInWorktree, assertSessionNotOpen, listProjectBranches } from "./worktrees";
 import {
 	etagMatches,
 	INLINE_MAX_BYTES,
@@ -207,7 +207,7 @@ const CREDIT_GRAIN_BYTES = 32 * 1024;
 const CLOSE_NORMAL = 1000;
 const CLOSE_GOING_AWAY = 1001;
 
-/** Picked-session membership: the whole worktree listing, never the dropdown page. */
+/** Picked-session membership in a clone's fleet store: the whole listing, never the dropdown page. */
 const RESUME_MEMBERSHIP_LIMIT = Number.POSITIVE_INFINITY;
 
 /** attach_result error for an attach a newer attach on the same stream overtook. */
@@ -739,13 +739,12 @@ export class FleetEdge {
 				a.remote as string | undefined,
 			),
 		sync_projects: () => this.#sync.syncNow(),
-		spawn: (stream, _id, a) =>
-			void this.#runOperation(stream, () =>
-				this.#ops.spawn({
-					cwd: a.cwd as string,
-					template: a.template as string | undefined,
-				}),
-			),
+		spawn: (stream, id, a) =>
+			void this.#handleSpawn(stream, id, {
+				cwd: a.cwd as string,
+				template: a.template as string | undefined,
+				sessionFile: a.sessionFile as string | undefined,
+			}),
 		spawn_resume: (stream, _id, a) =>
 			void this.#handleSpawnResume(
 				stream,
@@ -1323,7 +1322,9 @@ export class FleetEdge {
 						this.#runners[type]?.(stream, id, args);
 					} catch (err) {
 						if (!(err instanceof OperationError)) throw err;
-						this.#sendError(stream, err.message);
+						// spawn reports every refusal on its own id-keyed answer.
+						if (type === "spawn") this.#answerSpawn(stream, id, { error: err.message });
+						else this.#sendError(stream, err.message);
 					}
 				} else {
 					this.#forwardCommand(stream, id, cmd);
@@ -1431,6 +1432,33 @@ export class FleetEdge {
 				error: err instanceof Error ? err.message : String(err),
 			});
 		}
+	}
+
+	/**
+	 * spawn: add a row on `cwd` (optionally resuming a picked session file in
+	 * it; Operations.spawn validates the pick) and answer with the unicast
+	 * spawned frame: the new workspaceId once the row exists, or the refusal.
+	 */
+	async #handleSpawn(
+		stream: BrowserStream,
+		id: string,
+		input: { cwd: string; template?: string; sessionFile?: string },
+	): Promise<void> {
+		try {
+			const entry = await this.#ops.spawn(input);
+			this.#answerSpawn(stream, id, { workspaceId: entry.workspaceId });
+		} catch (err) {
+			this.#answerSpawn(stream, id, { error: err instanceof Error ? err.message : String(err) });
+		}
+	}
+
+	/** Unicast spawned answer (never ringed): the created row's workspaceId, or the failure text. */
+	#answerSpawn(
+		stream: BrowserStream,
+		id: string,
+		outcome: { workspaceId: string } | { error: string },
+	): void {
+		this.#sendAnswer(stream, { type: "spawned", id, ...outcome });
 	}
 
 	/**
@@ -1574,10 +1602,11 @@ export class FleetEdge {
 				if (!ok) throw new Error(`session not in this clone's fleet store: ${sessionFile}`);
 				resumeFile = sessionFile;
 			} else {
-				const listed = await listWorkspaceSessions(entry.cwd ?? "", RESUME_MEMBERSHIP_LIMIT);
-				const resolved = realpathOf(sessionFile);
-				const ok = listed.some((s) => realpathOf(s.path) === resolved);
-				if (!ok) throw new Error(`session file not in this worktree: ${sessionFile}`);
+				const cwd = entry.cwd ?? "";
+				await assertSessionInWorktree(cwd, sessionFile);
+				// After the last await: another row of this workspace may have the
+				// picked session open (concurrent sessions share one cwd).
+				assertSessionNotOpen(this.#registry.list(), cwd, sessionFile, workspaceId);
 				resumeFile = sessionFile;
 			}
 		}

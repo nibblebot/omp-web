@@ -152,6 +152,18 @@ describe("projectRollup", () => {
 			"2 ready (1 working, 1 unread) · 1 starting · 1 reconnecting · 1 crashed · 1 asleep",
 		);
 	});
+
+	test("sessions of one workspace count once, as its liveliest one; every session feeds the signal", () => {
+		const rollup = projectRollup([
+			{ status: "asleep", workspace: "main" },
+			{ status: "ready", activity: "idle", workspace: "main" },
+			{ status: "error", workspace: "main" },
+			{ status: "asleep", workspace: "wt" },
+			{ status: "asleep", workspace: "wt" },
+		]);
+		expect(rollup).toMatchObject({ live: 1, total: 2, asleep: 1, signal: { status: "error" } });
+		expect(rollup.breakdown).toBe("1 ready · 1 asleep");
+	});
 });
 
 describe("rollupSummary", () => {

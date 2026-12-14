@@ -1,6 +1,12 @@
 import type { SessionForkTrigger } from "@oh-my-pi/pi-coding-agent/session/session-entries";
 import type { SessionStatus as ProcessStatus, SessionListEntry } from "#lib/wire/protocol";
 import { displayTitle } from "../components/ui/title-icons";
+import {
+	groupWorkspaces,
+	liveSessionFile,
+	type AttachedSession,
+	type WorkspaceMember,
+} from "../fleet-ui/workspace-sessions";
 
 // ---------------------------------------------------------------------------
 // Pure session-list logic shared by the resume picker, the fleet sidebar's
@@ -152,10 +158,9 @@ export interface SessionRow {
 }
 
 /** A roster session as owner resolution sees it. */
-export interface SessionOwnerEntry {
-	workspaceId: string;
-	cwd: string;
+export interface SessionOwnerEntry extends WorkspaceMember {
 	status: ProcessStatus;
+	lastSessionFile?: string;
 }
 
 /** A registered project as owner resolution sees it. */
@@ -176,22 +181,45 @@ export function trimTrailingSlashes(path: string): string {
 }
 
 /**
- * Resolve the owner of a session folder. A session on the exact folder wins; several
- * sessions on it stay `ambiguous` so the caller keeps the explicit choice. Otherwise the
- * longest registered project that is the folder or one of its parents owns it (it is
- * started on resume). A sibling prefix (`/work/foobar` vs `/work/foo`) never matches.
+ * Resolve the owner of a session folder. Sessions on the exact folder win: the row
+ * that has `sessionFile` open (the attached row's live file counts), else the
+ * workspace's primary row when they all belong to one workspace (several session
+ * processes may share a folder); rows of different workspaces on one folder stay
+ * `ambiguous` (one id per workspace) so the caller keeps the explicit choice.
+ * Otherwise the longest registered project that is the folder or one of its
+ * parents owns it (it is started on resume). A sibling prefix (`/work/foobar` vs
+ * `/work/foo`) never matches.
  */
 export function resolveSessionOwner(
 	cwd: string,
-	ctx: { roster: readonly SessionOwnerEntry[]; projects: readonly SessionOwnerProject[] },
+	ctx: {
+		roster: readonly SessionOwnerEntry[];
+		projects: readonly SessionOwnerProject[];
+		attached?: AttachedSession;
+	},
+	sessionFile?: string,
 ): SessionOwner {
 	const folder = trimTrailingSlashes(cwd);
 	if (folder === "") return { kind: "none" };
 	const onFolder = ctx.roster.filter((session) => trimTrailingSlashes(session.cwd) === folder);
-	const [only] = onFolder;
-	if (only && onFolder.length === 1) return { kind: "workspace", workspaceId: only.workspaceId };
-	if (onFolder.length > 1)
-		return { kind: "ambiguous", workspaceIds: onFolder.map((session) => session.workspaceId) };
+	if (onFolder.length > 0) {
+		const open =
+			sessionFile === undefined
+				? undefined
+				: onFolder.find(
+						(session) =>
+							session.status !== "asleep" && liveSessionFile(session, ctx.attached) === sessionFile,
+					);
+		if (open !== undefined) return { kind: "workspace", workspaceId: open.workspaceId };
+		// Grouped on the trimmed folder, so a trailing slash never splits a workspace.
+		const primaries = [
+			...groupWorkspaces(onFolder.map((session) => ({ ...session, cwd: folder }))).rowsOf.keys(),
+		];
+		const [only] = primaries;
+		if (only !== undefined && primaries.length === 1)
+			return { kind: "workspace", workspaceId: only };
+		return { kind: "ambiguous", workspaceIds: primaries };
+	}
 	let owner: SessionOwnerProject | undefined;
 	for (const project of ctx.projects) {
 		const root = trimTrailingSlashes(project.path);
@@ -350,15 +378,30 @@ export function matchSessionRow(row: SessionRow, query: string): boolean {
 	return terms.every((term) => haystack.includes(term));
 }
 
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+
 /** Compact relative age against an explicit clock; past a week, the local date. */
 export function formatSessionAge(ms: number, nowMs: number): string {
 	if (!ms) return "unknown time";
 	const diff = nowMs - ms;
-	if (diff < 60_000) return "just now";
-	if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
-	if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
-	if (diff < 7 * 86_400_000) return `${Math.floor(diff / 86_400_000)}d ago`;
+	if (diff < MINUTE_MS) return "just now";
+	if (diff < 7 * DAY_MS) return formatRelativeSessionAge(ms, nowMs);
 	return new Date(ms).toLocaleDateString();
+}
+
+/** Relative age only, never a date, for tight spots (the sidebar's session
+ *  items): "now", "5m ago", "3h ago", "2d ago", "3w ago", "4mo ago", "2y ago". */
+export function formatRelativeSessionAge(ms: number, nowMs: number): string {
+	const diff = nowMs - ms;
+	if (diff < MINUTE_MS) return "now";
+	if (diff < HOUR_MS) return `${Math.floor(diff / MINUTE_MS)}m ago`;
+	if (diff < DAY_MS) return `${Math.floor(diff / HOUR_MS)}h ago`;
+	if (diff < 7 * DAY_MS) return `${Math.floor(diff / DAY_MS)}d ago`;
+	if (diff < 30 * DAY_MS) return `${Math.floor(diff / (7 * DAY_MS))}w ago`;
+	if (diff < 365 * DAY_MS) return `${Math.floor(diff / (30 * DAY_MS))}mo ago`;
+	return `${Math.floor(diff / (365 * DAY_MS))}y ago`;
 }
 
 export const SESSION_TITLE_MAX = 200;

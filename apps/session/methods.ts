@@ -51,6 +51,7 @@ import { listLoginProviders, signOutLogins } from "./login";
 import { parseSwitchLevel } from "./model-switch-levels";
 import { holdWebDefaults } from "./default-pins";
 import type { SessionEntry } from "./session-entry";
+import type { SessionLocks } from "./session-locks";
 import { webSessionStats } from "./session-stats";
 import {
 	dropHeldQueue,
@@ -225,6 +226,8 @@ export interface WebMethodsDeps {
 	hasCallbackPair: () => boolean;
 	/** Fleet mirror for acknowledged deletion; absent when no callback pair is active. */
 	lifecycleMirror?: LifecycleMirror;
+	/** Session-file locks: a switch claims its target's lock before it runs (session-locks.ts). */
+	sessionLocks: Pick<SessionLocks, "change">;
 }
 
 export interface WebMethods {
@@ -404,20 +407,34 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 		kind: "newSession" | "switchSession" | "branch",
 		arg: string | undefined,
 	): Promise<unknown> {
-		// A live room hosts this session's transcript; a session change ends it (guests get a bye).
-		await deps.collab.stopRoom(entry, "session changed");
-		// The SDK contract: new and switch stop the running agent; branch navigation does not.
-		return bracketSessionChange(
-			entry,
-			kind !== "branch",
-			(result) => {
-				// The saved `/handoff --local` brief describes the transcript being replaced;
-				// a download action from the old one must not reach it after the swap.
-				if (!result.cancelled) entry.handoffBriefPath = undefined;
-				return result.cancelled;
-			},
-			() => swapTranscript(entry, kind, arg),
-		);
+		// A READY clone's dropdown sends the session ID (the
+		// fleet store key: path=id=sessionId), not a file path. The SDK
+		// switchSession treats a non-existent path as "start fresh at
+		// that path", which is the "only New session" defect. Resolve a
+		// bare id (slash-free, non-.jsonl, not an existing file) against
+		// the fleet store FIRST: materialize-if-cold via the callback
+		// pair, then switch to the resolved main JSONL. Only when a pair
+		// is active; direct/worktree sessions pass real paths and keep
+		// the SDK path semantics unchanged.
+		const target = kind === "switchSession" ? await resolveSwitchSessionTarget(entry, arg) : arg;
+		// A switch claims its target's lock before anything changes: a session open in
+		// another session process refuses here, with this session, its room and autonomy untouched.
+		return deps.sessionLocks.change(kind === "switchSession" ? target : undefined, async () => {
+			// A live room hosts this session's transcript; a session change ends it (guests get a bye).
+			await deps.collab.stopRoom(entry, "session changed");
+			// The SDK contract: new and switch stop the running agent; branch navigation does not.
+			return bracketSessionChange(
+				entry,
+				kind !== "branch",
+				(result) => {
+					// The saved `/handoff --local` brief describes the transcript being replaced;
+					// a download action from the old one must not reach it after the swap.
+					if (!result.cancelled) entry.handoffBriefPath = undefined;
+					return result.cancelled;
+				},
+				() => swapTranscript(entry, kind, target),
+			);
+		});
 	}
 
 	async function swapTranscript(
@@ -438,18 +455,8 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 			return { cancelled: !ok };
 		}
 		if (kind === "switchSession") {
-			// A READY clone's dropdown sends the session ID (the
-			// fleet store key: path=id=sessionId), not a file path. The SDK
-			// switchSession treats a non-existent path as "start fresh at
-			// that path", which is the "only New session" defect. Resolve a
-			// bare id (slash-free, non-.jsonl, not an existing file) against
-			// the fleet store FIRST: materialize-if-cold via the callback
-			// pair, then switch to the resolved main JSONL. Only when a pair
-			// is active; direct/worktree sessions pass real paths and keep
-			// the SDK path semantics unchanged.
-			const target = await resolveSwitchSessionTarget(entry, arg);
 			await exitPlanMode(entry);
-			const ok = await session.switchSession(target);
+			const ok = await session.switchSession(arg as string);
 			if (ok) {
 				clearSubagents(entry);
 				dropHeldQueue(entry);

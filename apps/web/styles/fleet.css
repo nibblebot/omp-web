@@ -393,7 +393,7 @@
 .roster-row {
 	/* The kind icon sits in a fixed-width box (the folder icon's 1em) so every row's
 	   icon and branch text start on the same x; the session title, chips and
-	   diffstat indent by the box plus its gap to sit under the branch text. */
+	   diffstat under the top line start flush left with the kind icon. */
 	--row-kind-box: var(--fs-sm);
 	--row-text-inset: calc(var(--row-kind-box) + var(--space-2));
 	/* What the row paints over: the fade behind the revealed controls matches it. */
@@ -832,7 +832,8 @@
 /* Roster rows: the corner trigger, session toggle and "+" fade in on row
    hover, keyboard focus (focus-visible on the row or inside it; a mouse
    click focuses the row but must not pin the controls once the pointer
-   leaves), or while the row's menu is open, and the state signal
+   leaves), or while the row's menu is open (the kebab's own aria-expanded:
+   the session toggle's says whether the session list shows), and the state signal
    fades out under the trigger. Touch overrides (trailing touch block).
    Scoped under .roster-row to outrank the global button:not(:disabled)
    transition. */
@@ -844,16 +845,16 @@
 		opacity var(--dur-fast) var(--ease-out),
 		color var(--dur-fast) var(--ease-out);
 }
-.roster-row:is(:hover, :focus-visible, :has(:focus-visible), :has([aria-expanded="true"]))
+.roster-row:is(:hover, :focus-visible, :has(:focus-visible), :has(.sidebar-menu-btn[aria-expanded="true"]))
 	:is(.sidebar-menu-btn, .roster-session-toggle, .roster-session-new) {
 	opacity: 1;
 	pointer-events: auto;
 }
-.roster-row:is(:hover, :focus-visible, :has(:focus-visible), :has([aria-expanded="true"]))
+.roster-row:is(:hover, :focus-visible, :has(:focus-visible), :has(.sidebar-menu-btn[aria-expanded="true"]))
 	.roster-row-actions::before {
 	opacity: 1;
 }
-.roster-row:is(:hover, :focus-visible, :has(:focus-visible), :has([aria-expanded="true"]))
+.roster-row:is(:hover, :focus-visible, :has(:focus-visible), :has(.sidebar-menu-btn[aria-expanded="true"]))
 	.roster-row-status {
 	opacity: 0;
 }
@@ -948,7 +949,7 @@
 	}
 }
 /* Diffstat line (changed-file count, numstat +/- line counts) in compact mono,
-   under the branch text; rendered only when git stats exist. Row actions live
+   under the top line, flush left; rendered only when git stats exist. Row actions live
    in the "⋯" menu on the top line, so nothing is right-aligned here. */
 .session-git {
 	display: flex;
@@ -959,17 +960,9 @@
 	color: var(--muted-2);
 	min-width: 0;
 }
-/* Everything under the top line starts at the branch text, past the kind icon. */
-.roster-session-title,
-.session-chips,
-.session-stage,
-.session-git {
-	padding-left: var(--row-text-inset);
-}
 /* Title-first layout (setting): the branch heads the diffstat line in the
    line's small gray text, its kind icon shrunk to the text size, and gives way
-   to the stats when the row is narrow. Everything under the top line starts
-   flush left with the title, which takes the kind icon's spot. */
+   to the stats when the row is narrow. The title takes the kind icon's spot. */
 .session-git-branch {
 	display: inline-flex;
 	align-items: center;
@@ -984,12 +977,6 @@
 }
 .roster-row--title-first .session-git {
 	flex-wrap: nowrap;
-}
-.roster-row--title-first .roster-session-title,
-.roster-row--title-first .session-chips,
-.roster-row--title-first .session-stage,
-.roster-row--title-first .session-git {
-	padding-left: 0;
 }
 /* The session title as the top line: prose in the sans face at the row title
    size, one line that fades out at its end (or two with the setting), like the
@@ -1053,7 +1040,7 @@
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
-/* Last-session title under the top line, aligned with the branch text (probed
+/* Last-session title under the top line, flush left with the kind icon (probed
    by the fleet edge from the session file's JSONL title slot): prose in the
    sans face, muted. One line by default, cut by a fade instead of an ellipsis
    so the text runs to the edge; with the "two-line session titles" setting it
@@ -1155,6 +1142,17 @@
 .roster-session-chevron {
 	transition: transform var(--dur-move-fast) var(--ease-out);
 }
+/* The session list shows: the chevron points up. Held open (2+ running
+   sessions), the toggle is disabled and quiet. */
+.roster-session-toggle[aria-expanded="true"] .roster-session-chevron {
+	transform: rotate(180deg);
+}
+.roster-session-toggle:disabled {
+	cursor: default;
+}
+.roster-session-toggle:disabled .roster-session-chevron {
+	opacity: 0.5;
+}
 .roster-session-toggle:hover,
 .roster-session-toggle:focus-visible,
 .roster-session-new:hover,
@@ -1198,6 +1196,181 @@
 	.roster-session-new.roster-session-new {
 		opacity: 1;
 		pointer-events: auto;
+	}
+}
+/* A workspace's session list (WorkspaceSessionList) under its row: compact
+   items flush left on the scan line (the row's kind icon, not its branch
+   text, so titles get the width), full sidebar width like the rows. Each
+   item is the title, then on the right the age (a recent session) or, for a
+   running session, the row signal that crossfades to a stop control on
+   hover/focus (both in the corner column, under the row's "⋯"). A ready
+   session wears the row's ready rail; the selected one the row's accent. */
+.workspace-session-list {
+	display: flex;
+	flex-direction: column;
+	padding-bottom: var(--space-1);
+}
+.workspace-session-row,
+.workspace-session-all,
+.workspace-session-empty {
+	position: relative;
+	display: flex;
+	align-items: center;
+	gap: var(--space-3);
+	min-height: calc(var(--row-control-hit) + var(--space-1));
+	padding-block: var(--space-1);
+	padding-inline: var(--gutter) var(--sidebar-row-edge);
+	font-size: var(--fs-micro);
+	color: var(--muted);
+}
+.workspace-session-row {
+	--row-bg: var(--bg-deep);
+	cursor: pointer;
+	transition: background-color var(--dur-fast) var(--ease-out);
+}
+@media (hover: hover) {
+	.workspace-session-row:hover {
+		--row-bg: var(--hover);
+		background: var(--hover);
+	}
+}
+.workspace-session-row.active {
+	--row-bg: var(--accent-dim);
+	background: var(--accent-dim);
+	color: var(--text);
+}
+.workspace-session-row--live {
+	color: var(--text);
+}
+.workspace-session-row--ready::after {
+	content: "";
+	position: absolute;
+	top: var(--space-1);
+	bottom: var(--space-1);
+	right: var(--space-1);
+	width: var(--ready-rail-width);
+	border-radius: var(--r-pill);
+	background: var(--ready-rail-color);
+	pointer-events: none;
+}
+.workspace-session-title {
+	flex: 1;
+	min-width: 0;
+	font-family: var(--font-sans);
+	white-space: nowrap;
+	overflow: hidden;
+	animation: title-fade linear both;
+	animation-timeline: scroll(self inline);
+}
+.workspace-session-age {
+	flex: none;
+	color: var(--muted-2);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+/* The corner column of the row above: the signal and the stop control stack
+   in one cell and crossfade. */
+.workspace-session-corner {
+	flex: none;
+	display: grid;
+	grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+	place-items: center;
+	width: var(--row-control-size);
+	height: var(--row-control-size);
+}
+.workspace-session-corner > * {
+	grid-area: 1 / 1;
+}
+.workspace-session-stop {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: var(--row-control-hit);
+	height: var(--row-control-hit);
+	padding: 0;
+	background: none;
+	border: none;
+	border-radius: var(--r-sm);
+	color: var(--muted-2);
+	cursor: pointer;
+	opacity: 0;
+	pointer-events: none;
+}
+.workspace-session-stop .icon {
+	width: var(--row-control-glyph);
+	height: var(--row-control-glyph);
+}
+.workspace-session-row .roster-row-status,
+.workspace-session-row .workspace-session-stop {
+	transition:
+		opacity var(--dur-fast) var(--ease-out),
+		color var(--dur-fast) var(--ease-out);
+}
+.workspace-session-row:is(:hover, :focus-visible, :has(:focus-visible)) .workspace-session-stop,
+.workspace-session-stop.armed {
+	opacity: 1;
+	pointer-events: auto;
+}
+.workspace-session-row:is(:hover, :focus-visible, :has(:focus-visible), :has(.armed))
+	.roster-row-status {
+	opacity: 0;
+}
+.workspace-session-stop:hover,
+.workspace-session-stop:focus-visible {
+	color: var(--text);
+}
+.workspace-session-stop.armed {
+	color: var(--error);
+}
+.workspace-session-all {
+	width: 100%;
+	background: none;
+	border: none;
+	font: inherit;
+	font-size: var(--fs-micro);
+	text-align: left;
+	color: var(--muted-2);
+	cursor: pointer;
+}
+@media (hover: hover) {
+	.workspace-session-all:hover {
+		background: var(--hover);
+		color: var(--text);
+	}
+}
+.workspace-session-empty {
+	color: var(--muted-2);
+}
+/* Touch and phones: the stop control always shows at 44px beside the signal,
+   which rides on it as a badge like the row's corner. */
+@media (pointer: coarse), (max-width: 767px) {
+	.workspace-session-row .workspace-session-stop {
+		opacity: 1;
+		pointer-events: auto;
+	}
+	.workspace-session-row .roster-row-status {
+		opacity: 1;
+		z-index: 1;
+		pointer-events: none;
+	}
+	.workspace-session-row .roster-row-status .session-status-dot {
+		position: relative;
+		left: calc(var(--row-control-glyph) / 2);
+		top: calc(var(--row-control-glyph) / -2);
+		width: 6px;
+		height: 6px;
+	}
+	.sidebar .workspace-session-row,
+	.sidebar .workspace-session-all {
+		min-height: 44px;
+	}
+}
+/* Phones: session list items at body size, like the row titles. */
+@media (max-width: 767px) {
+	.sidebar .workspace-session-row,
+	.sidebar .workspace-session-all,
+	.sidebar .workspace-session-empty {
+		font-size: var(--fs-md);
 	}
 }
 .roster-row-btn {

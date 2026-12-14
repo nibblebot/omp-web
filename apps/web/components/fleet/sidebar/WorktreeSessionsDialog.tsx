@@ -10,19 +10,21 @@ import {
 	sessionRowFromListEntry,
 	type SessionRow,
 } from "../../../store/session-list";
-import { resumeWorktreeSession } from "../../../store/worktree-sessions";
+import { openWorkspaceSession } from "../../../store/worktree-sessions";
 import { SessionListPicker } from "../../sessions/SessionListPicker";
 import { Modal } from "../../ui/Modal";
 import type { DetailedRosterEntry } from "./WorkspaceRow";
 
 // ---------------------------------------------------------------------------
-// Dialog variant of a roster row's session list: every recent session of one
+// Dialog variant of a workspace's session list: every recent session of one
 // worktree (the latest 200) as a searchable list, titled with the worktree's
 // branch. Mounted by ModalHost for `state.modal === "worktree-sessions"`. The
 // fleet edge answers from disk, so asleep and never-started sessions list too.
 // Search filters the loaded rows on the client; Resume is the only action
 // (no scope switch, no rename, pin or delete) and goes through
-// resumeWorktreeSession.
+// openWorkspaceSession, so a pick never switches a busy session process away
+// from its session (it attaches the process that has it open, wakes an asleep
+// one, or starts another).
 // ---------------------------------------------------------------------------
 
 export const WorktreeSessionsDialog: Component<{
@@ -62,7 +64,7 @@ export const WorktreeSessionsDialog: Component<{
 	);
 
 	const choose = (row: SessionRow) => {
-		resumeWorktreeSession(props.session.workspaceId, row.file);
+		void openWorkspaceSession(props.session.workspaceId, row.file);
 		props.onClose();
 	};
 

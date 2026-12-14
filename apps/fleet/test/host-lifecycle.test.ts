@@ -698,6 +698,32 @@ describe("host runtime", () => {
 		expect(fx.registry.list()).toHaveLength(2);
 	});
 
+	test("spawn with a resumeFile adds a row that resumes it strictly, on restarts too; a file open in a live row of the cwd is refused", async () => {
+		const fx = await makeFixture("host-lifecycle-spawn-pick-", {}, { restartMax: 2 });
+		const first = await fx.lifecycle.spawnHost({ cwd: fx.dir });
+		await waitForLaunches(fx.argsFile, 1);
+		const picked = join(fx.dir, "picked.jsonl");
+
+		const second = await fx.lifecycle.spawnHost({ cwd: fx.dir, resumeFile: picked });
+		expect(second.workspaceId).not.toBe(first.workspaceId);
+		let lines = await waitForLaunches(fx.argsFile, 2);
+		expect(lines[1]).toBe(`--fleet-stdin --resume ${picked}`);
+		const row = fx.registry.get(second.workspaceId);
+		expect(row?.lastSessionFile).toBe(picked);
+		expect(row?.lastSessionPersisted).toBe(true);
+
+		// The live second row has the file open: a third spawn of it adds no row.
+		await expect(fx.lifecycle.spawnHost({ cwd: fx.dir, resumeFile: picked })).rejects.toThrow(
+			`session already open in ${second.workspaceId}: ${picked}`,
+		);
+		expect(fx.registry.list()).toHaveLength(2);
+
+		// A later start of the row resumes the same file, still strictly.
+		await fx.lifecycle.start(second.workspaceId);
+		lines = await waitForLaunches(fx.argsFile, 3);
+		expect(lines[2]).toBe(`--fleet-stdin --resume ${picked}`);
+	});
+
 	test("respawn of an adopted row whose session still holds its lock refuses to launch a second child", async () => {
 		// An adopted row has no child handle: the held lock stands in for a live
 		// session this lifecycle did not launch.

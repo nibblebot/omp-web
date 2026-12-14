@@ -4,6 +4,7 @@ import {
 	type SessionListEntry,
 } from "#lib/wire/protocol";
 import {
+	SIDEBAR_EXPANDED_WORKSPACES_KEY,
 	SIDEBAR_KEY,
 	SIDEBAR_RUNNING_ONLY_KEY,
 	SIDEBAR_TITLE_FIRST_KEY,
@@ -384,35 +385,58 @@ export async function attachForPanel(workspaceId: string): Promise<boolean> {
 }
 
 /**
- * A registered project with no session yet: folder → the session file to resume once
- * the session started for that folder is ready. Cleared when that session errors.
+ * Waiters for `spawn` (answer: the unicast `spawned` frame echoing the command
+ * id), keyed by that id. Rejected on stream teardown, like the other create
+ * waiters: after a reconnect the roster shows whether the row came up.
  */
-const pendingProjectWakes = new Map<string, string>();
+const pendingSpawns = new Map<
+	string,
+	{ resolve: (id: string) => void; reject: (err: Error) => void }
+>();
 
 /**
- * Start a session for a registered project's folder, then resume `sessionFile` in it
- * once it is ready (see settleProjectWakes). The roster mirror shows it spawning.
+ * Add a roster row on `cwd` (several rows may share one workspace folder) and
+ * resolve its workspaceId once the fleet created it, before it is ready. With
+ * `sessionFile` the row resumes that exact session (the fleet refuses a file
+ * outside the folder's listing or one another live row has open); without it
+ * the row starts a fresh session. Rejects with the fleet's refusal; callers
+ * report it.
  */
-export function spawnProjectSession(cwd: string, sessionFile: string): void {
-	pendingProjectWakes.set(cwd, sessionFile);
-	sendCommand({ type: "spawn", id: crypto.randomUUID(), cwd } satisfies ClientCommand).catch(
-		(err: unknown) => {
-			pendingProjectWakes.delete(cwd);
-			reportError(err);
-		},
-	);
+export function spawnWorkspace(cwd: string, sessionFile?: string): Promise<string> {
+	const { promise, resolve, reject } = Promise.withResolvers<string>();
+	if (!isConnected()) {
+		reject(new Error("Not connected"));
+		return promise;
+	}
+	const id = crypto.randomUUID();
+	pendingSpawns.set(id, { resolve, reject });
+	sendCommand({
+		type: "spawn",
+		id,
+		cwd,
+		...(sessionFile !== undefined && { sessionFile }),
+	} satisfies ClientCommand).catch((err: unknown) => {
+		if (pendingSpawns.delete(id)) reject(err instanceof Error ? err : new Error(String(err)));
+	});
+	return promise;
 }
 
-/** Resume each pending project wake whose session is now ready; called on roster changes. */
-export function settleProjectWakes(): void {
-	for (const [cwd, sessionFile] of pendingProjectWakes) {
-		const session = state.sessionRoster.find((d) => d.cwd === cwd);
-		if (session?.status === "error") pendingProjectWakes.delete(cwd);
-		if (session?.status !== "ready") continue;
-		pendingProjectWakes.delete(cwd);
-		void resumeSession(session.workspaceId, sessionFile);
-	}
+/** Settle the spawn waiter that sent `frame.id` (mux "spawned" frame); other ids are stale. */
+export function settleSpawned(frame: { id: string; workspaceId?: string; error?: string }): void {
+	const waiter = pendingSpawns.get(frame.id);
+	if (waiter === undefined) return;
+	pendingSpawns.delete(frame.id);
+	if (frame.workspaceId !== undefined) waiter.resolve(frame.workspaceId);
+	else waiter.reject(new Error(frame.error ?? "The session could not be started."));
 }
+
+/** Reject every in-flight spawn waiter (stream teardown in state.ts). */
+export function resetPendingSpawns(): void {
+	const err = new Error("Disconnected");
+	for (const waiter of pendingSpawns.values()) waiter.reject(err);
+	pendingSpawns.clear();
+}
+
 /**
  * Switch to `sessionFile`, retrying once when the attach's own supersession
  * swept the first call. The rejection means the session JUST became attached
@@ -511,6 +535,23 @@ export function setSidebarTitleFirst(enabled: boolean): void {
 	if (typeof localStorage !== "undefined")
 		localStorage.setItem(SIDEBAR_TITLE_FIRST_KEY, String(enabled));
 	setState("sidebarTitleFirst", enabled);
+}
+
+/**
+ * Show or hide a workspace's inline session list (the row's chevron), keyed by
+ * its primary row's id, and persist the expanded set. Ids no longer on the
+ * roster drop out of the saved set (workspace ids are never reused).
+ */
+export function toggleWorkspaceSessions(workspaceId: string): void {
+	const expanded = state.sidebarExpandedWorkspaces[workspaceId] !== true;
+	// `undefined` deletes the key from the store record.
+	setState("sidebarExpandedWorkspaces", workspaceId, expanded ? true : undefined!);
+	if (typeof localStorage === "undefined") return;
+	const known = new Set(state.sessionRoster.map((d) => d.workspaceId));
+	const saved = Object.keys(state.sidebarExpandedWorkspaces).filter(
+		(id) => state.sidebarExpandedWorkspaces[id] === true && known.has(id),
+	);
+	localStorage.setItem(SIDEBAR_EXPANDED_WORKSPACES_KEY, JSON.stringify(saved));
 }
 
 /** Closes both sidebar drawers. A no-op when docked, since docked visibility is a choice, not a drawer state. */

@@ -4,6 +4,7 @@ import { WorkspaceRow, setMenuOpenId } from "../../../../web/components/fleet/si
 import { rosterEntry } from "../../../fixtures/roster";
 import { seedRosterFleet } from "../../../fixtures/roster-seed";
 import { defineStory } from "../../../registry";
+import { setState } from "../../../../web/state";
 
 /** A roster column at the docked sidebar width, so truncation and the right-hand controls are judged at 240px. */
 const Column = (props: { children: JSX.Element }) => (
@@ -19,6 +20,8 @@ const Row = (props: {
 	projectMissing?: boolean;
 	/** false for a row of a plain-directory project (no `.git`): no branch, diffstat, or worktree controls. */
 	projectGit?: boolean;
+	/** Every row of the workspace, `session` first (several session processes on one folder). */
+	rows?: RosterEntry[];
 }) => (
 	<Column>
 		<WorkspaceRow
@@ -26,9 +29,16 @@ const Row = (props: {
 			inProjectGroup={props.inProjectGroup}
 			projectMissing={props.projectMissing}
 			projectGit={props.projectGit}
+			rows={props.rows}
 		/>
 	</Column>
 );
+
+/** Expand a workspace's session list before the variant renders, as its chevron does. */
+const expand =
+	(workspaceId: string, extra: Record<string, unknown> = {}) =>
+	() =>
+		setState({ sidebarExpandedWorkspaces: { [workspaceId]: true }, ...extra });
 
 const LONG_TITLE =
 	"DEMO: Migrate the roster sidebar rows to content height and move the session controls onto the top line";
@@ -254,6 +264,44 @@ export default defineStory({
 		{
 			name: "Project missing",
 			render: () => <Row session={rosterEntry.localactionMain} projectMissing />,
+		},
+		{
+			name: "Two running sessions (session list held open)",
+			description:
+				"The main checkout runs two session processes, so its session list shows whatever the chevron says: the row is its header (branch, diffstat and controls, no title line or signal), the two running sessions carry their own signals and stop controls, then the newest recent sessions and All sessions. The chevron is disabled while more than one runs.",
+			render: () => (
+				<Row
+					session={rosterEntry.main}
+					rows={[rosterEntry.main, rosterEntry.mainResearch]}
+					inProjectGroup
+				/>
+			),
+		},
+		{
+			name: "Expanded, one session running",
+			description:
+				"The attached worktree with its list expanded by the chevron: its running session is selected, the recent ones show their age.",
+			seed: expand(rosterEntry.worktree.workspaceId),
+			render: () => <Row session={rosterEntry.worktree} inProjectGroup />,
+		},
+		{
+			name: "Expanded, asleep",
+			description: "Nothing runs: every item is a recent session, and the header stays dimmed.",
+			seed: expand(rosterEntry.asleep.workspaceId),
+			render: () => <Row session={rosterEntry.asleep} inProjectGroup />,
+		},
+		{
+			name: "Expanded, title first (setting on)",
+			description:
+				"A header has no title to lead with, so the branch leads the top line even with the title-first setting on.",
+			seed: expand(rosterEntry.worktree.workspaceId, { sidebarTitleFirst: true }),
+			render: () => <Row session={rosterEntry.worktree} inProjectGroup />,
+		},
+		{
+			name: "Expanded, plain directory row",
+			description: "A plain-directory header leads with the folder name.",
+			seed: expand(rosterEntry.notesMain.workspaceId),
+			render: () => <Row session={rosterEntry.notesMain} inProjectGroup projectGit={false} />,
 		},
 	],
 });

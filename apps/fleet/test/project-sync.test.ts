@@ -773,6 +773,32 @@ describe("project sync", () => {
 		);
 	});
 
+	test("a locked linked worktree mirrors worktreeLocked onto every row of it", async () => {
+		const { main, wt } = makeWorktreeRepo(tempDir("omp-session-sync-locked-shared-"));
+		gitSync(["worktree", "lock", wt], main);
+		const { registry, sync } = await makeIdleHarness();
+		registry.addProject(main);
+		// Two sessions in one worktree (concurrent sessions share one cwd).
+		const rows = ["wt-a", "wt-b"].map((name) =>
+			registry.create({
+				name,
+				cwd: wt,
+				project: basename(wt),
+				worktreeOf: "main-repo",
+				status: "asleep",
+			}),
+		);
+		const { exec } = fakeGitPhases([[okStatus, noDiff]]);
+		sync.startGitStatePolling({ exec, intervalMs: 60_000 });
+
+		await waitFor(
+			() =>
+				rows.every((row) => registry.get(row.workspaceId)?.worktreeLocked === true) ? true : null,
+			5000,
+			"every row locked",
+		);
+	});
+
 	test("a missing main checkout marks the project missing and keeps it registered", async () => {
 		const { main } = makeWorktreeRepo(tempDir("omp-session-sync-missing-"));
 		const { registry, sync } = await makeIdleHarness();
@@ -845,6 +871,24 @@ describe("project sync", () => {
 		sync.syncNow();
 		await sleep(100);
 		expect(calls.filter((c) => c.cwd === asleepDir)).toHaveLength(1);
+	});
+
+	test("rows sharing a cwd run one git probe per pass and every row gets its facts", async () => {
+		const dir = tempDir("omp-session-sync-shared-cwd-");
+		const { registry, sync } = await makeIdleHarness();
+		const rows = ["a", "b", "c"].map((name) =>
+			registry.create({ name, cwd: dir, project: "s", status: "ready" }),
+		);
+		const { exec, calls } = fakeGitPhases([[okStatus, noDiff]]);
+		sync.startGitStatePolling({ exec, intervalMs: 60_000 });
+		await waitFor(
+			() => (rows.every((row) => registry.get(row.workspaceId)?.branch === "main") ? true : null),
+			5000,
+			"every row probed",
+		);
+		await sleep(100);
+		// One clean status run for the cwd, not one per row.
+		expect(calls).toHaveLength(1);
 	});
 });
 

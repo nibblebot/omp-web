@@ -27,12 +27,15 @@ import type { CloneFetchResult, RegisteredProject } from "#lib/wire/protocol";
 import type { ProjectSync } from "./project-sync";
 import type { LifecycleApi } from "./workspace-lifecycle";
 import {
+	assertSessionInWorktree,
 	createWorktree,
 	deleteWorktree,
 	projectIdForCwd,
 	registerProjectMainEntry,
 	registerWorktreeEntry,
 	resolveProjectRoot,
+	rowsOfCwd,
+	SessionPickError,
 	WorktreeDirtyError,
 	WorktreeTargetExistsError,
 	worktreeDeleteInfo,
@@ -169,21 +172,42 @@ export class FleetOperations {
 	}
 
 	/**
-	 * Spawn a session for `cwd`. A cwd that belongs to a registered project
-	 * (main checkout or linked worktree) is tagged with that projectId so the
-	 * roster groups it; an unregistered path stays untagged.
+	 * Spawn a session for `cwd`. Always adds a row: several rows may share one
+	 * cwd (concurrent sessions in one workspace). A cwd that belongs to a
+	 * registered project (main checkout or linked worktree) is tagged with that
+	 * projectId so the roster groups it; an unregistered path stays untagged.
+	 *
+	 * `sessionFile` resumes that exact session file in the new row. It must be
+	 * in the cwd's session listing (400 otherwise) and not open in another live
+	 * row of the cwd (409); a refusal creates no row, and the row never boots
+	 * fresh instead.
 	 */
-	async spawn(input: { cwd: string; template?: string; name?: string }): Promise<RegistryEntry> {
+	async spawn(input: {
+		cwd: string;
+		template?: string;
+		name?: string;
+		sessionFile?: string;
+	}): Promise<RegistryEntry> {
 		if (input.name !== undefined && input.name.includes("\0")) {
 			throw new OperationError(400, "invalid field: name must not contain NUL");
 		}
 		const resolved = await validateProjectPath(input.cwd);
 		if (resolved === null) throw new OperationError(400, `not a directory: ${input.cwd}`);
-		const entry = await this.#lifecycle.spawnHost({
-			cwd: resolved,
-			template: input.template,
-			name: input.name,
-		});
+		let entry: RegistryEntry;
+		try {
+			if (input.sessionFile !== undefined) {
+				await assertSessionInWorktree(resolved, input.sessionFile);
+			}
+			entry = await this.#lifecycle.spawnHost({
+				cwd: resolved,
+				template: input.template,
+				name: input.name,
+				resumeFile: input.sessionFile,
+			});
+		} catch (err) {
+			if (err instanceof SessionPickError) throw new OperationError(err.status, err.message);
+			throw err;
+		}
 		const projectId = await projectIdForCwd(this.#registry.projects(), resolved);
 		if (projectId !== undefined) this.#registry.update(entry.workspaceId, { projectId });
 		return this.#registry.get(entry.workspaceId) ?? entry;
@@ -364,9 +388,13 @@ export class FleetOperations {
 	 * (never the git guards, which reason about a fleet-local cwd). Anything
 	 * else is a worktree: the linked-worktree and clean-tree guards (403 not
 	 * linked / 409 dirty; never --force) run BEFORE any mutation, so a refusal
-	 * leaves the session and roster untouched. Then the session is detached,
-	 * stopped, git-removed (optionally `git branch -d`), and evicted only once
-	 * the removal succeeded. Transcripts live under the agent dir and survive.
+	 * leaves the sessions and roster untouched. Every row of the worktree's cwd
+	 * goes with it (several sessions may share one workspace): all are
+	 * detached and the other rows stopped, then `workspaceId` is stopped,
+	 * git-removed (optionally `git branch -d`), and evicted only once the
+	 * removal succeeded, and the other rows are evicted after it. A failed
+	 * removal leaves every row registered (asleep). Transcripts live under the
+	 * agent dir and survive.
 	 */
 	async deleteWorkspace(
 		workspaceId: string,
@@ -388,7 +416,13 @@ export class FleetOperations {
 		if (info.dirty) {
 			throw new OperationError(409, info.reason ?? `worktree has uncommitted changes: ${path}`);
 		}
+		const siblings = rowsOfCwd(this.#registry.list(), path)
+			.map((row) => row.workspaceId)
+			.filter((id) => id !== workspaceId);
 		this.#detach(workspaceId);
+		for (const id of siblings) this.#detach(id);
+		// No session may keep running in a directory about to be removed.
+		for (const id of siblings) await this.#lifecycle.stop(id);
 		let deleted: DeleteWorktreeResult;
 		try {
 			deleted = await this.#eviction.evictRow(workspaceId, () =>
@@ -400,6 +434,11 @@ export class FleetOperations {
 				500,
 				`delete worktree failed: ${err instanceof Error ? err.message : String(err)}`,
 			);
+		}
+		for (const id of siblings) {
+			if (this.#registry.get(id) === undefined) continue;
+			await this.#eviction.evictRow(id, async () => {});
+			this.#eventLog.add("info", "server", "removed", id);
 		}
 		this.#eventLog.add(
 			"info",

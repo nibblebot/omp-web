@@ -4,6 +4,7 @@ import { rosterSessions } from "./roster";
 const MIN = 60_000;
 const DIR = "/home/joshua/.omp/sessions/omp-web";
 const CWD = "/home/joshua/Repos/omp-web-worktrees/design-fixtures";
+const MAIN_CWD = "/home/joshua/Repos/omp-web";
 
 /**
  * A worktree's session list as the fleet answers it: a finished session, a failed
@@ -85,4 +86,68 @@ export function worktreeSessionsMax(now: number): SessionListEntry[] {
 		status: i % 9 === 4 ? "error" : "complete",
 		firstMessage: `Start of session ${200 - i}: ${TOPICS[(i + 3) % TOPICS.length]}.`,
 	}));
+}
+
+/**
+ * The omp-web main checkout's sessions, newest first: the research session dmn_a010
+ * runs, the one dmn_a001 runs, then older ones no process has open (one never
+ * titled, one empty). Its session list shows the two running ones and three recent.
+ */
+export function mainCheckoutSessions(now: number): SessionListEntry[] {
+	return [
+		{
+			path: `${DIR}/2026-10-09T09-05-31.jsonl`,
+			id: "sess_3a91c0de",
+			name: "DEMO: Compare tokenizer libraries",
+			cwd: MAIN_CWD,
+			modifiedAt: now - 6 * MIN,
+			messageCount: 31,
+		},
+		{
+			path: `${DIR}/2026-10-09T08-12-40.jsonl`,
+			id: "sess_1f0e22b7",
+			name: "DEMO: Bump SDK pins to 18.9",
+			cwd: MAIN_CWD,
+			modifiedAt: now - 12 * MIN,
+			messageCount: 48,
+		},
+		{
+			path: `${DIR}/2026-10-08T15-44-02.jsonl`,
+			id: "sess_6c2d18e0",
+			name: "DEMO: Audit release gate commands",
+			cwd: MAIN_CWD,
+			modifiedAt: now - 20 * 60 * MIN,
+			messageCount: 57,
+		},
+		{
+			path: `${DIR}/2026-10-07T10-30-11.jsonl`,
+			id: "sess_0b7f5e21",
+			cwd: MAIN_CWD,
+			modifiedAt: now - 2 * 24 * 60 * MIN,
+			messageCount: 6,
+		},
+		{
+			path: `${DIR}/2026-10-06T17-02-45.jsonl`,
+			id: "sess_9e4a3c70",
+			name: "DEMO: Profile roster frames at 300 rows",
+			cwd: MAIN_CWD,
+			modifiedAt: now - 3 * 24 * 60 * MIN,
+			messageCount: 88,
+		},
+		{
+			path: `${DIR}/2026-10-05T09-12-08.jsonl`,
+			id: "sess_00000001",
+			cwd: MAIN_CWD,
+			modifiedAt: now - 4 * 24 * 60 * MIN,
+			messageCount: 0,
+		},
+	];
+}
+
+/** What list_workspace_sessions answers for a roster story's workspace: the main checkout and the
+ *  design-fixtures worktree have sessions; every other workspace has none. */
+export function rosterWorkspaceSessions(workspaceId: string, now: number): SessionListEntry[] {
+	if (workspaceId === "dmn_a001") return mainCheckoutSessions(now);
+	if (workspaceId === "dmn_a002") return worktreeSessions(now);
+	return [];
 }

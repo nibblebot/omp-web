@@ -9,10 +9,10 @@ import {
 	type Component,
 } from "solid-js";
 import type { SessionListEntry } from "#lib/wire/protocol";
-import { requestWorkspaceSessions, resumeSession, state } from "../../../state";
+import { requestWorkspaceSessions, state } from "../../../state";
 import { openResumePicker } from "../../../store/resume";
 import { sessionRowFromListEntry } from "../../../store/session-list";
-import { reportError } from "../../../store/toasts";
+import { resumeFromEmptySession } from "../../../store/worktree-sessions";
 import { coarsePointer, enterSends } from "../../../prompt/enter-key";
 import { SessionPickerRow } from "../../sessions/SessionPickerRow";
 import { PackageIcon, WorktreeIcon } from "../../ui/icons";
@@ -146,9 +146,7 @@ export const EmptyTranscript: Component = () => {
 											row={row}
 											size="compact"
 											nowMs={nowMs()}
-											onChoose={() =>
-												resumeSession(state.currentWorkspaceId, row.file).catch(reportError)
-											}
+											onChoose={() => resumeFromEmptySession(row.file)}
 										/>
 									</li>
 								)}

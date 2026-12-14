@@ -72,6 +72,7 @@ describe("wireSession queue-staleness regression", () => {
 	test("a drained queue broadcasts state without waiting for a transcript event", () => {
 		const { broker, calls } = stubBroker();
 		const collab = createCollabSession({
+			sessionLocks: { change: (_target, run) => run() },
 			config: { idleTimeoutMs: 0 } as never,
 			agentDir: "",
 			authStorage: {} as never,
@@ -98,6 +99,7 @@ describe("wireSession queue-staleness regression", () => {
 	test("message_start no longer duplicates queue_update state refreshes", () => {
 		const { broker, calls } = stubBroker();
 		const collab = createCollabSession({
+			sessionLocks: { change: (_target, run) => run() },
 			config: { idleTimeoutMs: 0 } as never,
 			agentDir: "",
 			authStorage: {} as never,
@@ -135,6 +137,7 @@ describe("wireSession queue-staleness regression", () => {
 	test("agent-authored queued messages (advisor/prewalk) never broadcast", () => {
 		const { broker, calls } = stubBroker();
 		const collab = createCollabSession({
+			sessionLocks: { change: (_target, run) => run() },
 			config: { idleTimeoutMs: 0 } as never,
 			agentDir: "",
 			authStorage: {} as never,
@@ -170,6 +173,7 @@ describe("turn-end state broadcasts", () => {
 	test("an idle turn end broadcasts one state frame, not a second from an empty command drain", async () => {
 		const { broker, calls } = stubBroker();
 		const collab = createCollabSession({
+			sessionLocks: { change: (_target, run) => run() },
 			config: { idleTimeoutMs: 0 } as never,
 			agentDir: "",
 			authStorage: {} as never,
@@ -196,6 +200,7 @@ describe("turn-end state broadcasts", () => {
 	test("a loop that pauses inside a run broadcasts state too (tokens and cost change per loop)", async () => {
 		const { broker, calls } = stubBroker();
 		const collab = createCollabSession({
+			sessionLocks: { change: (_target, run) => run() },
 			config: { idleTimeoutMs: 0 } as never,
 			agentDir: "",
 			authStorage: {} as never,
@@ -228,6 +233,7 @@ describe("wireSession title propagation", () => {
 	test("an SDK auto-title broadcasts state so the main pane title follows", async () => {
 		const { broker, calls } = stubBroker();
 		const collab = createCollabSession({
+			sessionLocks: { change: (_target, run) => run() },
 			config: { idleTimeoutMs: 0 } as never,
 			agentDir: "",
 			authStorage: {} as never,
@@ -255,6 +261,7 @@ describe("collab port snapshot", () => {
 	test("welcome image stripping never reaches the live session entries", () => {
 		const { broker } = stubBroker();
 		const collab = createCollabSession({
+			sessionLocks: { change: (_target, run) => run() },
 			config: { idleTimeoutMs: 0 } as never,
 			agentDir: "",
 			authStorage: {} as never,
@@ -298,6 +305,7 @@ describe("collab port snapshot", () => {
 describe("collab_status frame relay lifecycle", () => {
 	const { broker } = stubBroker();
 	const collab = createCollabSession({
+		sessionLocks: { change: (_target, run) => run() },
 		config: { idleTimeoutMs: 0, collabMaxGuests: 4 } as never,
 		agentDir: "",
 		authStorage: {} as never,
@@ -359,6 +367,7 @@ describe("collab port guest controls", () => {
 	function portFor(session: object) {
 		const { broker } = stubBroker();
 		const collab = createCollabSession({
+			sessionLocks: { change: (_target, run) => run() },
 			config: { idleTimeoutMs: 0 } as never,
 			agentDir: "",
 			authStorage: {} as never,
@@ -460,6 +469,7 @@ describe("slash runtime MCP reauth wiring", () => {
 	function slashRuntimeFor(entry: Partial<SessionEntry>) {
 		const { broker } = stubBroker();
 		const collab = createCollabSession({
+			sessionLocks: { change: (_target, run) => run() },
 			config: { idleTimeoutMs: 0 } as never,
 			agentDir: "",
 			authStorage: {} as never,

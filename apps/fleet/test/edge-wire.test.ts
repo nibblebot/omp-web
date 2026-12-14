@@ -734,13 +734,137 @@ describe("fleet edge", () => {
 		}
 	});
 
-	test("spawn with a bad path answers an error frame", async () => {
+	test("spawn with a bad path answers a spawned frame carrying the error", async () => {
 		const browser = await openBrowser(server.port);
 		await browser.waitForFrame((f) => f.type === "roster", "roster");
-		await browser.send({ type: "spawn", cwd: join(tmp, "does-not-exist") });
-		const frame = await browser.waitForFrame((f) => f.type === "error", "spawn error");
-		if (frame.type !== "error") throw new Error("expected error");
+		await browser.send({ type: "spawn", id: "sp-bad-path", cwd: join(tmp, "does-not-exist") });
+		const frame = await browser.waitForFrame(
+			(f) => f.type === "spawned" && f.id === "sp-bad-path",
+			"spawned error",
+		);
+		if (frame.type !== "spawned") throw new Error("expected spawned");
+		expect(frame.workspaceId).toBeUndefined();
 		expect(frame.error).toContain("not a directory");
+		// The refusal rides the spawn's own answer, never a second generic error frame.
+		expect(browser.frames.some((f) => f.type === "error")).toBe(false);
+	});
+
+	test("spawn with a picked session file adds a second row on the cwd resuming it; an unlisted or already open pick is refused with no row", async () => {
+		const agentDir = tempDir("omp-web-edge-spawn-pick-agent-");
+		const savedEnv = {
+			PI_CODING_AGENT_DIR: process.env.PI_CODING_AGENT_DIR,
+			OMP_PROFILE: process.env.OMP_PROFILE,
+			PI_PROFILE: process.env.PI_PROFILE,
+		};
+		// listWorkspaceSessions resolves the agent dir from the SDK's process-level state.
+		setAgentDir(agentDir);
+		const sibling = server.registry.create({
+			name: "spawn-pick-sibling",
+			cwd: FAKE_CWD,
+			project: "fake-proj",
+			template: "local",
+			status: "asleep",
+		});
+		let created: string | undefined;
+		try {
+			const sessionDir = SessionManager.getDefaultSessionDir(
+				FAKE_CWD,
+				agentDir,
+				new FileSessionStorage(),
+			);
+			const picked = join(sessionDir, "spawn-picked.jsonl");
+			writeFileSync(
+				picked,
+				`${JSON.stringify({ type: "session", id: "spawn-picked", cwd: FAKE_CWD })}\n`,
+			);
+			const browser = await openBrowser(server.port);
+			const bystander = await openBrowser(server.port);
+			await browser.waitForFrame((f) => f.type === "roster", "roster");
+			await bystander.waitForFrame((f) => f.type === "roster", "bystander roster");
+			const before = server.registry.list().length;
+
+			// A file outside the cwd's session listing: refused, no row.
+			await browser.send({
+				type: "spawn",
+				id: "sp-unlisted",
+				cwd: FAKE_CWD,
+				sessionFile: "/etc/passwd",
+			});
+			const unlisted = await browser.waitForFrame(
+				(f) => f.type === "spawned" && f.id === "sp-unlisted",
+				"unlisted spawned",
+			);
+			expect(unlisted).toEqual({
+				type: "spawned",
+				id: "sp-unlisted",
+				error: "session file not in this worktree: /etc/passwd",
+			});
+			expect(server.registry.list()).toHaveLength(before);
+
+			// A listed file: a new row on the same cwd, resuming that file.
+			const inits = spawnInits.length;
+			await browser.send({ type: "spawn", id: "sp-picked", cwd: FAKE_CWD, sessionFile: picked });
+			const answer = await browser.waitForFrame(
+				(f) => f.type === "spawned" && f.id === "sp-picked",
+				"picked spawned",
+			);
+			if (answer.type !== "spawned") throw new Error("expected spawned");
+			expect(answer.error).toBeUndefined();
+			created = answer.workspaceId;
+			if (created === undefined) throw new Error("spawned carries no workspaceId");
+			expect(spawnInits.length).toBe(inits + 1);
+			expect(server.registry.list()).toHaveLength(before + 1);
+			const row = server.registry.get(created);
+			expect(row?.cwd).toBe(realpathSync(FAKE_CWD));
+			expect(row?.lastSessionFile).toBe(picked);
+			expect(row?.lastSessionPersisted).toBe(true);
+			expect(row?.status).not.toBe("asleep");
+
+			// The same pick again: already open in the live row, refused, no row.
+			await browser.send({ type: "spawn", id: "sp-open", cwd: FAKE_CWD, sessionFile: picked });
+			const open = await browser.waitForFrame(
+				(f) => f.type === "spawned" && f.id === "sp-open",
+				"already open spawned",
+			);
+			expect(open).toEqual({
+				type: "spawned",
+				id: "sp-open",
+				error: `session already open in ${created}: ${picked}`,
+			});
+			expect(server.registry.list()).toHaveLength(before + 1);
+
+			// Resuming it in an asleep sibling row of the cwd is refused the same way.
+			await browser.send({
+				type: "spawn_resume",
+				id: "sr-open",
+				workspaceId: sibling.workspaceId,
+				sessionFile: picked,
+			});
+			const refused = await browser.waitForFrame(
+				(f) => f.type === "error" && f.error.includes("already open"),
+				"already open spawn_resume error",
+			);
+			if (refused.type !== "error") throw new Error("expected error");
+			expect(refused.error).toBe(`session already open in ${created}: ${picked}`);
+			expect(server.registry.get(sibling.workspaceId)?.status).toBe("asleep");
+
+			// spawned is unicast: a second browser never sees it.
+			expect(bystander.frames.some((f) => f.type === "spawned")).toBe(false);
+			browser.close();
+			bystander.close();
+		} finally {
+			server.registry.remove(sibling.workspaceId);
+			if (created !== undefined) {
+				dropSession(created);
+				await server.lifecycle.stop(created);
+				server.registry.remove(created);
+			}
+			for (const [key, value] of Object.entries(savedEnv)) {
+				if (value === undefined) delete process.env[key];
+				else process.env[key] = value;
+			}
+			__resetDirsFromEnvForTests();
+		}
 	});
 
 	test("spawn passes the request to lifecycle.spawnHost and ignores unknown fields", async () => {

@@ -33,6 +33,7 @@ import type {
 	RosterEntry,
 	DaemonInfo,
 	SessionStatus,
+	SessionListEntry,
 	ImageArg,
 	ModelBrowserEntry,
 	ModelPresetDetail,
@@ -91,12 +92,14 @@ import {
 	type AuthStatus,
 } from "./store/auth";
 import { applySettingsModel, settingsAttached } from "./store/settings";
+import { groupWorkspaces, type WorkspaceGroups } from "./fleet-ui/workspace-sessions";
 import {
 	resetPendingSessionsFiles,
 	settleWorkspaceSessions,
 	settleFiles,
-	settleProjectWakes,
+	resetPendingSpawns,
 	settleSessions,
+	settleSpawned,
 	notifySession,
 	switchToSession,
 } from "./store/roster";
@@ -393,6 +396,25 @@ export const SIDEBAR_TITLE_FIRST_KEY = "omp.sidebarTitleFirst";
 
 /** localStorage key for the roster-sidebar "running only" filter ("true" when on). */
 export const SIDEBAR_RUNNING_ONLY_KEY = "omp.sidebarRunningOnly";
+
+/** localStorage key for the roster-sidebar workspaces whose session list is expanded (JSON array of primary row ids). */
+export const SIDEBAR_EXPANDED_WORKSPACES_KEY = "omp.sidebarExpandedWorkspaces";
+
+/** The saved expanded-workspace set; malformed or unavailable storage yields none expanded. */
+function readExpandedWorkspaces(): Record<string, true> {
+	if (typeof localStorage === "undefined") return {};
+	try {
+		const parsed: unknown = JSON.parse(
+			localStorage.getItem(SIDEBAR_EXPANDED_WORKSPACES_KEY) ?? "[]",
+		);
+		if (!Array.isArray(parsed)) return {};
+		const expanded: Record<string, true> = {};
+		for (const id of parsed) if (typeof id === "string") expanded[id] = true;
+		return expanded;
+	} catch {
+		return {};
+	}
+}
 
 /** localStorage key for the persisted Chat/Analysis top-level view. */
 const VIEW_KEY = "omp.view";
@@ -743,6 +765,14 @@ export const [state, setState] = createStore({
 	// the branch moves down beside the diffstat (persisted; default off).
 	sidebarTitleFirst:
 		typeof localStorage !== "undefined" && localStorage.getItem(SIDEBAR_TITLE_FIRST_KEY) === "true",
+	// Workspaces whose inline session list the user expanded (the row chevron),
+	// keyed by primary row id (persisted; toggleWorkspaceSessions writes it).
+	sidebarExpandedWorkspaces: readExpandedWorkspaces(),
+	// Newest sessions of each workspace whose inline session list is shown, keyed
+	// by primary row id (list_workspace_sessions at WORKSPACE_RECENT_SESSIONS;
+	// fetched only while a list is visible, see refreshWorkspaceRecentSessions).
+	// Fleet-scoped: survives session resets like sessionRoster.
+	workspaceRecentSessions: {} as Record<string, SessionListEntry[]>,
 	// Phase 12: GET /ctl/usage mirror; null means never fetched, [] means
 	// fetched but no reporting. Single-flight via usageLoading (refreshUsageReports).
 	usageReports: null as UsageReport[] | null,
@@ -1131,6 +1161,7 @@ function teardownSocket(ws: WebSocket, plan: ReconnectPlan, code?: number, reaso
 		rejectOutbound(new Error("Disconnected"));
 	}
 	resetPendingSessionsFiles();
+	resetPendingSpawns();
 	resetPendingProjects();
 	rejectPendingAttach(new Error("Disconnected"));
 	rejectPendingDaemons(new Error("Disconnected"));
@@ -1276,25 +1307,34 @@ function checkoutRank(d: RosterEntry): number {
 	return 0;
 }
 
-export function sessionsByProject(): { project: RegisteredProject; sessions: RosterEntry[] }[] {
-	const groups = state.registeredProjects.map((project) => ({
-		project,
-		sessions: [] as RosterEntry[],
-	}));
+/** One registered project as the sidebar shows it. */
+export interface ProjectSessions {
+	project: RegisteredProject;
+	/** Every row of the project: main checkout, worktrees by branch, then clones. */
+	sessions: RosterEntry[];
+	/** The project's workspaces (rows sharing a folder), grouped in roster order. */
+	workspaces: WorkspaceGroups<RosterEntry>;
+}
+
+export function sessionsByProject(): ProjectSessions[] {
+	const rowsByProject = state.registeredProjects.map(() => [] as RosterEntry[]);
 	const byProjectId = new Map(state.registeredProjects.map((p, i) => [p.projectId, i]));
 	for (const d of state.sessionRoster) {
 		const index = d.projectId !== undefined ? byProjectId.get(d.projectId) : undefined;
-		if (index !== undefined) groups[index].sessions.push(d);
+		if (index !== undefined) rowsByProject[index].push(d);
 	}
-	for (const g of groups) {
-		g.sessions.sort((a, b) => {
+	return state.registeredProjects.map((project, i) => {
+		const sessions = rowsByProject[i];
+		// Grouped before the sort: a workspace's primary is its first row in roster order.
+		const workspaces = groupWorkspaces(sessions);
+		sessions.sort((a, b) => {
 			const rank = checkoutRank(a) - checkoutRank(b);
 			if (rank !== 0) return rank;
 			if (checkoutRank(a) === 1) return (a.branch ?? "").localeCompare(b.branch ?? "");
 			return 0;
 		});
-	}
-	return groups;
+		return { project, sessions, workspaces };
+	});
 }
 
 /** Roster statuses that mean the session is definitively not serving a
@@ -1391,7 +1431,6 @@ export function applyRosterFrame(
 	idleBeforeSessionDies(sessions.find((d) => d.workspaceId === attachedId));
 	applyRoster(sessions, before, indexById);
 	if (!state.rosterLoaded) setState("rosterLoaded", true);
-	settleProjectWakes();
 	resumeRestartedSessions(sessions);
 	// Removed sessions never reuse ids, but don't let the set grow unbounded.
 	pruneUnread(new Set(sessions.map((d) => d.workspaceId)));
@@ -1833,6 +1872,11 @@ export function connect(): void {
 				// by workspaceId + effective limit, no session guards).
 				settleWorkspaceSessions(frame.workspaceId, frame.sessions, frame.limit);
 				break;
+			case "spawned":
+				// Unicast answer to spawn, settled by the command id it echoes. A refusal
+				// rejects the waiter; its caller reports it once.
+				settleSpawned(frame);
+				break;
 			case "daemons":
 				setState({
 					daemons: new Map(
@@ -1903,7 +1947,6 @@ export function connect(): void {
 					status: frame.status,
 					error: frame.error,
 				});
-				settleProjectWakes();
 				pushDebug(
 					frame.status === "error" || frame.error !== undefined ? "error" : "info",
 					"roster",

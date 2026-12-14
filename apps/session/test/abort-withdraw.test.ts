@@ -109,6 +109,7 @@ function setup(options: Options = {}) {
 		subagentSnapshots: new Map(),
 	} as unknown as SessionEntry;
 	const methods = createWebMethods({
+		sessionLocks: { change: (_target, run) => run() },
 		settings: Settings.isolated(),
 		authStorage: {} as never,
 		collab: {} as never,

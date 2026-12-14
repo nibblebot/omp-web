@@ -12,7 +12,6 @@ import {
 } from "solid-js";
 import { FleetSignInDialog } from "./components/app/FleetSignInDialog";
 import { Toasts } from "./components/app/Toasts";
-import { DeleteWorkspaceDialog } from "./components/fleet/workspaces/DeleteWorkspaceDialog";
 import { RemoveProjectDialog } from "./components/fleet/workspaces/RemoveProjectDialog";
 import { ExtensionUi } from "./components/requests/ExtensionUi";
 import { DangerConfirmDialog } from "./components/requests/DangerConfirmDialog";
@@ -88,6 +87,11 @@ const AdvisorSheet = lazyComponent(() =>
 );
 const UsageLimitsDialog = lazyComponent(() =>
 	import("./components/usage/UsageLimitsDialog").then((m) => m.UsageLimitsDialog),
+);
+const DeleteWorkspaceDialog = lazyComponent(() =>
+	import("./components/fleet/workspaces/DeleteWorkspaceDialog").then(
+		(m) => m.DeleteWorkspaceDialog,
+	),
 );
 
 /**
@@ -246,7 +250,15 @@ export const ModalHost: Component = () => {
 			<ExtensionUi placement="modal" />
 			<DownloadDialog />
 			<DangerConfirmDialog />
-			<DeleteWorkspaceDialog />
+			<Show when={state.deleteWorkspaceTarget !== null}>
+				<ErrorBoundary
+					fallback={(error) => (
+						<ModalFailure error={error} onClose={() => setState("deleteWorkspaceTarget", null)} />
+					)}
+				>
+					<DeleteWorkspaceDialog />
+				</ErrorBoundary>
+			</Show>
 			<RemoveProjectDialog />
 			<Toasts />
 		</>

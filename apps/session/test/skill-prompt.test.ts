@@ -69,6 +69,7 @@ function entryWith(session: AgentSession): SessionEntry {
 
 function collab() {
 	return createCollabSession({
+		sessionLocks: { change: (_target, run) => run() },
 		config: { idleTimeoutMs: 0 } as never,
 		agentDir: "",
 		authStorage: {} as never,

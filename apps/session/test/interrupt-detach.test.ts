@@ -103,6 +103,7 @@ function methodsWith() {
 	const ran: string[] = [];
 	const delivered: Array<{ text: string; images?: unknown }> = [];
 	const methods = createWebMethods({
+		sessionLocks: { change: (_target, run) => run() },
 		settings: {} as never,
 		authStorage: {} as never,
 		collab: {

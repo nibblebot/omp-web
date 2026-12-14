@@ -14,7 +14,7 @@
  *   GET  /ctl/themes                              -> ThemesPayload (built-ins + <config dir>/themes/*.json; re-read per request, never writes)
  *   GET  /ctl/usage[?background=1]                -> UsageReport[] (502 { error } on failure; background: periodic refresh, on-demand providers from cache)
  *   GET  /ctl/worktrees/:workspaceId/delete-info      -> worktree_delete_info payload
- *   POST /ctl/spawn    {cwd, template?, name?} -> RosterEntry
+ *   POST /ctl/spawn    {cwd, template?, name?, sessionFile?} -> RosterEntry (always a new row; sessionFile resumes that listed session: 400 not listed, 409 open in another row)
  *   POST /ctl/stop     {selector}                  → { stopped: string[] }
  *   POST /ctl/remove   {selector}                  → { removed: string[] }
  *   POST /ctl/prompt   {selector, text, waitMs?}   → PromptResult[] | { submitted: string[] }
@@ -79,7 +79,7 @@ import { PAIR_LOSS_GRACE_MS, REDIAL_GRACE_MS, Registry } from "./registry";
 import { matchSelector } from "./selectors";
 import { ProjectSync } from "./project-sync";
 import { SessionWaker } from "./session-waker";
-import { realpathOf } from "./worktrees";
+import { realpathOf, rowsOfCwd } from "./worktrees";
 import type { FanoutDeps } from "./fanout";
 import { fanOut } from "./fanout";
 import { FleetEdge, toRosterEntry, type BrowserAdmission } from "./edge";
@@ -1482,6 +1482,7 @@ class FleetServerImpl implements FleetServer {
 				cwd,
 				template: optionalString(body, "template"),
 				name: optionalString(body, "name"),
+				sessionFile: optionalString(body, "sessionFile"),
 			}),
 		);
 		return json(toRosterEntry(entry));
@@ -1548,10 +1549,15 @@ class FleetServerImpl implements FleetServer {
 	 * project lost `.git`, leaving the asleep linked worktree row stale. Mirror
 	 * #handleRemove's eviction: prune/drop + registry.remove (the roster
 	 * broadcast rides registry.onChange automatically), then announce ONE
-	 * worktree_removed toast when the row had a session and its folder is
+	 * worktree_removed toast when a row had a session and its folder is
 	 * gone (a `.git`-loss eviction leaves the folder, so it stays silent). Never fired for
 	 * UI-initiated delete_worktree/remove paths, which evict directly and must
 	 * not toast.
+	 *
+	 * A vanished folder takes every row of that cwd with it (several sessions
+	 * may share one workspace; none can keep running in a deleted directory),
+	 * under one toast. A `.git`-loss eviction stays per row: the sync reports
+	 * each row once it is asleep.
 	 */
 	async #onWorktreeVanished(entry: RegistryEntry): Promise<void> {
 		// A clone workspace's compute is provider-owned and its
@@ -1564,35 +1570,45 @@ class FleetServerImpl implements FleetServer {
 		// remove may have already evicted the entry (presence check below).
 		if (this.#evictingWorktrees.has(entry.workspaceId)) return;
 		if (!this.registry.get(entry.workspaceId)) return;
-		this.#evictingWorktrees.add(entry.workspaceId);
+		// The folder is still there when the row was evicted because its
+		// project lost `.git`; "removed on disk" would be false then.
+		const vanished = !existsSync(entry.cwd);
+		const rows = vanished
+			? rowsOfCwd(this.registry.list(), entry.cwd).filter(
+					(row) => !this.#evictingWorktrees.has(row.workspaceId),
+				)
+			: [entry];
+		// Claimed synchronously, so a sibling reported in the same pass is skipped.
+		for (const row of rows) this.#evictingWorktrees.add(row.workspaceId);
 		try {
-			// The folder is still there when the row was evicted because its
-			// project lost `.git`; "removed on disk" would be false then.
-			const vanished = !existsSync(entry.cwd);
-			await this.#evictRow(entry.workspaceId, async () => {});
-			this.eventLog.add(
-				"info",
-				"server",
-				vanished
-					? `worktree vanished on disk: ${entry.cwd}`
-					: `worktree of a project without .git removed: ${entry.cwd}`,
-				entry.workspaceId,
-			);
+			for (const row of rows) {
+				if (!this.registry.get(row.workspaceId)) continue;
+				await this.#evictRow(row.workspaceId, async () => {});
+				this.eventLog.add(
+					"info",
+					"server",
+					vanished
+						? `worktree vanished on disk: ${row.cwd}`
+						: `worktree of a project without .git removed: ${row.cwd}`,
+					row.workspaceId,
+				);
+			}
 			// `this.edge` is assigned AFTER the sync in the constructor,
 			// but this hook can only fire during git-state polling, which
 			// starts after the edge assignment, so optional chaining guards any
 			// earlier synchronous trigger regardless.
 			// A row that never ran has no transcript to lose, so its eviction
-			// stays silent; only a vanished row with a session gets the toast.
-			if (vanished && entry.lastSessionFile !== undefined) {
+			// stays silent; only a vanished workspace with a session gets the toast.
+			const announced = rows.find((row) => row.lastSessionFile !== undefined);
+			if (vanished && announced !== undefined) {
 				this.edge?.announceWorktreeRemoved({
-					workspaceId: entry.workspaceId,
-					name: entry.name,
-					cwd: entry.cwd,
+					workspaceId: announced.workspaceId,
+					name: announced.name,
+					cwd: announced.cwd,
 				});
 			}
 		} finally {
-			this.#evictingWorktrees.delete(entry.workspaceId);
+			for (const row of rows) this.#evictingWorktrees.delete(row.workspaceId);
 		}
 	}
 

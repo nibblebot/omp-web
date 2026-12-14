@@ -162,6 +162,7 @@ beforeAll(async () => {
 		})) as typeof sdk.createAgentSession);
 	try {
 		const collab = createCollabSession({
+			sessionLocks: { change: (_target, run) => run() },
 			config: { idleTimeoutMs: 0 } as never,
 			agentDir: cwd,
 			authStorage: {} as never,

@@ -17,6 +17,17 @@ import type { SessionActivity } from "../../../fleet-ui/session-activity";
 // and data-activity.
 // ---------------------------------------------------------------------------
 
+/** Signal tooltips (sessionActivity state → copy), shared by every row that shows
+ *  a signal. Only the four non-idle states render one: blocked → red dot,
+ *  in_progress → spinning green ring, unreviewed and unread → light blue dot. */
+export const ACTIVITY_TITLE: Record<SessionActivity, string> = {
+	in_progress: "in progress",
+	blocked: "blocked, waiting for your input",
+	unread: "unread, finished while viewing another session",
+	unreviewed: "done, not reviewed yet",
+	idle: "idle",
+};
+
 /** A roster status, or `waking`: the row was activated and its session is not ready yet (web-only, never on the wire). */
 export type RowSignalStatus = SessionStatus | "waking";
 

@@ -205,6 +205,7 @@ describe("transcript turn actions", () => {
 
 	test("rewindTurn reloads the transcript; findTurnEntry is read-only", () => {
 		const web = createWebMethods({
+			sessionLocks: { change: (_target, run) => run() },
 			settings: {} as never,
 			authStorage: {} as never,
 			collab: {} as never,

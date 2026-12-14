@@ -1325,7 +1325,12 @@ export type ClientCommand =
 	| { type: "daemon_stop"; id: string; projectDir: string; name: string; timeoutMs?: number }
 	| { type: "daemon_restart"; id: string; projectDir: string; name: string }
 	// --- Fleet edge (browser → omp-fleet only; a bare omp-session rejects these) ---
-	| { type: "spawn"; id: string; cwd: string; template?: string }
+	// Always adds a roster row (several rows may share one cwd: concurrent
+	// sessions in one workspace). `sessionFile` resumes that exact session file
+	// in the new row instead of starting a fresh session; the fleet edge
+	// validates it against the cwd's session listing and refuses, never boots
+	// fresh instead. Answered with a unicast `spawned` frame.
+	| { type: "spawn"; id: string; cwd: string; template?: string; sessionFile?: string }
 	// Resume this exact session file instead of the session's lastSessionFile;
 	// omitted = resume the last session (today's behavior). The fleet edge
 	// validates it against the session's worktree session listing.
@@ -2146,6 +2151,11 @@ export type ServerFrame =
 	// effective (clamped) row count so the client can route the answer to the
 	// request that asked for that size.
 	| { type: "workspace_sessions"; workspaceId: string; limit: number; sessions: SessionListEntry[] }
+	// Unicast answer to spawn; `id` echoes the command's. Exactly one of
+	// `workspaceId` (the row the spawn created, sent once the row exists, not
+	// when it is ready) or `error` (the spawn was refused or failed) is set.
+	// NOT ringed.
+	| { type: "spawned"; id: string; workspaceId?: string; error?: string }
 	// Unicast answer to list_files; `id` echoes the command's (see "sessions").
 	| { type: "files"; id?: string; files: string[] }
 	// Unicast: OAuth URL to open (during a login call).

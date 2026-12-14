@@ -10,6 +10,7 @@ import {
 	type Component,
 } from "solid-js";
 import type { RosterEntry, RegisteredProject } from "#lib/wire/protocol";
+import type { WorkspaceGroups } from "../../../fleet-ui/workspace-sessions";
 import {
 	projectRollup,
 	rollupSummary,
@@ -18,7 +19,7 @@ import {
 import { rowActivity } from "../../../fleet-ui/row-activity";
 import { isFeatureEnabled } from "../../../features/registry";
 import { afterMotion } from "../../../motion/presence";
-import { setState, state } from "../../../state";
+import { setState, state, type ProjectSessions } from "../../../state";
 import {
 	clearAllDeletePending,
 	clearDeletePending,
@@ -50,8 +51,12 @@ import { WorkspaceRow, menuOpenId, setMenuOpenId } from "./WorkspaceRow";
 // row signal in the corner column (fleet-ui/workspace-status.ts projectRollup,
 // RowSignal); on header hover the summary gives way to the "+" that opens
 // the New workspace popover (anchored to the "+") and the signal to the "⋯"
-// menu with Remove project. Rows are one per checkout (main checkout,
-// worktrees, clones). Per-group collapse state persists in localStorage. Row
+// menu with Remove project. Rows are one per workspace (main checkout,
+// worktrees, clones): several session processes on one folder render as one
+// row, its primary, with the others as items of its session list
+// (WorkspaceRow). A workspace counts once in the roll-up and stays under
+// "running only" while any of its processes runs. Per-group collapse state
+// persists in localStorage. Row
 // and project menus share the single module-level open-menu id
 // (WorkspaceRow.tsx). Each group renders its rows through RowMotion: a row
 // new to the roster enters, a row that left it stays rendered (inert) until
@@ -78,10 +83,7 @@ function readCollapsedGroups(): Set<string> {
 }
 
 /** Project-first group list as derived by the shell (sessionsByProject). */
-export type ProjectGroupsData = {
-	project: RegisteredProject;
-	sessions: RosterEntry[];
-}[];
+export type ProjectGroupsData = ProjectSessions[];
 
 /** Empty roster: the add hint, plus a no-provider notice when no model provider
  *  is configured (with a sign-in button while Provider Login is on). A failed
@@ -139,21 +141,28 @@ export const ProjectGroups: Component<{ groups: ProjectGroupsData }> = (props) =
 		if (expanding) syncProjects();
 	};
 
-	/** Rows the sidebar shows: all of them, or with "running only" on, those
-	 *  that are not asleep plus the pinned ones (the attached session and the
-	 *  target of a switch that is waking, attaching or failed, which the row's
-	 *  `selected` highlight follows). */
-	const shownRows = (sessions: RosterEntry[]): RosterEntry[] => {
-		if (!state.sidebarRunningOnly) return sessions;
+	/** Workspace rows the sidebar shows (one primary row per workspace, in
+	 *  sidebar order): all of them, or with "running only" on, those with a row
+	 *  that is not asleep or is pinned (the attached session and the target of a
+	 *  switch that is waking, attaching or failed, which the `selected`
+	 *  highlight follows). */
+	const shownRows = (
+		sessions: readonly RosterEntry[],
+		workspaces: WorkspaceGroups<RosterEntry>,
+	): RosterEntry[] => {
+		const primaries = sessions.filter((d) => workspaces.rowsOf.has(d.workspaceId));
+		if (!state.sidebarRunningOnly) return primaries;
 		const target = state.transcriptTarget;
 		const switching =
 			state.transcriptPhase === "waking" ||
 			state.transcriptPhase === "attaching" ||
 			state.transcriptPhase === "failed";
-		return sessions.filter((d) =>
-			shownWhenRunningOnly(
-				d.status,
-				d.workspaceId === state.currentWorkspaceId || (switching && d.workspaceId === target),
+		return primaries.filter((primary) =>
+			(workspaces.rowsOf.get(primary.workspaceId) ?? [primary]).some((d) =>
+				shownWhenRunningOnly(
+					d.status,
+					d.workspaceId === state.currentWorkspaceId || (switching && d.workspaceId === target),
+				),
 			),
 		);
 	};
@@ -161,17 +170,26 @@ export const ProjectGroups: Component<{ groups: ProjectGroupsData }> = (props) =
 	/** One registered-project group: collapsible header (folder icon, name, and a
 	 *  right tail: roll-up summary and signal while collapsed, the "+" New
 	 *  workspace trigger (git projects only) and the "⋯" menu carrying Remove
-	 *  project on header hover), then one row per checkout in sessionsByProject
+	 *  project on header hover), then one row per workspace in sessionsByProject
 	 *  order. */
-	const ProjectGroup: Component<{ project: RegisteredProject; sessions: RosterEntry[] }> = (
-		props,
-	) => {
+	const ProjectGroup: Component<{
+		project: RegisteredProject;
+		sessions: RosterEntry[];
+		workspaces: WorkspaceGroups<RosterEntry>;
+	}> = (props) => {
 		const gkey = `project:${props.project.projectId}`;
 		const open = () => !collapsedGroups().has(gkey);
-		/** One entry per checkout: its status and, for a ready one, its activity
-		 *  (the same derivation the row uses, so group and rows always agree). */
+		/** One entry per row: its status, its workspace and, for a ready one, its
+		 *  activity (the same derivation the row uses, so group and rows always
+		 *  agree). Workspaces count once. */
 		const rollup = createMemo(() =>
-			projectRollup(props.sessions.map((d) => ({ status: d.status, activity: rowActivity(d) }))),
+			projectRollup(
+				props.sessions.map((d) => ({
+					status: d.status,
+					activity: rowActivity(d),
+					workspace: props.workspaces.primaryOf.get(d.workspaceId),
+				})),
+			),
 		);
 		// Id-scoped read of the shared open-menu signal: the menu closes only
 		// when THIS project's key changes, so other groups' toggles don't
@@ -198,7 +216,7 @@ export const ProjectGroups: Component<{ groups: ProjectGroupsData }> = (props) =
 		);
 
 		// Rows the sidebar shows (shownRows). The roll-up above stays on every row.
-		const visibleSessions = createMemo(() => shownRows(props.sessions));
+		const visibleSessions = createMemo(() => shownRows(props.sessions, props.workspaces));
 
 		// Rendered rows: the live ones plus rows still playing their exit. Seeded
 		// from the first render, so page load never animates; a row enters only
@@ -380,6 +398,7 @@ export const ProjectGroups: Component<{ groups: ProjectGroupsData }> = (props) =
 								>
 									<WorkspaceRow
 										session={slot().item}
+										rows={props.workspaces.rowsOf.get(id)}
 										inProjectGroup
 										projectMissing={missing()}
 										projectGit={props.project.git !== false}
@@ -411,14 +430,20 @@ export const ProjectGroups: Component<{ groups: ProjectGroupsData }> = (props) =
 						if (!g) return false;
 						return (
 							!state.sidebarRunningOnly ||
-							shownRows(g.sessions).length > 0 ||
+							shownRows(g.sessions, g.workspaces).length > 0 ||
 							state.newWorkspaceProjectId === projectId ||
 							state.highlightProjectId === projectId
 						);
 					});
 					return (
 						<Show when={shown() && group()}>
-							{(g) => <ProjectGroup project={g().project} sessions={g().sessions} />}
+							{(g) => (
+								<ProjectGroup
+									project={g().project}
+									sessions={g().sessions}
+									workspaces={g().workspaces}
+								/>
+							)}
 						</Show>
 					);
 				}}

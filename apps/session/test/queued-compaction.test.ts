@@ -168,6 +168,7 @@ function harness(): Harness {
 	} as unknown as AgentSession;
 
 	const collab = createCollabSession({
+		sessionLocks: { change: (_target, run) => run() },
 		config: { idleTimeoutMs: 0 } as never,
 		agentDir: "",
 		authStorage: {} as never,
@@ -187,6 +188,7 @@ function harness(): Harness {
 	// The real event wiring: `agent_end` drains the command queue, as in production.
 	collab.wireSession(entry);
 	const { methods } = createWebMethods({
+		sessionLocks: { change: (_target, run) => run() },
 		settings: {} as never,
 		authStorage: {} as never,
 		collab,

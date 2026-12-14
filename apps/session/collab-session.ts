@@ -53,6 +53,7 @@ import { executeCompaction } from "./compaction-adapter";
 import { localHandoffBriefPath } from "./handoff-brief";
 import { awaitYield, compactionStillApplies } from "./queued-compaction";
 import { BOOT_HANDLE, type SessionEntry } from "./session-entry";
+import type { SessionLocks } from "./session-locks";
 import { transcriptHistoryFrames } from "./transcript-history";
 import {
 	broadcast,
@@ -87,6 +88,8 @@ export interface CollabSessionDeps {
 	modelRegistry: ModelRegistry;
 	settings: Settings;
 	broker: DaemonBroker;
+	/** Session-file locks; a builtin command (`/session delete`, `/move`) may move the live file. */
+	sessionLocks: Pick<SessionLocks, "change">;
 }
 
 /** Where a refused prompt goes back to (jx0b): a queued command keeps its place at the head. */
@@ -650,7 +653,8 @@ export function createCollabSession(deps: CollabSessionDeps): CollabSession {
 		origin: PromptOrigin = "direct",
 	): Promise<boolean> {
 		entry.activeCommand = text.startsWith("/") ? `/${text.slice(1).split(/\s/, 1)[0]}` : null;
-		const builtinResult = await executeAcpBuiltinSlashCommand(text, entry.slashRuntime)
+		const builtinResult = await deps.sessionLocks
+			.change(undefined, () => executeAcpBuiltinSlashCommand(text, entry.slashRuntime))
 			.catch((err: unknown) => {
 				if (queueBusyText(entry, text, images, err, origin)) return "queued" as const;
 				throw err;

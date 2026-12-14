@@ -61,7 +61,7 @@ export const EDGE_COMMAND_FIELDS: Record<string, Record<string, FieldRule>> = {
 	list_workspace_sessions: { workspaceId: required, limit: integer },
 	list_project_branches: { projectId: required, remote: optional },
 	sync_projects: {},
-	spawn: { cwd: required, template: optional },
+	spawn: { cwd: required, template: optional, sessionFile: optional },
 	spawn_resume: { workspaceId: required, sessionFile: optional },
 	stop: { workspaceId: required },
 	remove: { workspaceId: required },

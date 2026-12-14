@@ -50,8 +50,7 @@ import {
 	seqFrameMessage,
 } from "#lib/wire/browser-socket";
 import { parseClientCommand } from "#lib/wire/client-command";
-import { acquireFileLock, LockHeldError } from "#lib/platform/file-lock";
-import type { FileLock } from "#lib/platform/file-lock";
+import { LockHeldError } from "#lib/platform/file-lock";
 import { isLoopbackHost } from "#lib/platform/hosts";
 import { parseConfig, parseFleetStdin, type SessionConfig } from "./config";
 import {
@@ -84,6 +83,7 @@ import { retireComposerPrediction } from "./composer-methods";
 import { createWebMethods } from "./methods";
 import { BOOT_HANDLE, type SessionEntry } from "./session-entry";
 import { createSessionChangeGate } from "./session-change-gate";
+import { createSessionLocks } from "./session-locks";
 import { webSessionStats } from "./session-stats";
 import { unwatchSkills } from "./skill-methods";
 import { loginWithCallbacks } from "./login";
@@ -185,6 +185,20 @@ pinWebDefaults(settings);
 let readyAt: number | null = null;
 /** The single boot session; hello_ok's sessionFile comes from it. */
 let bootEntry: SessionEntry | null = null;
+/**
+ * Session-file locks (session-locks.ts): held on the live session file only.
+ * A live file another process locks can only come from a path that skipped the
+ * pre-switch claim; it is reported, never exited on.
+ */
+const sessionLocks = createSessionLocks({
+	holder: `omp-session ${config.name}`,
+	liveFile: () => bootEntry?.session.sessionFile,
+	onLiveFileHeld: (file, holderPid) => {
+		const message = `Session file ${file} is also open in another session process (pid ${holderPid}); close it there to avoid two writers on one transcript.`;
+		console.error(`omp-session: ${message}`);
+		if (bootEntry) notifyEvent(bootEntry, message, "warning");
+	},
+});
 /** omp-session version for hello_ok; read from package.json when resolvable, else "dev". */
 const version = await resolveVersion();
 
@@ -267,6 +281,7 @@ const collabSession = createCollabSession({
 	modelRegistry,
 	settings,
 	broker: daemonBroker,
+	sessionLocks,
 });
 /** Fleet lifecycle mirror for acknowledged session deletion (no-op unpaired).
  *  Reads the callback pair and tailer declared below only when a deletion
@@ -307,6 +322,7 @@ const {
 	cwd: config.cwd,
 	hasCallbackPair: () => fleetCallback !== null,
 	lifecycleMirror,
+	sessionLocks,
 });
 const sessionChangeGate = createSessionChangeGate(NOT_READY_GATED);
 setOnStreamsEmpty(() => {
@@ -708,9 +724,9 @@ async function handleCommand(cmd: ClientCommand): Promise<void> {
 				);
 				if (replacesSession) retireComposerPrediction(entry);
 				await sessionChangeGate.track(cmd.method, async () => {
-					const result =
+					const run = (): Promise<unknown> =>
 						cmd.method === "login"
-							? await loginWithCallbacks(entry, cmd.args?.[0] as string, authStorage, async () => {
+							? loginWithCallbacks(entry, cmd.args?.[0] as string, authStorage, async () => {
 									// As the SDK's login paths do (agent-session.ts refreshAfterLogin): online
 									// re-discovery of the stored credential's provider (device-login aliases can
 									// store under another id), scoped models, and a default model when the
@@ -718,7 +734,12 @@ async function handleCommand(cmd: ClientCommand): Promise<void> {
 									await entry.session.refreshAfterLogin(cmd.args?.[0] as string);
 									await daemonBroker.broadcastAvailableCommands(entry);
 								})
-							: await method(entry, cmd.args ?? [], cmd.streamId);
+							: method(entry, cmd.args ?? [], cmd.streamId);
+					// A transcript-replacing call may move the live session file; the
+					// locks follow it before the resync below.
+					const result = HISTORY_RELOAD[cmd.method]
+						? await sessionLocks.change(undefined, run)
+						: await run();
 					// Agent mesh peers read this session's agents from the transcript Main names.
 					if (replacesSession) followMainTranscript(entry);
 					// A settings write that changes the transcript (display.collapseCompacted) resyncs
@@ -1058,29 +1079,24 @@ function commandSeenRecently(id: string | undefined): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Session-file locking: a second omp-session on the same session file fails
-// loudly (exit OMP_SESSION_EXIT_SESSION_LOCKED, which spawners treat as
+// Session-file locking at boot: a second omp-session on the same session file
+// fails loudly (exit OMP_SESSION_EXIT_SESSION_LOCKED, which spawners treat as
 // deterministic: no retry) instead of racing the holder and clobbering state. The
 // --resume file is locked before the boot session exists; the live session
 // file is locked right after createSession (a no-op when it duplicates the
-// resume lock, or when the session is in-memory and has no file). All locks
-// are released in shutdown().
+// resume lock, or when the session is in-memory and has no file). From then on
+// the locks follow the live file (sessionLocks); shutdown() releases them all.
 // ---------------------------------------------------------------------------
 
-const sessionLocks: FileLock[] = [];
-const heldSessionLockPaths = new Set<string>();
-
 /**
- * Acquire a lock on `file` (path + ".lock") unless it is already held by this
- * process. A live holder exits with the documented "locked by another
- * omp-session" error; a signal racing boot takes the shutdown exit path.
+ * Lock `file` for the booting process. A live holder exits with the documented
+ * "locked by another omp-session" error; a signal racing boot takes the
+ * shutdown exit path.
  */
-function acquireSessionLock(file: string | undefined): void {
-	if (!file || heldSessionLockPaths.has(file)) return;
+function acquireBootSessionLock(file: string | undefined): void {
+	if (!file) return;
 	try {
-		const lock = acquireFileLock(`${file}.lock`, `omp-session ${config.name}`);
-		heldSessionLockPaths.add(file);
-		sessionLocks.push(lock);
+		sessionLocks.hold(file);
 	} catch (err) {
 		// A signal during boot runs shutdown() concurrently; that shutdown is
 		// the exit path, not this lock failure.
@@ -1116,7 +1132,7 @@ if (
 // spawner never resolves an endpoint (or dials) for a session that cannot
 // own its session. Only absolute paths are locked here; the live file
 // (which may be identical) is locked right after createSession below.
-if (config.resume && path.isAbsolute(config.resume)) acquireSessionLock(config.resume);
+if (config.resume && path.isAbsolute(config.resume)) acquireBootSessionLock(config.resume);
 
 // A fleet-managed session (--fleet-stdin, so callbackUrl is set) binds no
 // listener: the fleet reaches it only over the callback WebSocket. A bare
@@ -1322,11 +1338,12 @@ try {
 bootEntry = bootSession;
 // Lock the live session file (no-op when it duplicates the --resume lock, or
 // when the session is in-memory and sessionFile is undefined).
-acquireSessionLock(bootSession.session.sessionFile);
+acquireBootSessionLock(bootSession.session.sessionFile);
 // The SDK can fork a contested journal to a fresh sibling without ending the
-// agent turn. Keep host locks and fleet's mirrored sessionFile in step with it.
+// agent turn. Keep host locks and fleet's mirrored sessionFile in step with it:
+// the sibling is locked and the file it left is released.
 bootSession.session.sessionManager.onPersistenceNotice((notice) => {
-	acquireSessionLock(notice.to);
+	sessionLocks.settle();
 	followMainTranscript(bootSession);
 	notifyEvent(bootSession, `Session moved to ${notice.to} (${notice.reason})`, "warning");
 	void daemonBroker.broadcastState(bootSession).catch((error) => {
@@ -1351,6 +1368,10 @@ if (config.resume) {
 		);
 		await shutdown(OMP_SESSION_EXIT_RESUME_FAILED);
 	}
+	// The live file is the resumed one now: lock it (a no-op for an absolute
+	// --resume, locked before bind) and release the fresh boot file it replaced.
+	acquireBootSessionLock(bootEntry.session.sessionFile);
+	sessionLocks.settle();
 	followMainTranscript(bootEntry);
 	clearSubagents(bootEntry);
 	await daemonBroker.broadcastAvailableCommands(bootEntry);
@@ -1661,7 +1682,7 @@ async function shutdown(exitCode = 0): Promise<void> {
 		discardAllStagedExports();
 		// Release session-file locks before the SDK postmortem cleanup runs so a
 		// crash-free exit never leaves a live lock behind.
-		for (const lock of sessionLocks) lock.release();
+		sessionLocks.releaseAll();
 		// Run the SDK's registered postmortem cleanup callbacks (browser/pty/MCP
 		// teardown etc.) without exiting; the exit is ours below.
 		await postmortemCleanup().catch(() => {});

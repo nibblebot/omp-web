@@ -216,6 +216,7 @@ describe("Stop preserves the queue (abort row)", () => {
 			},
 		};
 		const methods = createWebMethods({
+			sessionLocks: { change: (_target, run) => run() },
 			settings: {} as never,
 			authStorage: {} as never,
 			collab: collab as never,
@@ -363,6 +364,7 @@ describe("session replacement drops the held queue", () => {
 
 	function webMethods() {
 		return createWebMethods({
+			sessionLocks: { change: (_target, run) => run() },
 			settings: {} as never,
 			authStorage: {} as never,
 			collab: { stopRoom: async () => {} } as never,

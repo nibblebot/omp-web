@@ -186,6 +186,7 @@ describe("guided goal guards", () => {
 describe("guidedGoal wire row", () => {
 	function methodsTable() {
 		return createWebMethods({
+			sessionLocks: { change: (_target, run) => run() },
 			settings: {} as never,
 			authStorage: {} as never,
 			collab: {} as never,

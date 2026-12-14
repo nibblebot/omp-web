@@ -164,6 +164,7 @@ function stubEntry(sessionId: string): {
 
 function methodsTable() {
 	return createWebMethods({
+		sessionLocks: { change: (_target, run) => run() },
 		settings: {} as never,
 		authStorage: {} as never,
 		collab: { stopRoom: async () => {}, abortSubagent: async () => {} } as never,

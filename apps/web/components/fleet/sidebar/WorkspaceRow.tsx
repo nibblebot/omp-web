@@ -1,24 +1,21 @@
 import { createMemo, createSignal, For, Show, type Component } from "solid-js";
 import type { RosterEntry, SessionStatus, LifecycleStage } from "#lib/wire/protocol";
-import { rowActivity } from "../../../fleet-ui/row-activity";
-import type { SessionActivity } from "../../../fleet-ui/session-activity";
+import { rowActivity, rowSelected } from "../../../fleet-ui/row-activity";
 import { canStartRow, sessionChip } from "../../../fleet-ui/workspace-status";
 import {
 	closeDrawers,
 	fetchCloneIntoProject,
 	openSessionDetails,
-	openWorktreeSessions,
 	sendWorktreeDeleteInfo,
 	setState,
 	spawnResume,
-	startWorkspaceNewSession,
 	state,
 	stopSessionById,
 	stopTurn,
 	wakeAndAttach,
 } from "../../../state";
 import { deletePendingIds } from "../../../store/projects";
-import { switchToSession } from "../../../store/roster";
+import { switchToSession, toggleWorkspaceSessions } from "../../../store/roster";
 import { PAUSED_TOOLTIP } from "../../app/ConnectionBar";
 import { pushToast, reportError } from "../../../store/toasts";
 import { isUserStopped } from "../../../store/user-stopped";
@@ -26,8 +23,16 @@ import { ConfirmButton } from "../../ui/ConfirmButton";
 import { KebabMenu } from "../../ui/KebabMenu";
 import { useClickableRow } from "../../ui/PickerRow";
 import { rowTitle } from "../../../fleet-ui/row-title";
-import { RowSignal } from "./RowSignal";
-import { activatingIds, beginActivating, endActivating } from "../../../store/worktree-sessions";
+import { ACTIVITY_TITLE, RowSignal } from "./RowSignal";
+import { WorkspaceSessionList } from "./WorkspaceSessionList";
+import {
+	activatingIds,
+	beginActivating,
+	endActivating,
+	newSessionStarts,
+	newWorkspaceSession,
+	openWorkspaceSession,
+} from "../../../store/worktree-sessions";
 import {
 	ArrowDownIcon,
 	ChevronDownIcon,
@@ -43,26 +48,38 @@ import {
 } from "../../ui/icons";
 
 // ---------------------------------------------------------------------------
-// One fleet-roster row, sized to its content. The top line holds the kind icon
-// and the branch (or detached sha) as the primary text, then on the right the
-// session chevron and "+" (new session), revealed on row hover/focus, and the
-// corner slot: the state signal (RowSignal: spinner or dot, nothing for an
-// idle ready row) that crossfades to the "⋯" actions menu on hover/focus
-// (details, Start/Restart, two-click stop, delete worktree; its tooltip names
-// the state). Under the top line, aligned with the branch text: the last
-// session's title (clamped to one line, or two with the sidebarSessionTitleLines
-// setting; a muted "New session" / "Untitled session" stands in when it has no
-// title: fleet-ui/row-title.ts), the clone profile chip, clone lifecycle
-// progress, and the git diffstat when there is one (muted on an asleep row). A
-// ready row carries a rail on its right edge instead of a dot. Ready rows attach
-// on click, asleep rows wake-then-attach. The group header names the project; the
-// full path lives in the hover tooltip. Touch keeps the chevron, "+" and "⋯"
-// visible at 44px. With the title-first setting (sidebarTitleFirst) the two
-// swap: the session title (or its muted placeholder) leads the top line, flush
-// left, and the kind icon + branch move in small gray text to the head of the
-// diffstat line. A row of a non-git project (a plain folder) has no branch, kind icon or
-// diffstat and always leads with the title; it offers every action but "Delete
-// worktree".
+// One workspace of the fleet roster, sized to its content: its primary row
+// (the first roster row on the workspace's folder; further session processes
+// there are secondary rows that show only as items of its session list). The
+// top line holds the kind icon and the branch (or detached sha) as the primary
+// text, then on the right the session chevron and "+" (new session), revealed
+// on row hover/focus, and the corner slot: the state signal (RowSignal: spinner
+// or dot, nothing for an idle ready row) that crossfades to the "⋯" actions
+// menu on hover/focus (details, Start/Restart, two-click stop, delete worktree;
+// its tooltip names the state). Under the top line, flush left with the kind
+// icon: the last session's title (clamped to one line, or two with the
+// sidebarSessionTitleLines setting; a muted "New session" / "Untitled session"
+// stands in when it has no title: fleet-ui/row-title.ts), the clone profile
+// chip, clone lifecycle progress, and the git diffstat when there is one (muted
+// on an asleep row). A ready row carries a rail on its right edge instead of a
+// dot. Ready rows attach on click, asleep rows wake-then-attach. The group
+// header names the project; the full path lives in the hover tooltip. Touch
+// keeps the chevron, "+" and "⋯" visible at 44px. With the title-first setting
+// (sidebarTitleFirst) the two swap: the session title (or its muted
+// placeholder) leads the top line, flush left, and the kind icon + branch move
+// in small gray text to the head of the diffstat line. A row of a non-git
+// project (a plain folder) has no branch, kind icon or diffstat and always
+// leads with the title; it offers every action but "Delete worktree".
+//
+// The chevron shows or hides the workspace's session list
+// (WorkspaceSessionList) under the row, persisted per workspace; the list also
+// shows, whatever the chevron says, while two or more of the workspace's
+// session processes run. While the list shows, the row is its header: the
+// items carry the session titles and state signals, so the row drops its title
+// line and its signal and leads with the branch (a plain folder with its
+// name); branch, diffstat, chevron, "+" and "⋯" stay. "+" never replaces a
+// running session: it reuses an empty one, wakes an asleep row, or starts
+// another session process on the folder (store/worktree-sessions.ts).
 // ---------------------------------------------------------------------------
 
 /** Roster entries may carry a template name, the last-session title, and
@@ -87,17 +104,6 @@ export type DetailedRosterEntry = RosterEntry & {
 		linesAdded?: number;
 		linesDeleted?: number;
 	};
-};
-
-/** Signal tooltips (sessionActivity state → copy). Only the four non-idle
- *  states render a signal: blocked → red dot, in_progress → spinning green
- *  ring, unreviewed and unread → light blue dot. Idle renders nothing. */
-const ACTIVITY_TITLE: Record<SessionActivity, string> = {
-	in_progress: "in progress",
-	blocked: "blocked, waiting for your input",
-	unread: "unread, finished while viewing another session",
-	unreviewed: "done, not reviewed yet",
-	idle: "idle",
 };
 
 const STATUS_TITLE: Record<SessionStatus, string> = {
@@ -139,6 +145,10 @@ export const WorkspaceRow: Component<{
 	/** The project is a git repository. `false` marks a plain folder project
 	 *  (RegisteredProject.git === false); absent reads as git. */
 	projectGit?: boolean;
+	/** Every roster row of the workspace in roster order, `session` (its primary
+	 *  row) first; absent = the row alone. Secondary rows show only as items of
+	 *  the session list. */
+	rows?: readonly RosterEntry[];
 }> = (props) => {
 	const d = () => props.session as DetailedRosterEntry;
 	// Row actions go to the fleet, not to the attached session: only a dropped
@@ -151,7 +161,10 @@ export const WorkspaceRow: Component<{
 	// row. Each derived memo re-runs when the module signal changes but only
 	// notifies the row when ITS OWN membership flips, so one row's menu-open
 	// wake no longer re-renders the whole roster.
-	const activating = createMemo(() => activatingIds().has(d().workspaceId));
+	/** A wake, attach or "+" new session of the row (or, "+", of its workspace) is in flight. */
+	const activating = createMemo(
+		() => activatingIds().has(d().workspaceId) || newSessionStarts().has(d().workspaceId),
+	);
 	/** The delete was submitted; the row dims now and collapses when the roster drops it. */
 	const deleting = createMemo(() => deletePendingIds().has(d().workspaceId));
 	const menuOpen = createMemo(() => menuOpenId() === d().workspaceId);
@@ -159,10 +172,20 @@ export const WorkspaceRow: Component<{
 	const title = createMemo(() => rowTitle(d()), undefined, {
 		equals: (a, b) => a.text === b.text && a.placeholder === b.placeholder,
 	});
+	/** The workspace's rows, primary first. */
+	const rows = (): readonly RosterEntry[] => props.rows ?? [props.session];
+	/** Rows whose session process is not asleep. Two or more force the session list open. */
+	const liveCount = createMemo(() => rows().filter((row) => row.status !== "asleep").length);
+	const expanded = () => state.sidebarExpandedWorkspaces[d().workspaceId] === true;
+	/** The list shows even when collapsed while 2+ processes run: running sessions are never hidden. */
+	const listForced = () => liveCount() >= 2;
+	/** The inline session list shows: the row is its header. */
+	const header = createMemo(() => listForced() || expanded());
 	/** The title leads the top line (the branch moves to the diffstat line) for a
 	 *  non-git row, and for a git row with the title-first setting, placeholder
-	 *  titles included so every row keeps one layout. */
-	const titleOnTop = () => nonGit() || state.sidebarTitleFirst;
+	 *  titles included so every row keeps one layout. A header row has no title
+	 *  line: its list items carry the titles. */
+	const titleOnTop = () => !header() && (nonGit() || state.sidebarTitleFirst);
 
 	// Worktree sessions belong to a main checkout and read as branches, not
 	// dirs. The branch (or name fallback) becomes the title and the project
@@ -229,17 +252,10 @@ export const WorkspaceRow: Component<{
 		return isClone() && st !== undefined && st !== "ready" ? st : undefined;
 	};
 	const isAttached = () => d().workspaceId === state.currentWorkspaceId;
-	/** Selected row: the switch target while its switch is waking/attaching or failed (the
-	 *  old session is still attached underneath a failed one, so currentWorkspaceId alone
-	 *  would snap the highlight back); otherwise the attached session. A superseded or
-	 *  cancelled switch clears the target and the highlight returns to the attached row. */
-	const selected = createMemo(() => {
-		const phase = state.transcriptPhase;
-		const target = state.transcriptTarget;
-		if (target !== null && (phase === "waking" || phase === "attaching" || phase === "failed"))
-			return target === d().workspaceId;
-		return isAttached();
-	});
+	/** Selected row: the switch target while its switch is in flight or failed, else the attached session (rowSelected). */
+	const selected = createMemo(() => rowSelected(d().workspaceId));
+	/** Some row of the workspace is ready: a header row keeps the ready rail for its workspace. */
+	const anyReady = createMemo(() => rows().some((row) => row.status === "ready"));
 	/** Activity for THIS row (blocked, in progress, unreviewed, unread, idle),
 	 *  shared with the collapsed group summary through rowActivity so the two
 	 *  always agree. Git dirtiness deliberately does NOT feed it; uncommitted
@@ -305,9 +321,9 @@ export const WorkspaceRow: Component<{
 	// title line included) resumes the session's current session: a ready session
 	// process attaches; a stopped (asleep) one wakes then attaches (switchToSession
 	// covers both, and owns the transcript phase). The whole card is the resume
-	// target, leaving no dead space. The row highlights at once (switch-target.ts);
-	// the pane follows when the switch settles. The chevron opens the worktree's
-	// session dialog (sessionsToggleClick below).
+	// target, leaving no dead space. The row highlights at once (rowSelected);
+	// the pane follows when the switch settles. The chevron shows or hides the
+	// workspace's session list (sessionsToggleClick below).
 	const rowClick = () => {
 		if (activating() || deleting()) return;
 		// A pick changes the main pane: a drawer sidebar gets out of the way now
@@ -329,6 +345,13 @@ export const WorkspaceRow: Component<{
 		)
 			return;
 		const id = session.workspaceId;
+		const file = session.lastSessionFile;
+		if (session.status === "asleep" && rows().length > 1 && file !== undefined) {
+			// Another session process of the workspace may have this session open:
+			// attach that one instead of waking a second process on it.
+			void openWorkspaceSession(id, file);
+			return;
+		}
 		// Asleep rows keep the waking pulse until the switch settles.
 		if (session.status === "asleep") beginActivating(id);
 		void switchToSession(id).finally(() => endActivating(id));
@@ -344,30 +367,26 @@ export const WorkspaceRow: Component<{
 		activateRow(id, () => spawnResume(id));
 	};
 
-	/** The chevron: opens this worktree's session dialog. */
+	/** The chevron: shows or hides the workspace's session list. */
 	const sessionsToggleClick = () => {
-		if (activating()) return;
-		const session = d();
-		if (session.status !== "ready" && session.status !== "asleep") return;
-		// The kebab menu closes so the two popups never stack; the card's
+		// The kebab menu closes so a list never opens under it; the card's
 		// resume handler is suppressed by the chevron's stopPropagation.
 		setMenuOpenId(null);
-		openWorktreeSessions(session.workspaceId);
+		toggleWorkspaceSessions(d().workspaceId);
 	};
 
-	/** The "+" under the session chevron: start a fresh session in this
-	 *  worktree (asleep rows wake first). The row pulses until it settles. */
+	/** The "+" beside the session chevron: start a fresh session in this
+	 *  workspace without replacing a running one (newWorkspaceSession picks the
+	 *  row, or starts another session process); this row pulses and the session
+	 *  list leads with the new session until it settles. */
 	const newSessionClick = () => {
 		if (activating()) return;
 		if (paused()) {
 			pushToast(PAUSED_TOOLTIP.reconnecting);
 			return;
 		}
-		closeDrawers();
 		setMenuOpenId(null);
-		const id = d().workspaceId;
-		beginActivating(id);
-		void startWorkspaceNewSession(id).finally(() => endActivating(id));
+		void newWorkspaceSession(d().workspaceId);
 	};
 
 	const doStop = () => {
@@ -382,7 +401,7 @@ export const WorkspaceRow: Component<{
 				data-roster-item
 				aria-busy={deleting() ? "true" : undefined}
 				classList={{
-					active: selected() || activating(),
+					active: (!header() && selected()) || activating(),
 					clickable: clickable() && !activating(),
 					"roster-row--deleting": deleting(),
 					"roster-row--worktree": isWorktree(),
@@ -390,9 +409,11 @@ export const WorkspaceRow: Component<{
 					"roster-row--clone": isClone(),
 					"roster-row--title-first": titleOnTop(),
 					// Ready rows wear the right-edge rail; asleep ones dim their title
-					// (until a wake is in flight).
-					"roster-row--ready": d().status === "ready",
-					"roster-row--asleep": d().status === "asleep" && !activating(),
+					// (until a wake is in flight). A header row speaks for its whole
+					// workspace: the rail while any row is ready, dimmed while all sleep.
+					"roster-row--ready": header() ? anyReady() : d().status === "ready",
+					"roster-row--asleep":
+						(header() ? liveCount() === 0 : d().status === "asleep") && !activating(),
 				}}
 				{...useClickableRow(rowClick, clickable())}
 				title={
@@ -406,7 +427,12 @@ export const WorkspaceRow: Component<{
 				<div class="sidebar-row-main">
 					<div class="sidebar-row-top">
 						<span class="sidebar-row-title roster-row-title" title={d().cwd}>
-							<Show when={titleOnTop()} fallback={branchLabel()}>
+							<Show
+								when={titleOnTop()}
+								fallback={
+									nonGit() ? <span class="roster-row-branch">{d().name}</span> : branchLabel()
+								}
+							>
 								<span
 									class="roster-row-session"
 									classList={{
@@ -419,22 +445,29 @@ export const WorkspaceRow: Component<{
 								</span>
 							</Show>
 						</span>
-						{/* Session chevron and "+" (clickable rows only), beside the
-						    corner on the top line. Hidden at rest; row hover/focus (or an
-						    open menu) reveals them with the "⋯" (always visible on
-						    touch). The chevron opens this worktree's session dialog; the
-						    "+" starts a fresh session in this worktree. */}
-						<Show when={clickable()}>
+						{/* Session chevron and "+" (clickable rows and session-list
+						    headers), beside the corner on the top line. Hidden at rest;
+						    row hover/focus (or an open menu) reveals them with the "⋯"
+						    (always visible on touch). The chevron shows or hides the
+						    workspace's session list (held open while 2+ of its sessions
+						    run); the "+" starts a fresh session in this workspace. */}
+						<Show when={clickable() || (header() && !blocked() && !deleting())}>
 							<span class="roster-row-actions">
 								<button
 									type="button"
 									class="roster-session-toggle"
-									aria-haspopup="dialog"
-									aria-label="Switch session"
-									title="Switch session"
+									aria-expanded={header()}
+									aria-label={header() ? "Hide sessions" : "Show sessions"}
+									title={
+										listForced()
+											? "Sessions stay listed while more than one is running"
+											: header()
+												? "Hide sessions"
+												: "Show sessions"
+									}
+									disabled={listForced()}
 									onClick={(e) => {
-										// The card's resume must NOT fire when opening the
-										// dialog.
+										// The card's resume must NOT fire as well.
 										e.stopPropagation();
 										sessionsToggleClick();
 									}}
@@ -473,7 +506,10 @@ export const WorkspaceRow: Component<{
 								role="status"
 								aria-label={`${statusLabel()}. ${chip().title}`}
 							>
-								<RowSignal status={waking() ? "waking" : d().status} activity={activityDot()} />
+								{/* A session-list header leaves the signals to its items. */}
+								<Show when={!header()}>
+									<RowSignal status={waking() ? "waking" : d().status} activity={activityDot()} />
+								</Show>
 							</span>
 							<KebabMenu
 								label="Row actions"
@@ -641,12 +677,13 @@ export const WorkspaceRow: Component<{
 					{/* The last session's title (the real title probed by the fleet
 					    edge from the session file's JSONL title slot, or the "New
 					    session" / "Untitled session" placeholder, muted), under the
-					    top line and aligned with the branch text. Part of the card
+					    top line, flush left with the kind icon. Part of the card
 					    (click resumes). Clamped to one line, or two with the setting
 					    on, taking only the lines it needs; the tooltip carries the
 					    full string. The title-first layout and non-git rows put it on
-					    the top line instead. */}
-					<Show when={!titleOnTop()}>
+					    the top line instead; a session-list header has none (its items
+					    carry the titles). */}
+					<Show when={!titleOnTop() && !header()}>
 						<div
 							class="roster-session-title"
 							classList={{
@@ -760,6 +797,9 @@ export const WorkspaceRow: Component<{
 					</Show>
 				</div>
 			</div>
+			<Show when={header() && !deleting()}>
+				<WorkspaceSessionList rows={rows()} label={nonGit() ? d().name : primaryText()} />
+			</Show>
 		</>
 	);
 };

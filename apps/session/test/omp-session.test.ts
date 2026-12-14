@@ -28,10 +28,12 @@ import {
 	type StdoutContractLine,
 } from "#lib/wire/protocol";
 import { cleanupTempDirs, tempDir } from "#lib/testkit/temp-dir.testkit";
+import { acquireFileLock } from "#lib/platform/file-lock";
 import { MAX_COMMAND_BYTES } from "#lib/wire/command-limits";
 import {
 	openBrowserSocket,
 	openRawBrowserSocket,
+	type BrowserSocketClient,
 	type WireFrame,
 } from "./browser-socket-client.testkit";
 
@@ -1736,6 +1738,136 @@ test("SDK persistence relocation updates live state and locks its new journal", 
 		await proc.cleanup();
 	}
 }, 60_000);
+
+// ---------------------------------------------------------------------------
+// Runtime session changes: the lock follows the live session file, so several
+// session processes can share one session dir without two of them writing one
+// transcript, and a file a process left is free for the next one.
+// ---------------------------------------------------------------------------
+
+/** Write a one-message session journal recorded under `cwd`; returns its path. */
+async function writeSessionJournal(cwd: string, name: string): Promise<string> {
+	const file = path.join(cwd, name);
+	const at = new Date().toISOString();
+	await writeFile(
+		file,
+		[
+			JSON.stringify({ type: "session", version: 3, id: crypto.randomUUID(), timestamp: at, cwd }),
+			JSON.stringify({
+				type: "message",
+				id: "m0",
+				parentId: null,
+				timestamp: at,
+				message: { role: "user", content: [{ type: "text", text: name }] },
+			}),
+		].join("\n") + "\n",
+	);
+	return file;
+}
+
+/** The pid stamped into `file`'s session lock, or null when no lock file exists. */
+function lockHolderPid(file: string): number | null {
+	if (!existsSync(`${file}.lock`)) return null;
+	const lock: unknown = JSON.parse(readFileSync(`${file}.lock`, "utf8"));
+	if (typeof lock !== "object" || lock === null || !("pid" in lock) || typeof lock.pid !== "number")
+		throw new Error(`malformed session lock at ${file}.lock`);
+	return lock.pid;
+}
+
+/** The session file a fresh attach reports as live. */
+async function liveSessionFile(port: number): Promise<unknown> {
+	const socket = await openBrowserSocket(`http://127.0.0.1:${port}`);
+	try {
+		return (await waitForFrame(socket.frames, "hello_ok", 10_000, "hello_ok")).sessionFile;
+	} finally {
+		socket.close();
+	}
+}
+
+/** Send one call and wait for its call_result. */
+async function callSession(
+	socket: BrowserSocketClient,
+	id: string,
+	method: string,
+	args: unknown[],
+): Promise<Frame> {
+	await socket.command({ type: "call", id, method, args });
+	return waitFor(
+		() => socket.frames.find((frame) => frame.type === "call_result" && frame.id === id) ?? null,
+		15_000,
+		`${method} result`,
+	);
+}
+
+test("a switch onto a session file another live process holds is refused and the session stays on its own file", async () => {
+	const dir = tempDir("omp-session-switch-locked-");
+	const own = await writeSessionJournal(dir, "own.jsonl");
+	const other = await writeSessionJournal(dir, "other.jsonl");
+	const proc = await spawnSession({ args: ["--resume", own], env: { OMP_SESSION_CWD: dir } });
+	running.push(proc);
+	// This test process is the other live holder of `other`.
+	const otherLock = acquireFileLock(`${other}.lock`, "another session process");
+	const socket = await openBrowserSocket(`http://127.0.0.1:${proc.port}`);
+	try {
+		await waitForFrame(socket.frames, "ready", 15_000, "ready");
+		const refused = await callSession(socket, "switch-locked", "switchSession", [other]);
+		expect(refused.ok).toBe(false);
+		expect(refused.error).toContain("already open in another session process");
+		expect(refused.error).toContain(`pid ${process.pid}`);
+		expect(await liveSessionFile(proc.port)).toBe(own);
+		expect(lockHolderPid(own)).toBe(proc.child.pid);
+		expect(lockHolderPid(other)).toBe(process.pid);
+
+		// Once the other holder lets go, the same switch goes through.
+		otherLock.release();
+		const switched = await callSession(socket, "switch-free", "switchSession", [other]);
+		expect(switched.ok).toBe(true);
+		expect(await liveSessionFile(proc.port)).toBe(other);
+	} finally {
+		otherLock.release();
+		socket.close();
+		await proc.cleanup();
+	}
+}, 60_000);
+
+test("the session lock follows switchSession and newSession: the file left behind is free", async () => {
+	const dir = tempDir("omp-session-lock-follows-");
+	const first = await writeSessionJournal(dir, "first.jsonl");
+	const second = await writeSessionJournal(dir, "second.jsonl");
+	const proc = await spawnSession({ args: ["--resume", first], env: { OMP_SESSION_CWD: dir } });
+	running.push(proc);
+	const socket = await openBrowserSocket(`http://127.0.0.1:${proc.port}`);
+	try {
+		await waitForFrame(socket.frames, "ready", 15_000, "ready");
+		expect(lockHolderPid(first)).toBe(proc.child.pid);
+
+		const switched = await callSession(socket, "switch", "switchSession", [second]);
+		expect(switched.ok).toBe(true);
+		expect(await liveSessionFile(proc.port)).toBe(second);
+		expect(lockHolderPid(second)).toBe(proc.child.pid);
+		expect(lockHolderPid(first)).toBeNull();
+
+		const created = await callSession(socket, "new", "newSession", []);
+		expect(created.ok).toBe(true);
+		const fresh = await liveSessionFile(proc.port);
+		if (typeof fresh !== "string") throw new Error("newSession left no live session file");
+		expect(fresh).not.toBe(second);
+		expect(lockHolderPid(fresh)).toBe(proc.child.pid);
+		expect(lockHolderPid(second)).toBeNull();
+
+		// The file this process left resumes in another session process.
+		const next = await spawnSession({ args: ["--resume", first], env: { OMP_SESSION_CWD: dir } });
+		running.push(next);
+		expect(lockHolderPid(first)).toBe(next.child.pid);
+		await next.cleanup();
+
+		await proc.cleanup();
+		expect(lockHolderPid(fresh)).toBeNull();
+	} finally {
+		socket.close();
+		await proc.cleanup();
+	}
+}, 90_000);
 
 test("a loopback dial from a foreign browser page closes 4403; loopback and header-less dials are accepted", async () => {
 	// Loopback is exempt from the token, and a WebSocket dial is not CORS-gated,

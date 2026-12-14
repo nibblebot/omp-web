@@ -42,4 +42,6 @@ id=$(printf '%s' "$entry" | jq -r .entry.workspaceId)
 omp-web prompt "$id" --file task.md
 ```
 
+`spawn` always starts a new session, even on a directory that already has one: several sessions can run in one workspace (a project's main checkout or a linked worktree), each on its own session file. `rm-worktree` stops and removes every session on that worktree, then removes it (it must be a clean linked worktree; transcripts are kept).
+
 `relay` serves collab rooms on its own port (`ws://<host>:<port>`). A session hosts a room through it when `collab.relayUrl` names that URL; `--port` has no default.

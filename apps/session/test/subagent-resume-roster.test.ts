@@ -87,6 +87,7 @@ function fixture(): FixtureSession {
 
 function methods() {
 	return createWebMethods({
+		sessionLocks: { change: (_target, run) => run() },
 		settings: {} as never,
 		authStorage: {} as never,
 		collab: {} as never,

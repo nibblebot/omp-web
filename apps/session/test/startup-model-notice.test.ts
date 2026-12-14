@@ -40,6 +40,7 @@ async function bootWith(modelFallbackMessage: string | undefined) {
 	})) as never);
 	try {
 		const collab = createCollabSession({
+			sessionLocks: { change: (_target, run) => run() },
 			config: { idleTimeoutMs: 0 } as never,
 			agentDir: dir,
 			authStorage: {} as never,

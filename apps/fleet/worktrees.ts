@@ -38,6 +38,7 @@ import {
 import type { GitRunner, WorktreeBlock } from "./discovery";
 import type { Registry, RegistryEntry } from "./registry";
 import type { WorkspaceLifecycle } from "./workspace-lifecycle";
+import { listWorkspaceSessions } from "./workspace-sessions";
 
 /** Map a repo realpath + worktree name to its managed path under workspaceDir. */
 export function managedWorktreePath(
@@ -70,6 +71,80 @@ export function realpathOf(p: string, memo?: Map<string, string>): string {
 export function isPathUnder(candidate: string, root: string): boolean {
 	if (candidate === root) return true;
 	return candidate.startsWith(root.endsWith(sep) ? root : root + sep);
+}
+
+/**
+ * The non-clone rows on `cwd` (realpath-compared), in registry order. Several
+ * rows may share one cwd (concurrent sessions in one workspace); the first is
+ * the workspace's primary row. Clones are single-row and never match.
+ */
+export function rowsOfCwd(
+	rows: readonly RegistryEntry[],
+	cwd: string,
+	memo?: Map<string, string>,
+): RegistryEntry[] {
+	if (cwd === "") return [];
+	const resolved = realpathOf(cwd, memo);
+	return rows.filter(
+		(entry) =>
+			entry.cwd !== "" &&
+			entry.workspace?.kind !== "clone" &&
+			realpathOf(entry.cwd, memo) === resolved,
+	);
+}
+
+/**
+ * A picked session file was refused: `status` 400 when it is not in the cwd's
+ * session listing, 409 when another live row of the cwd has it open.
+ */
+export class SessionPickError extends Error {
+	constructor(
+		readonly status: 400 | 409,
+		message: string,
+	) {
+		super(message);
+	}
+}
+
+/**
+ * Refuse a picked session file that is not in `cwd`'s session listing (the
+ * whole listing, never a page of it): an arbitrary path never reaches resume.
+ */
+export async function assertSessionInWorktree(cwd: string, sessionFile: string): Promise<void> {
+	const listed = await listWorkspaceSessions(cwd, Number.POSITIVE_INFINITY);
+	const resolved = realpathOf(sessionFile);
+	if (!listed.some((session) => realpathOf(session.path) === resolved)) {
+		throw new SessionPickError(400, `session file not in this worktree: ${sessionFile}`);
+	}
+}
+
+/**
+ * Refuse a picked session file that a row of the same cwd other than
+ * `exceptWorkspaceId` has open: that row is not asleep and the file is its
+ * lastSessionFile. Two processes on one transcript is what the session-file
+ * lock forbids; this refuses the pick before a process is launched. Callers
+ * run it after their last await so no row can take the file in between.
+ */
+export function assertSessionNotOpen(
+	rows: readonly RegistryEntry[],
+	cwd: string,
+	sessionFile: string,
+	exceptWorkspaceId?: string,
+): void {
+	const resolved = realpathOf(sessionFile);
+	const holder = rowsOfCwd(rows, cwd).find(
+		(entry) =>
+			entry.workspaceId !== exceptWorkspaceId &&
+			entry.status !== "asleep" &&
+			entry.lastSessionFile !== undefined &&
+			realpathOf(entry.lastSessionFile) === resolved,
+	);
+	if (holder !== undefined) {
+		throw new SessionPickError(
+			409,
+			`session already open in ${holder.workspaceId}: ${sessionFile}`,
+		);
+	}
 }
 
 /** `refs/heads/x` → "x"; absent (detached or bare) → undefined. */
@@ -749,6 +824,7 @@ export async function registerProjectMainEntry(
 ): Promise<RegistryEntry> {
 	// Dedup: an entry already mapped to this repo's realpath IS the default
 	// workspace; reuse it, never create a second row for the same checkout.
+	// Rows may share a cwd: the first in registry order is the primary by design.
 	const existing = registry
 		.list()
 		.find((entry) => realpathOf(entry.cwd, opts.realpaths) === project.path);

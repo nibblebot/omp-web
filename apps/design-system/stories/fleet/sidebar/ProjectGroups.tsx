@@ -4,7 +4,7 @@ import {
 	ProjectGroups,
 	type ProjectGroupsData,
 } from "../../../../web/components/fleet/sidebar/ProjectGroups";
-import { rosterEntry, rosterSidebarGroups } from "../../../fixtures/roster";
+import { projectGroup, rosterEntry, rosterSidebarGroups } from "../../../fixtures/roster";
 import { seedRosterFleet } from "../../../fixtures/roster-seed";
 import { defineStory } from "../../../registry";
 
@@ -31,35 +31,41 @@ const inList = (groups: ProjectGroupsData) => (
 
 /** Nothing live: two asleep worktrees. */
 const allAsleep: ProjectGroupsData = [
-	{ project, sessions: [rosterEntry.asleep, rosterEntry.registeredWorktree] },
+	projectGroup(project, [rosterEntry.asleep, rosterEntry.registeredWorktree]),
 ];
 
 /** 3 of 5 live; the main checkout is mid-turn (dmn_a001), so the corner shows the spinner. */
 const mixedWorking: ProjectGroupsData = [
-	{
-		project,
-		sessions: [
-			rosterEntry.main,
-			rosterEntry.cloneLocal,
-			rosterEntry.worktree,
-			rosterEntry.asleep,
-			rosterEntry.registeredWorktree,
-		],
-	},
+	projectGroup(project, [
+		rosterEntry.main,
+		rosterEntry.cloneLocal,
+		rosterEntry.worktree,
+		rosterEntry.asleep,
+		rosterEntry.registeredWorktree,
+	]),
+];
+
+/** The main checkout runs two sessions: one workspace, counted once (`3/5`), its list held open when expanded. */
+const sharedCheckout: ProjectGroupsData = [
+	projectGroup(project, [
+		rosterEntry.main,
+		rosterEntry.mainResearch,
+		rosterEntry.cloneLocal,
+		rosterEntry.worktree,
+		rosterEntry.asleep,
+		rosterEntry.registeredWorktree,
+	]),
 ];
 
 /** 2 of 5 live; one of them waits on an extension dialog (dmn_c002), so the corner shows the red dot. */
 const mixedBlocked: ProjectGroupsData = [
-	{
-		project,
-		sessions: [
-			rosterEntry.blocked,
-			rosterEntry.cloneLocal,
-			rosterEntry.asleep,
-			asleepWorktree(1),
-			asleepWorktree(2),
-		],
-	},
+	projectGroup(project, [
+		rosterEntry.blocked,
+		rosterEntry.cloneLocal,
+		rosterEntry.asleep,
+		asleepWorktree(1),
+		asleepWorktree(2),
+	]),
 ];
 
 export default defineStory({
@@ -96,6 +102,18 @@ export default defineStory({
 				"Rail mark and `3/5` beside the spinner of the working row; the tooltip lists every state.",
 			seed: () => collapse(project.projectId),
 			render: () => inList(mixedWorking),
+		},
+		{
+			name: "Several sessions in one checkout",
+			description:
+				"The main checkout runs two session processes: one row, its session list open under it with both running sessions, then the recent ones. Collapsed, the group counts the checkout once.",
+			render: () => inList(sharedCheckout),
+		},
+		{
+			name: "Collapsed, several sessions in one checkout",
+			description: "Rail mark and `3/5`: the checkout's two sessions count as one workspace.",
+			seed: () => collapse(project.projectId),
+			render: () => inList(sharedCheckout),
 		},
 		{
 			name: "Collapsed, mixed with blocked dot",

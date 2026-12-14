@@ -117,7 +117,7 @@ import {
 } from "./session-credential";
 import { readProviderLogTail, readSessionLogTail } from "./session-log";
 import { fillTemplate, shellQuote } from "./spawn-parse";
-import { realpathOf } from "./worktrees";
+import { assertSessionNotOpen, rowsOfCwd } from "./worktrees";
 import {
 	deriveWorkspaceBranch,
 	PrepareWorkspaceError,
@@ -2736,14 +2736,22 @@ export class WorkspaceLifecycle {
 	 * `reuse`: the fleet's own create/start paths pass it so a row the sync
 	 * registered for this checkout meanwhile is woken instead of duplicated (an
 	 * asleep or errored row restarts; a live one is returned as is). Without it a
-	 * spawn always adds a row: several sessions per folder stay a deliberate
-	 * CLI/`/ctl/spawn` capability.
+	 * spawn always adds a row: several sessions per folder (concurrent sessions
+	 * in one workspace) are a deliberate capability of `spawn` and `/ctl/spawn`.
+	 *
+	 * `resumeFile` (never combined with `reuse`): the new row resumes that exact
+	 * session file with a strict `--resume` and records it as its
+	 * lastSessionFile, so restarts and later wakes resume it too. The caller
+	 * validates it against the cwd's session listing first; this refuses it
+	 * (SessionPickError 409, before any row exists) when another live row of
+	 * the cwd has it open.
 	 */
 	async spawnHost(init: {
 		cwd: string;
 		template?: string;
 		name?: string;
 		reuse?: boolean;
+		resumeFile?: string;
 	}): Promise<RegistryEntry> {
 		const registry = this.#deps.registry;
 		const project = basename(init.cwd);
@@ -2753,15 +2761,8 @@ export class WorkspaceLifecycle {
 		if (init.reuse) {
 			// After the last await: the sync's own lookup + create is synchronous,
 			// so no row can slip in between this lookup and the create below.
-			const resolved = realpathOf(init.cwd);
-			const existing = registry
-				.list()
-				.find(
-					(entry) =>
-						entry.cwd !== "" &&
-						entry.workspace?.kind !== "clone" &&
-						realpathOf(entry.cwd) === resolved,
-				);
+			// The first row of the cwd in registry order is its primary row.
+			const existing = rowsOfCwd(registry.list(), init.cwd)[0];
 			if (existing !== undefined) {
 				if (existing.status === "asleep" || existing.status === "error") {
 					await this.#ensureHostRunning(existing);
@@ -2769,15 +2770,30 @@ export class WorkspaceLifecycle {
 				return registry.get(existing.workspaceId) ?? existing;
 			}
 		}
+		// After the last await, like the reuse lookup: no row can open the file
+		// between this check and the create below.
+		if (init.resumeFile !== undefined) {
+			assertSessionNotOpen(registry.list(), init.cwd, init.resumeFile);
+		}
 		const entry = registry.create({
 			name: init.name ?? project,
 			cwd: init.cwd,
 			project,
 			...(worktreeOf !== undefined ? { worktreeOf } : {}),
 			template: templateName,
+			// A listed session file is on disk: later relaunches resume it strictly.
+			...(init.resumeFile !== undefined
+				? { lastSessionFile: init.resumeFile, lastSessionPersisted: true as const }
+				: {}),
 		});
 		await this.#serialized(entry.workspaceId, () =>
-			this.#startHost(entry, template, { resume: false }),
+			this.#startHost(
+				entry,
+				template,
+				init.resumeFile !== undefined
+					? { resume: true, resumeFile: init.resumeFile }
+					: { resume: false },
+			),
 		);
 		this.#deps.onSpawned?.(entry.workspaceId);
 		return registry.get(entry.workspaceId) ?? entry;

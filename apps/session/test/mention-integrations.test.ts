@@ -12,6 +12,7 @@ import type { SessionEntry } from "../session-entry";
 
 function webMethods() {
 	return createWebMethods({
+		sessionLocks: { change: (_target, run) => run() },
 		settings: {} as never,
 		authStorage: {} as never,
 		collab: {} as never,

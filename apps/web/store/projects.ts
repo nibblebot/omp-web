@@ -188,6 +188,18 @@ export function stopSessionById(workspaceId: string): void {
 	} satisfies ClientCommand).catch(reportCommandFailure);
 }
 
+/** Stop a session AND drop its row from the roster (the `remove` command): the stop
+ *  control of a workspace's secondary session. Transcripts stay, so the session
+ *  remains in the workspace's list as a recent one. */
+export function removeSessionById(workspaceId: string): void {
+	if (refuseIfDisconnected()) return;
+	void sendCommand({
+		type: "remove",
+		id: crypto.randomUUID(),
+		workspaceId,
+	} satisfies ClientCommand).catch(reportCommandFailure);
+}
+
 /** Sessions whose restart stop is in flight; each is woken once the roster shows it asleep. */
 const restartAwaitingAsleep = new Set<string>();
 

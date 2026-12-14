@@ -1,4 +1,4 @@
-import { createEffect, onCleanup, Show, type Component } from "solid-js";
+import { createEffect, createMemo, onCleanup, Show, type Component } from "solid-js";
 import { sessionsByProject, setSidebarRunningOnly, setSidebarVisible, state } from "../../../state";
 import { openOverlayLayer } from "../../../store/overlay-history";
 import { syncProjects } from "../../../store/projects";
@@ -16,8 +16,8 @@ import { SidebarUsage } from "./SidebarUsage";
 // group rendering (ProjectGroups) under the shared SidebarHeader (wordmark,
 // the running-only filter toggle that hides asleep rows and projects with no
 // running row, collapse toggle).
-// Each registered project is one group: its rows are the checkouts (main checkout,
-// worktrees, clones). The group header carries a "+" (New workspace popover) and a
+// Each registered project is one group: its rows are the workspaces (main checkout,
+// worktrees, clones), each with its session list when shown. The group header carries a "+" (New workspace popover) and a
 // remove-project action, both shown on header hover. Rows without a registered
 // projectId are not shown. The list ends with an "Add project" row (opens the Add
 // project dialog). Row interactions live in
@@ -29,10 +29,13 @@ import { SidebarUsage } from "./SidebarUsage";
 // ---------------------------------------------------------------------------
 
 export const FleetSidebar: Component = () => {
-	/** One group per registered project, in registry order (zero-session projects included). */
-	const groups = () => sessionsByProject();
-	// Roster rows (`data-roster-item`: project toggles and workspace rows) share
-	// one tab stop; arrows, Home and End move between them (listbox-style).
+	/** One group per registered project, in registry order (zero-session projects
+	 *  included), with its workspace grouping: built once per roster change and
+	 *  shared by every reader. */
+	const groups = createMemo(() => sessionsByProject());
+	// Roster rows (`data-roster-item`: project toggles, workspace rows and the
+	// items of their session lists) share one tab stop; arrows, Home and End move
+	// between them (listbox-style). Session list items mount with tabindex -1.
 	let roster!: HTMLDivElement;
 	let rosterActive = 0;
 	const rosterItems = () => Array.from(roster.querySelectorAll<HTMLElement>("[data-roster-item]"));
@@ -44,6 +47,8 @@ export const FleetSidebar: Component = () => {
 	createEffect(() => {
 		groups();
 		void state.sidebarRunningOnly;
+		// A session list opening or closing adds or removes roster items.
+		for (const id in state.sidebarExpandedWorkspaces) void state.sidebarExpandedWorkspaces[id];
 		queueMicrotask(syncRosterStop);
 	});
 	const onRosterFocusIn = (e: FocusEvent) => {

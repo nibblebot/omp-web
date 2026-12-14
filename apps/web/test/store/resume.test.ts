@@ -384,8 +384,13 @@ describe("owner resolution when resuming", () => {
 		expect(resumeError()).toBeNull();
 	});
 
-	test("two sessions on one folder keep the explicit choice and wake nothing", async () => {
-		setState({ sessionRoster: [entry("d-1", "/work/other"), entry("d-2", "/work/other")] });
+	test("two workspaces on one folder keep the explicit choice and wake nothing", async () => {
+		setState({
+			sessionRoster: [
+				entry("d-1", "/work/other", { projectId: "p1" }),
+				entry("d-2", "/work/other", { projectId: "p2" }),
+			],
+		});
 		await resolveUnique("/work/other");
 		expect(resumeError()).toBe(
 			"Select the owning profile/workspace/directory in the roster before resuming this session.",
@@ -393,7 +398,23 @@ describe("owner resolution when resuming", () => {
 		expect(posted.filter((c) => c.type === "spawn_resume")).toEqual([]);
 	});
 
-	test("a registered project with no session is started, then resumes once its session is ready", async () => {
+	test("several sessions of one workspace resume through the primary row", async () => {
+		setState({
+			sessionRoster: [
+				entry("d-app", "/work/app", { status: "ready" }),
+				entry("d-1", "/work/other", { projectId: "p1" }),
+				entry("d-2", "/work/other", { projectId: "p1" }),
+			],
+		});
+		void resolveUnique("/work/other");
+		await flushMicrotasks();
+		expect(resumeError()).toBeNull();
+		expect(posted.filter((c) => c.type === "spawn_resume")).toEqual([
+			expect.objectContaining({ workspaceId: "d-1", sessionFile }),
+		]);
+	});
+
+	test("a registered project with no session starts a row on that session, then attaches it", async () => {
 		setState({
 			sessionRoster: [entry("d-app", "/work/app", { status: "ready" })],
 			registeredProjects: [project("p1", "/work/other")],
@@ -401,35 +422,36 @@ describe("owner resolution when resuming", () => {
 		void resolveUnique("/work/other");
 		await flushMicrotasks();
 		expect(resumeError()).toBeNull();
-		expect(posted.filter((c) => c.type === "spawn")).toEqual([
-			expect.objectContaining({ cwd: "/work/other" }),
-		]);
+		const spawn = posted.filter((c) => c.type === "spawn");
+		expect(spawn).toEqual([expect.objectContaining({ cwd: "/work/other", sessionFile })]);
 		expect(posted.filter((c) => c.type === "attach")).toEqual([]);
+		if (spawn[0]?.type !== "spawn") throw new Error("expected a spawn command");
 
-		dispatch({
-			type: "roster",
-			entries: [
-				entry("d-app", "/work/app", { status: "ready" }),
-				entry("d-new", "/work/other", { status: "spawning" }),
-			],
-		});
-		await flushMicrotasks();
-		expect(posted.filter((c) => c.type === "attach")).toEqual([]);
-
-		dispatch({
-			type: "roster",
-			entries: [
-				entry("d-app", "/work/app", { status: "ready" }),
-				entry("d-new", "/work/other", { status: "ready" }),
-			],
-		});
+		// The answer names the new row as soon as it exists; the attach follows at once.
+		dispatch({ type: "spawned", id: spawn[0].id, workspaceId: "d-new" });
 		await flushMicrotasks();
 		const attach = posted.filter((c) => c.type === "attach").at(-1);
 		expect(attach).toEqual(expect.objectContaining({ workspaceId: "d-new" }));
+		// The row resumes the file itself: no session switch afterwards.
 		if (attach?.type !== "attach") throw new Error("expected an attach command");
 		dispatch({ type: "attach_result", id: attach.id, ok: true, workspaceId: "d-new" });
 		await flushMicrotasks();
-		expect(calls("switchSession").at(-1)?.args).toEqual([sessionFile]);
+		expect(calls("switchSession")).toEqual([]);
+	});
+
+	test("a refused spawn shows the fleet's reason and attaches nothing", async () => {
+		setState({
+			sessionRoster: [entry("d-app", "/work/app", { status: "ready" })],
+			registeredProjects: [project("p1", "/work/other")],
+		});
+		const outcome = resolveUnique("/work/other");
+		await flushMicrotasks();
+		const spawn = posted.find((c) => c.type === "spawn");
+		if (spawn?.type !== "spawn") throw new Error("expected a spawn command");
+		dispatch({ type: "spawned", id: spawn.id, error: "session file is not in this folder" });
+		await outcome;
+		expect(resumeError()).toBe("session file is not in this folder");
+		expect(posted.filter((c) => c.type === "attach")).toEqual([]);
 	});
 
 	test("with no session attached it refuses at once instead of parking the call until it times out (Open in Chat)", async () => {

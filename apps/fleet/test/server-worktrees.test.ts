@@ -278,6 +278,34 @@ describe("worktree lifecycle routes", () => {
 		);
 	});
 
+	test("DELETE of a worktree with a second session on it stops and evicts both rows", async () => {
+		const res = await postJson(server.port, `/ctl/projects/${project.projectId}/worktrees`, {
+			name: "Shared",
+		});
+		expect(res.status).toBe(201);
+		const created = (await res.json()) as { entry: RegistryEntry };
+		const primary = created.entry;
+		// A second, running session in the same worktree (spawn always adds a row).
+		const spawned = await postJson(server.port, "/ctl/spawn", { cwd: primary.cwd });
+		expect(spawned.status).toBe(200);
+		const secondary = (await spawned.json()) as RegistryEntry;
+		expect(secondary.workspaceId).not.toBe(primary.workspaceId);
+		expect(server.registry.get(secondary.workspaceId)?.status).not.toBe("asleep");
+
+		const del = await fetch(
+			`http://127.0.0.1:${server.port}/ctl/worktrees/${primary.workspaceId}`,
+			{
+				method: "DELETE",
+			},
+		);
+		expect(del.status).toBe(200);
+		const body = (await del.json()) as { removed?: string };
+		expect(body.removed).toBe(primary.workspaceId);
+		expect(server.registry.get(primary.workspaceId)).toBeUndefined();
+		expect(server.registry.get(secondary.workspaceId)).toBeUndefined();
+		expect(existsSync(primary.cwd)).toBe(false);
+	});
+
 	test("DELETE refuses a dirty worktree with 409 and an error envelope", async () => {
 		const res = await postJson(server.port, `/ctl/projects/${project.projectId}/worktrees`, {
 			name: "Dirty",
@@ -624,6 +652,46 @@ describe("worktree lifecycle routes", () => {
 			);
 			expect(server.registry.get(entry.workspaceId)).toBeUndefined();
 			expect(browser.frames.filter((f) => f.type === "worktree_removed")).toHaveLength(0);
+			browser.close();
+		},
+		{ timeout: 20_000 },
+	);
+
+	test(
+		"a vanished worktree with two sessions on it evicts both rows under one worktree_removed frame",
+		async () => {
+			const res = await postJson(server.port, `/ctl/projects/${project.projectId}/worktrees`, {
+				name: "Vanishing Shared",
+			});
+			expect(res.status).toBe(201);
+			const created = (await res.json()) as { entry: RegistryEntry };
+			const primary = created.entry;
+			const sessionFile = join(tmp, "vanishing-shared-session.jsonl");
+			writeFileSync(
+				sessionFile,
+				`${JSON.stringify({ type: "session", id: "s2", cwd: primary.cwd })}\n`,
+			);
+			server.registry.update(primary.workspaceId, { lastSessionFile: sessionFile });
+			// A second, running session in the same worktree.
+			const spawned = await postJson(server.port, "/ctl/spawn", { cwd: primary.cwd });
+			expect(spawned.status).toBe(200);
+			const secondary = (await spawned.json()) as RegistryEntry;
+			const browser = await openBrowser(server.port);
+			rmSync(primary.cwd, { recursive: true, force: true });
+
+			const frame = await browser.waitForFrame(
+				(f) => f.type === "worktree_removed",
+				"worktree_removed frame",
+				15_000,
+			);
+			expect(frame).toMatchObject({ workspaceId: primary.workspaceId, path: primary.cwd });
+			await waitFor(
+				() => server.registry.get(secondary.workspaceId) === undefined,
+				5000,
+				"secondary row evicted",
+			);
+			expect(server.registry.get(primary.workspaceId)).toBeUndefined();
+			expect(browser.frames.filter((f) => f.type === "worktree_removed")).toHaveLength(1);
 			browser.close();
 		},
 		{ timeout: 20_000 },

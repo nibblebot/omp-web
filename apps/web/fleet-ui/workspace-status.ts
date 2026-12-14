@@ -109,10 +109,14 @@ export function workspaceName(d: Pick<RosterEntry, "branch" | "name">): string {
 }
 
 /** What one row contributes to a project roll-up: its roster status and, for a
- *  ready row, its session activity (`rowActivity`). */
+ *  ready row, its session activity (`rowActivity`). Rows sharing a `workspace`
+ *  key (several sessions of one workspace) count as one workspace in the
+ *  counts, which take its liveliest row's status; every row still feeds the
+ *  signal. A row without the key is a workspace of its own. */
 export interface RollupRow {
 	status: SessionStatus;
 	activity?: SessionActivity | null;
+	workspace?: string;
 }
 
 /** The single row signal a collapsed project shows in the row-corner column
@@ -169,10 +173,19 @@ function signalKind(row: RollupRow): SignalKind | null {
 	}
 }
 
+/** How a workspace with several rows counts: its liveliest row's status wins. */
+function countRank(status: SessionStatus): number {
+	if (status === "ready") return 0;
+	if (STARTING_STATUSES[status] === true) return 1;
+	if (status === "reconnecting") return 2;
+	if (status === "error") return 3;
+	return 4;
+}
+
 /**
- * Collapsed-project roll-up: the live/total counts, the single most urgent row
- * signal (SIGNAL_ORDER) and the full breakdown ("2 ready (1 blocked, 1
- * working) · 1 asleep"). An empty project has total 0, no signal and the
+ * Collapsed-project roll-up: the live/total workspace counts, the single most
+ * urgent row signal (SIGNAL_ORDER) and the full breakdown ("2 ready (1 blocked,
+ * 1 working) · 1 asleep"). An empty project has total 0, no signal and the
  * breakdown "No workspaces".
  */
 export function projectRollup(rows: ReadonlyArray<RollupRow>): ProjectRollup {
@@ -184,17 +197,29 @@ export function projectRollup(rows: ReadonlyArray<RollupRow>): ProjectRollup {
 	/** Ready rows per activity kind (the parenthesised detail after "ready"). */
 	const readyKinds: Partial<Record<SignalKind, number>> = {};
 	let best: { rank: number; row: RollupRow } | null = null;
+	/** The counted status of each keyed workspace; unkeyed rows count alone. */
+	const workspaces = new Map<string, SessionStatus>();
+	const counted: SessionStatus[] = [];
 	for (const row of rows) {
-		if (row.status === "ready") live++;
-		else if (STARTING_STATUSES[row.status] === true) starting++;
-		else if (row.status === "reconnecting") reconnecting++;
-		else if (row.status === "error") crashed++;
-		else asleep++;
+		if (row.workspace === undefined) counted.push(row.status);
+		else {
+			const prev = workspaces.get(row.workspace);
+			if (prev === undefined || countRank(row.status) < countRank(prev))
+				workspaces.set(row.workspace, row.status);
+		}
 		const kind = signalKind(row);
 		if (kind === null) continue;
 		if (row.status === "ready") readyKinds[kind] = (readyKinds[kind] ?? 0) + 1;
 		const rank = SIGNAL_ORDER.indexOf(kind);
 		if (best === null || rank < best.rank) best = { rank, row };
+	}
+	counted.push(...workspaces.values());
+	for (const status of counted) {
+		if (status === "ready") live++;
+		else if (STARTING_STATUSES[status] === true) starting++;
+		else if (status === "reconnecting") reconnecting++;
+		else if (status === "error") crashed++;
+		else asleep++;
 	}
 	const readyDetail = (["blocked", "working", "unreviewed", "unread"] as const).flatMap((kind) =>
 		readyKinds[kind] ? [`${readyKinds[kind]} ${kind}`] : [],
@@ -213,7 +238,7 @@ export function projectRollup(rows: ReadonlyArray<RollupRow>): ProjectRollup {
 	}
 	return {
 		live,
-		total: rows.length,
+		total: counted.length,
 		asleep,
 		signal,
 		breakdown: parts.length > 0 ? parts.join(" · ") : "No workspaces",

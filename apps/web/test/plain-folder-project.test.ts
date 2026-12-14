@@ -10,6 +10,7 @@ import { createComponent } from "solid-js";
 import * as solidWeb from "solid-js/web";
 import type { RegisteredProject, RosterEntry } from "#lib/wire/protocol";
 import { ProjectGroups } from "../components/fleet/sidebar/ProjectGroups";
+import { groupWorkspaces } from "../fleet-ui/workspace-sessions";
 import { WorkspaceRow, setMenuOpenId } from "../components/fleet/sidebar/WorkspaceRow";
 import { setState, state } from "../state";
 import {
@@ -81,7 +82,15 @@ function topLine(html: string): string {
 
 function renderHeader(p: RegisteredProject): string {
 	return solidWeb.renderToString(() =>
-		createComponent(ProjectGroups, { groups: [{ project: p, sessions: [worktreeRow()] }] }),
+		createComponent(ProjectGroups, {
+			groups: [
+				{
+					project: p,
+					sessions: [worktreeRow()],
+					workspaces: groupWorkspaces([worktreeRow()]),
+				},
+			],
+		}),
 	);
 }
 

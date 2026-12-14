@@ -26,8 +26,11 @@
  * Per row (startGitStatePolling) it keeps branch, dirty counts, the detached
  * short sha, and the last-session-file title fresh for the roster. Rows that
  * are not asleep are probed every tick (10s); an asleep row is probed once
- * (when first seen) and never again. A non-clone row of a non-git project
- * skips the git probe, but still reads its session title on the row's cadence.
+ * (when first seen) and never again. Rows sharing a cwd (concurrent sessions
+ * in one workspace) share one git probe per pass, whose facts every row of
+ * that cwd gets; each row still reads its own session title. A non-clone row
+ * of a non-git project skips the git probe, but still reads its session title
+ * on the row's cadence.
  *
  * close() stops the poll and every watcher; it never touches sessions.
  */
@@ -45,6 +48,7 @@ import {
 	realpathOf,
 	registerProjectMainEntry,
 	registerWorktreeEntry,
+	rowsOfCwd,
 	type HostSessions,
 } from "./worktrees";
 import type { FleetLogLevel } from "./events";
@@ -193,6 +197,11 @@ export class ProjectSync {
 	#lastProbeAt = new Map<string, number>();
 	/** In-flight probe per workspaceId: a sync pass and a spawn-time probe share one run. */
 	#probing = new Map<string, Promise<void>>();
+	/**
+	 * In-flight git probe per probe key (#probeKey: a cwd, or a clone's own
+	 * row): the rows of one cwd share one git run, never overlapping ones.
+	 */
+	#gitProbing = new Map<string, Promise<GitState | undefined | typeof GIT_SKIPPED>>();
 	/** Lifecycle-event hook (server.ts wires it to the fleet event ring). */
 	#onEvent: ((level: FleetLogLevel, message: string, workspaceId?: string) => void) | undefined;
 	/**
@@ -297,7 +306,13 @@ export class ProjectSync {
 	probeGitState(workspaceId: string): void {
 		const entry = this.#registry.get(workspaceId);
 		if (!entry) return;
-		void this.#probeEntry(entry);
+		// Siblings on the same cwd share the probe; a clone is always alone.
+		const realpaths = new Map<string, string>();
+		const rows =
+			entry.cwd === "" || entry.workspace?.kind === "clone"
+				? [entry]
+				: rowsOfCwd(this.#registry.list(), entry.cwd, realpaths);
+		void this.#probeRows(rows.length > 0 ? rows : [entry], realpaths);
 	}
 
 	/** Run a pass now, or queue exactly one follow-up when one is running. */
@@ -330,7 +345,9 @@ export class ProjectSync {
 	 * One pass: reconcile the watcher set with the registered projects, sync
 	 * the projects that need it (all of them after syncNow, the signaled ones
 	 * after a watcher event, new ones always), then probe every row that is
-	 * due. Forgets probe times of removed rows.
+	 * due. Rows sharing a cwd (concurrent sessions in one workspace) are probed
+	 * as one: one git probe per cwd, at most SYNC_PROBE_CONCURRENCY cwds at
+	 * once. Forgets probe times of removed rows.
 	 */
 	async #syncPass(): Promise<void> {
 		const full = this.#fullRequested;
@@ -347,8 +364,18 @@ export class ProjectSync {
 		this.#evictStaleWorktrees(realpaths);
 		const now = Date.now();
 		const probes = this.#registry.list().filter((entry) => this.#probeDue(entry));
-		for (const entry of probes) this.#lastProbeAt.set(entry.workspaceId, now);
-		await forEachLimit(probes, SYNC_PROBE_CONCURRENCY, (entry) => this.#probeEntry(entry));
+		const groups = new Map<string, RegistryEntry[]>();
+		for (const entry of probes) {
+			this.#lastProbeAt.set(entry.workspaceId, now);
+			if (entry.cwd === "") continue;
+			const key = this.#probeKey(entry, realpaths);
+			const group = groups.get(key);
+			if (group) group.push(entry);
+			else groups.set(key, [entry]);
+		}
+		await forEachLimit([...groups.values()], SYNC_PROBE_CONCURRENCY, (rows) =>
+			this.#probeRows(rows, realpaths),
+		);
 		for (const workspaceId of this.#lastProbeAt.keys()) {
 			if (!this.#registry.get(workspaceId)) this.#lastProbeAt.delete(workspaceId);
 		}
@@ -408,18 +435,22 @@ export class ProjectSync {
 		await registerProjectMainEntry(this.#registry, this.#host, project, { realpaths });
 		for (const block of blocks.slice(1)) {
 			if (block.path === undefined || block.prunable) continue;
-			const resolved = realpathOf(block.path, realpaths);
-			const known = this.#registry
-				.list()
-				.find((entry) => entry.cwd !== "" && realpathOf(entry.cwd, realpaths) === resolved);
-			const row =
-				known ??
-				(await registerWorktreeEntry(this.#registry, this.#host, project, block.path, {
-					start: false,
-				}));
+			// Every row of the worktree (several sessions may share it) mirrors
+			// git's lock flag; a worktree with no row yet gets one, asleep.
+			const known = rowsOfCwd(this.#registry.list(), block.path, realpaths);
+			const rows =
+				known.length > 0
+					? known
+					: [
+							await registerWorktreeEntry(this.#registry, this.#host, project, block.path, {
+								start: false,
+							}),
+						];
 			const locked = block.locked ? true : undefined;
-			if (row.worktreeLocked !== locked) {
-				this.#registry.update(row.workspaceId, { worktreeLocked: locked });
+			for (const row of rows) {
+				if (row.worktreeLocked !== locked) {
+					this.#registry.update(row.workspaceId, { worktreeLocked: locked });
+				}
 			}
 		}
 	}
@@ -445,7 +476,8 @@ export class ProjectSync {
 	 * running one stays until it stops (its probe reports a vanished cwd), and
 	 * the next pass evicts it. A row is stale when
 	 * - its cwd no longer exists (`git worktree remove`, or `rm -rf`, outside
-	 *   omp-web; one existsSync per row, no git), or
+	 *   omp-web; one existsSync per row, no git): reported once per cwd, since
+	 *   the caller evicts every row of a vanished cwd, or
 	 * - its project lost `.git`: the git metadata went with it, so the
 	 *   worktree never comes back.
 	 * A row at the project's own directory is the main row and is never
@@ -453,14 +485,21 @@ export class ProjectSync {
 	 */
 	#evictStaleWorktrees(realpaths: Map<string, string>): void {
 		if (!this.#onWorktreeRemoved) return;
+		const vanishedCwds = new Set<string>();
 		for (const entry of this.#registry.list()) {
 			if (entry.worktreeOf === undefined || entry.workspace?.kind === "clone") continue;
 			if (entry.status !== "asleep" || entry.cwd === "") continue;
 			const orphaned =
 				entry.projectId !== undefined && !this.#registry.isProjectGit(entry.projectId);
-			if (!orphaned && existsSync(entry.cwd)) continue;
+			const vanished = !existsSync(entry.cwd);
+			if (!orphaned && !vanished) continue;
+			const resolved = realpathOf(entry.cwd, realpaths);
 			const project = this.#registry.projects().find((p) => p.projectId === entry.projectId);
-			if (project !== undefined && realpathOf(entry.cwd, realpaths) === project.path) continue;
+			if (project !== undefined && resolved === project.path) continue;
+			if (vanished) {
+				if (vanishedCwds.has(resolved)) continue;
+				vanishedCwds.add(resolved);
+			}
 			this.#onWorktreeRemoved(entry);
 		}
 	}
@@ -683,67 +722,117 @@ export class ProjectSync {
 	}
 
 	/**
-	 * Probe one row (git state, then its session title) and reconcile the
-	 * registry. Single-flight per row: a sync pass and a spawn-time probe of the
-	 * same row share one run.
+	 * Rows with one probe key share one git probe: the non-clone rows of one
+	 * cwd (realpath; split by whether their project is a git repo, which
+	 * decides whether git runs at all), or a clone row alone (its repo is the
+	 * checkout under its own volume).
 	 */
-	#probeEntry(entry: RegistryEntry): Promise<void> {
-		if (entry.cwd === "") return Promise.resolve();
-		const inflight = this.#probing.get(entry.workspaceId);
-		if (inflight) return inflight;
-		const run = this.#probeRow(entry).finally(() => this.#probing.delete(entry.workspaceId));
-		this.#probing.set(entry.workspaceId, run);
-		return run;
+	#probeKey(entry: RegistryEntry, realpaths: Map<string, string>): string {
+		if (entry.workspace?.kind === "clone") return `clone:${entry.workspaceId}`;
+		const plain = entry.projectId !== undefined && !this.#registry.isProjectGit(entry.projectId);
+		return `${plain ? "plain" : "git"}:${realpathOf(entry.cwd, realpaths)}`;
 	}
 
 	/**
-	 * The entry is re-read after the probe so a removal mid-probe is skipped;
-	 * an update happens only on an actual branch/git change. The title probe
-	 * runs whatever the git result: a git failure must not hide a title change,
-	 * and a row of a non-git project (no git probe at all) still reads its title.
+	 * Probe `rows`, which share one probe key (#probeGroup). Single-flight per
+	 * row: a row already being probed (a sync pass and a spawn-time probe of
+	 * the same row) joins that run instead of starting another.
 	 */
-	async #probeRow(entry: RegistryEntry): Promise<void> {
-		const result = await this.#probeGitOf(entry);
-		const current = this.#registry.get(entry.workspaceId);
-		if (!current) return; // removed while probing
-		if (result === GIT_SKIPPED) {
-			// Not a git row: nothing to reconcile (the sync clears stale fields).
-		} else if (result === undefined) {
-			// Probe failure (spawn error / nonzero exit / unparseable). The repo
-			// may be gone: a TAGGED worktree whose cwd no longer exists on disk
-			// is being evicted (e.g. `git worktree remove` outside the fleet), so
-			// report it and return WITHOUT clearing branch/git; the server
-			// orchestrates the eviction. A probe failure with the directory
-			// still present keeps today's behavior (clear stale fields below).
-			if (current.worktreeOf !== undefined && !existsSync(current.cwd)) {
-				this.#onWorktreeRemoved?.(current);
-				return;
-			}
-			// Clear stale fields only when previously set, so a never-probed
-			// entry doesn't churn the registry with a no-op broadcast.
-			if (
-				current.branch !== undefined ||
-				current.git !== undefined ||
-				current.detachedAt !== undefined
-			) {
-				this.#registry.update(current.workspaceId, {
-					branch: undefined,
-					git: undefined,
-					detachedAt: undefined,
-				});
-			}
-		} else if (
-			current.branch !== result.branch ||
-			current.detachedAt !== result.detachedAt ||
-			!sameGitState(current.git, result.git)
-		) {
-			this.#registry.update(current.workspaceId, {
-				branch: result.branch,
-				git: result.git,
-				detachedAt: result.detachedAt,
-			});
+	#probeRows(rows: RegistryEntry[], realpaths: Map<string, string>): Promise<void> {
+		const runs: Promise<void>[] = [];
+		const fresh: RegistryEntry[] = [];
+		for (const row of rows) {
+			if (row.cwd === "") continue;
+			const inflight = this.#probing.get(row.workspaceId);
+			if (inflight) runs.push(inflight);
+			else fresh.push(row);
 		}
-		await this.#probeSessionInfo(this.#registry.get(entry.workspaceId) ?? entry);
+		if (fresh.length > 0) {
+			const run = this.#probeGroup(fresh, realpaths).finally(() => {
+				for (const row of fresh) this.#probing.delete(row.workspaceId);
+			});
+			for (const row of fresh) this.#probing.set(row.workspaceId, run);
+			runs.push(run);
+		}
+		return Promise.all(runs).then(() => undefined);
+	}
+
+	/**
+	 * One git probe for the probe key of `rows` (every row of one cwd, grouped
+	 * by the caller), its facts reconciled on each of them, then each reads its
+	 * own session title. Rows are re-read by id after the probe so a removal
+	 * mid-probe is skipped (never a scan of the whole registry per group: a
+	 * pass stays linear in rows); an update happens only on an actual
+	 * branch/git change. The title probe runs whatever the git result: a git
+	 * failure must not hide a title change, and a row of a non-git project (no
+	 * git probe at all) still reads its title.
+	 */
+	async #probeGroup(rows: RegistryEntry[], realpaths: Map<string, string>): Promise<void> {
+		const key = this.#probeKey(rows[0], realpaths);
+		const result = await this.#sharedGitProbe(key, rows[0]);
+		if (result !== GIT_SKIPPED) {
+			const targets: RegistryEntry[] = [];
+			for (const row of rows) {
+				const current = this.#registry.get(row.workspaceId);
+				if (current !== undefined) targets.push(current);
+			}
+			if (result === undefined) {
+				// Probe failure (spawn error / nonzero exit / unparseable). The repo
+				// may be gone: a TAGGED worktree whose cwd no longer exists on disk
+				// is being evicted (e.g. `git worktree remove` outside the fleet), so
+				// report it (the server evicts every row of that cwd) and return
+				// WITHOUT clearing branch/git. A probe failure with the directory
+				// still present clears stale fields below.
+				const tagged = targets.find((row) => row.worktreeOf !== undefined);
+				if (tagged !== undefined && !existsSync(tagged.cwd)) {
+					this.#onWorktreeRemoved?.(tagged);
+					return;
+				}
+				// Clear stale fields only when previously set, so a never-probed
+				// entry doesn't churn the registry with a no-op broadcast.
+				for (const row of targets) {
+					if (row.branch === undefined && row.git === undefined && row.detachedAt === undefined) {
+						continue;
+					}
+					this.#registry.update(row.workspaceId, {
+						branch: undefined,
+						git: undefined,
+						detachedAt: undefined,
+					});
+				}
+			} else {
+				for (const row of targets) {
+					if (
+						row.branch === result.branch &&
+						row.detachedAt === result.detachedAt &&
+						sameGitState(row.git, result.git)
+					) {
+						continue;
+					}
+					this.#registry.update(row.workspaceId, {
+						branch: result.branch,
+						git: result.git,
+						detachedAt: result.detachedAt,
+					});
+				}
+			}
+		}
+		for (const row of rows) {
+			const current = this.#registry.get(row.workspaceId);
+			if (current) await this.#probeSessionInfo(current);
+		}
+	}
+
+	/** The git probe of one probe key, shared by every caller while it runs (never two at once). */
+	#sharedGitProbe(
+		key: string,
+		entry: RegistryEntry,
+	): Promise<GitState | undefined | typeof GIT_SKIPPED> {
+		const inflight = this.#gitProbing.get(key);
+		if (inflight) return inflight;
+		const run = this.#probeGitOf(entry).finally(() => this.#gitProbing.delete(key));
+		this.#gitProbing.set(key, run);
+		return run;
 	}
 
 	/**

@@ -17,6 +17,7 @@ import { formatRoute, parseRoute, type Route } from "./route";
 import { applyActivitiesRoute } from "./activities";
 import { applyRouteDock, closeDock } from "./dock";
 import { requestWorkspaceSessions, resumeSession, setView, switchToSession } from "./roster";
+import { siblingWithSessionOpen } from "./worktree-sessions";
 import {
 	atBaseEntry,
 	afterHistorySettles,
@@ -193,6 +194,14 @@ async function attachSessionRoute(workspaceId: string, sessionId: string): Promi
 	}
 	// A user-stopped session stays stopped across a reload: attaching would wake it (the edge wakes on attach).
 	if (isUserStopped(workspaceId)) return;
+	// Another live row of the workspace already has the file open: attach that
+	// row. A route never starts a session process (Back/Forward and stale
+	// bookmarks run this path), so otherwise the row the URL names takes the file.
+	const sibling = siblingWithSessionOpen(workspaceId, match.path);
+	if (sibling !== undefined) {
+		await switchToSession(sibling);
+		return;
+	}
 	// A sleeping session resumes straight onto the file (one spawn, no default-session flash).
 	if (state.sessionRoster.find((d) => d.workspaceId === workspaceId)?.status === "asleep") {
 		await resumeSession(workspaceId, match.path);

@@ -23,6 +23,7 @@ afterAll(cleanupTempDirs);
 
 function webMethods() {
 	return createWebMethods({
+		sessionLocks: { change: (_target, run) => run() },
 		settings: {} as never,
 		authStorage: {} as never,
 		collab: {} as never,
@@ -918,6 +919,7 @@ describe("transcript-rewriting rows", () => {
 	// a blocking or a background compaction).
 	const broadcasts: boolean[] = [];
 	const tables = createWebMethods({
+		sessionLocks: { change: (_target, run) => run() },
 		settings: {} as never,
 		authStorage: {} as never,
 		collab: {} as never,

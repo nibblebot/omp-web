@@ -68,6 +68,7 @@ async function setup(options: {
 	]);
 	const entry = resumedEntry(root);
 	const { methods } = createWebMethods({
+		sessionLocks: { change: (_target, run) => run() },
 		settings: {} as never,
 		authStorage: {} as never,
 		collab: {} as never,
@@ -84,6 +85,7 @@ async function setup(options: {
 describe("getSubagentImage", () => {
 	test("is classified read-only so it never triggers a mutation broadcast", () => {
 		const { readOnly } = createWebMethods({
+			sessionLocks: { change: (_target, run) => run() },
 			settings: {} as never,
 			authStorage: {} as never,
 			collab: {} as never,

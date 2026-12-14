@@ -1,4 +1,4 @@
-import type { RosterEntry } from "#lib/wire/protocol";
+import type { RosterEntry, SessionListEntry } from "#lib/wire/protocol";
 import { displayTitle } from "../components/ui/title-icons";
 
 // ---------------------------------------------------------------------------
@@ -31,4 +31,18 @@ export function rowTitle(
 	if (entry.lastSessionFile === undefined || entry.sessionEmpty === true)
 		return { text: NEW_SESSION_TITLE, placeholder: true };
 	return { text: UNTITLED_SESSION_TITLE, placeholder: true };
+}
+
+/**
+ * The same title for a session listing entry (a workspace's session list): its
+ * name, else "New session" when it has no messages, else "Untitled session".
+ */
+export function listEntryTitle(
+	entry: Pick<SessionListEntry, "name" | "path" | "messageCount">,
+): RowTitle {
+	return rowTitle({
+		sessionTitle: entry.name,
+		lastSessionFile: entry.path,
+		sessionEmpty: entry.messageCount === 0,
+	});
 }

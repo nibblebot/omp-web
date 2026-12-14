@@ -2,7 +2,8 @@ import type { SessionForkTrigger } from "@oh-my-pi/pi-coding-agent/session/sessi
 import type { SessionListEntry } from "#lib/wire/protocol";
 import { createDebouncer } from "./search-debounce";
 import { call, state, setState } from "../state";
-import { requestWorkspaceSessions, resumeSession, spawnProjectSession } from "./roster";
+import { requestWorkspaceSessions } from "./roster";
+import { openWorkspaceSession, spawnWorkspaceSession } from "./worktree-sessions";
 import {
 	type SessionRow,
 	type SessionStatus,
@@ -428,7 +429,7 @@ export function closeResumePicker(): void {
 
 /**
  * Resolve `arg` then wake/switch via the EXISTING roster path (never a
- * parallel attachment): unique -> resumeSession/switchSession;
+ * parallel attachment): unique -> openWorkspaceSession;
  * ambiguous -> show the choice list; refused/missing -> show the reason.
  * Bare/empty input opens the picker (G20.1).
  */
@@ -545,10 +546,11 @@ export function chooseResumeTarget(
 }
 
 /**
- * Wake/switch through the existing roster path: an asleep session wakes via
- * spawn_resume + attach; a ready one attaches then switchSession. A folder that
- * only a registered project owns starts that project's session first
- * (spawnProjectSession). A folder no registered project owns is refused with a
+ * Open through the workspace path (openWorkspaceSession): the row that has the
+ * session open attaches, an asleep row wakes on it, else another session
+ * process resumes it, so a busy process keeps its session. A folder that
+ * only a registered project owns starts a session on it that resumes the file
+ * (spawnWorkspaceSession). A folder no registered project owns is refused with a
  * pointer to Add project. No new attachment mechanism, no parallel session.
  */
 async function resumeViaRoster(session: ResumeCandidate, workspaceId?: string): Promise<void> {
@@ -559,18 +561,23 @@ async function resumeViaRoster(session: ResumeCandidate, workspaceId?: string): 
 				"Select the owning profile/workspace/directory in the roster before resuming this session.",
 			);
 		}
-		await resumeSession(chosen.workspaceId, session.sessionFile);
+		await openWorkspaceSession(chosen.workspaceId, session.sessionFile);
 	} else if (session.cwd) {
-		const owner = resolveSessionOwner(session.cwd, {
-			roster: state.sessionRoster,
-			projects: state.registeredProjects,
-		});
+		const owner = resolveSessionOwner(
+			session.cwd,
+			{
+				roster: state.sessionRoster,
+				projects: state.registeredProjects,
+				attached: { workspaceId: state.currentWorkspaceId, sessionFile: state.sessionFile },
+			},
+			session.sessionFile,
+		);
 		switch (owner.kind) {
 			case "workspace":
-				await resumeSession(owner.workspaceId, session.sessionFile);
+				await openWorkspaceSession(owner.workspaceId, session.sessionFile);
 				break;
 			case "project":
-				spawnProjectSession(session.cwd, session.sessionFile);
+				await spawnWorkspaceSession(session.cwd, session.sessionFile);
 				break;
 			case "ambiguous":
 				throw new Error(

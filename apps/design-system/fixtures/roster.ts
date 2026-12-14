@@ -8,6 +8,7 @@ import {
 	type SessionListEntry,
 } from "#lib/wire/protocol";
 import type { ProjectGroupsData } from "../../web/components/fleet/sidebar/ProjectGroups";
+import { groupWorkspaces } from "../../web/fleet-ui/workspace-sessions";
 import type { state, WorktreeDeleteInfo } from "../../web/state";
 
 /** Fixed base for determinism; session.ts uses 12:00Z, these fixtures use 10:00Z. */
@@ -99,6 +100,27 @@ const sessionMain: RosterEntry = {
 	readyAt: T0 - 95 * MIN,
 	uptime: 95 * 60,
 	pid: 41877,
+	workspaceKind: "direct",
+	desiredState: "running",
+};
+
+/** RosterEntry: a second session process on the omp-web main checkout (a research session
+ *  running beside dmn_a001), ready and idle: the main checkout's secondary row, shown as an
+ *  item of its session list. */
+const sessionMainResearch: RosterEntry = {
+	workspaceId: "dmn_a010",
+	name: "omp-web",
+	cwd: OMP_WEB,
+	project: "omp-web",
+	projectId: "proj_omp_web",
+	branch: "main",
+	git: { added: 0, modified: 2, deleted: 0, untracked: 1, linesAdded: 64, linesDeleted: 9 },
+	status: "ready",
+	lastSessionFile: "/home/joshua/.omp/sessions/omp-web/2026-10-09T09-05-31.jsonl",
+	sessionTitle: "DEMO: Compare tokenizer libraries",
+	readyAt: T0 - 40 * MIN,
+	uptime: 40 * 60,
+	pid: 44102,
 	workspaceKind: "direct",
 	desiredState: "running",
 };
@@ -344,6 +366,7 @@ const sessionJournalMain: RosterEntry = {
 /** RosterEntry list: everything the roster renders, across statuses and workspace kinds. */
 export const rosterEntries: RosterEntry[] = [
 	sessionMain,
+	sessionMainResearch,
 	sessionFixtures,
 	sessionAsleep,
 	sessionAsleepDirty,
@@ -364,6 +387,7 @@ export const rosterEntries: RosterEntry[] = [
 /** Individual entries, for stories that show one row or one detail view. */
 export const rosterEntry = {
 	main: sessionMain,
+	mainResearch: sessionMainResearch,
 	worktree: sessionFixtures,
 	asleep: sessionAsleep,
 	asleepDirty: sessionAsleepDirty,
@@ -466,25 +490,32 @@ export const rosterAppEntries: RosterEntry[] = [
 	sessionFlakeUpdate,
 ];
 
-/** ProjectGroupsData: grouped sessions per project for ProjectGroups; main checkouts first, then worktrees and clones. The last two groups are plain directories (`git: false`). */
+/** One ProjectGroups group: `sessions` in sidebar order, grouped into workspaces as the shell does
+ *  (a workspace's primary is its first row in that list). */
+export function projectGroup(
+	project: RegisteredProject,
+	sessions: RosterEntry[],
+): ProjectGroupsData[number] {
+	return { project, sessions, workspaces: groupWorkspaces(sessions) };
+}
+
+/** ProjectGroupsData: grouped sessions per project for ProjectGroups; main checkouts first, then worktrees and clones. The main checkout runs two sessions (one workspace row with its session list). The last two groups are plain directories (`git: false`). */
 export const rosterSidebarGroups: ProjectGroupsData = [
-	{
-		project: ompWeb,
-		sessions: [
-			sessionMain,
-			sessionClonePreparing,
-			sessionCloneFailed,
-			sessionCloneLocal,
-			sessionFixtures,
-			sessionAsleep,
-			sessionAsleepDirty,
-			sessionStarting,
-		],
-	},
-	{ project: localaction, sessions: [sessionLocalactionMain, sessionReconnecting] },
-	{ project: nixosConfig, sessions: [sessionErrorEntry, sessionBlocked] },
-	{ project: notes, sessions: [sessionNotesMain, sessionNotesOrphan] },
-	{ project: journal, sessions: [sessionJournalMain] },
+	projectGroup(ompWeb, [
+		sessionMain,
+		sessionMainResearch,
+		sessionClonePreparing,
+		sessionCloneFailed,
+		sessionCloneLocal,
+		sessionFixtures,
+		sessionAsleep,
+		sessionAsleepDirty,
+		sessionStarting,
+	]),
+	projectGroup(localaction, [sessionLocalactionMain, sessionReconnecting]),
+	projectGroup(nixosConfig, [sessionErrorEntry, sessionBlocked]),
+	projectGroup(notes, [sessionNotesMain, sessionNotesOrphan]),
+	projectGroup(journal, [sessionJournalMain]),
 ];
 
 /** Supervised process rows for the Daemons section, anchored to `now` since a row renders `Date.now() - startedAt`.

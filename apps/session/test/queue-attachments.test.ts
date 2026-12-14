@@ -97,6 +97,7 @@ function entryWith(session: AgentSession): SessionEntry {
 
 function collab() {
 	return createCollabSession({
+		sessionLocks: { change: (_target, run) => run() },
 		config: { idleTimeoutMs: 0 } as never,
 		agentDir: "",
 		authStorage: {} as never,
@@ -111,6 +112,7 @@ function collab() {
 
 function methodsFor(deps = collab()) {
 	return createWebMethods({
+		sessionLocks: { change: (_target, run) => run() },
 		settings: {} as never,
 		authStorage: {} as never,
 		collab: deps,

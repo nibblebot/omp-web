@@ -31,3 +31,18 @@ export function rowActivity(
 		remote: state.sessionActivity[session.workspaceId],
 	});
 }
+
+/**
+ * Whether a roster row is the selected one: the switch target while its switch is
+ * waking, attaching or failed (the old session is still attached underneath a failed
+ * one, so currentWorkspaceId alone would snap the highlight back); otherwise the
+ * attached session. A superseded or cancelled switch clears the target and the
+ * highlight returns to the attached row. Reactive: call it inside a memo.
+ */
+export function rowSelected(workspaceId: string): boolean {
+	const phase = state.transcriptPhase;
+	const target = state.transcriptTarget;
+	if (target !== null && (phase === "waking" || phase === "attaching" || phase === "failed"))
+		return target === workspaceId;
+	return workspaceId === state.currentWorkspaceId;
+}

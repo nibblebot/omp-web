@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { SessionStatus, SessionListEntry } from "#lib/wire/protocol";
 import {
 	type SessionRow,
+	formatRelativeSessionAge,
 	formatSessionAge,
 	groupSessions,
 	matchSessionRow,
@@ -228,6 +229,19 @@ describe("formatSessionAge", () => {
 		expect(formatSessionAge(NOW - 2 * 24 * HOUR, NOW)).toBe("2d ago");
 		expect(formatSessionAge(0, NOW)).toBe("unknown time");
 	});
+
+	test("the relative form never falls back to a date", () => {
+		const DAY = 24 * HOUR;
+		expect(formatRelativeSessionAge(NOW - 10_000, NOW)).toBe("now");
+		expect(formatRelativeSessionAge(NOW + 10_000, NOW)).toBe("now");
+		expect(formatRelativeSessionAge(NOW - 5 * 60_000, NOW)).toBe("5m ago");
+		expect(formatRelativeSessionAge(NOW - 6 * DAY, NOW)).toBe("6d ago");
+		expect(formatRelativeSessionAge(NOW - 7 * DAY, NOW)).toBe("1w ago");
+		expect(formatRelativeSessionAge(NOW - 29 * DAY, NOW)).toBe("4w ago");
+		expect(formatRelativeSessionAge(NOW - 30 * DAY, NOW)).toBe("1mo ago");
+		expect(formatRelativeSessionAge(NOW - 364 * DAY, NOW)).toBe("12mo ago");
+		expect(formatRelativeSessionAge(NOW - 800 * DAY, NOW)).toBe("2y ago");
+	});
 });
 
 describe("sessionStatus and normalizeSessionTitle", () => {
@@ -246,10 +260,16 @@ describe("sessionStatus and normalizeSessionTitle", () => {
 });
 
 describe("resolveSessionOwner", () => {
-	const session = (workspaceId: string, cwd: string, status: SessionStatus = "asleep") => ({
+	const session = (
+		workspaceId: string,
+		cwd: string,
+		status: SessionStatus = "asleep",
+		extra: { projectId?: string; workspaceKind?: "clone"; lastSessionFile?: string } = {},
+	) => ({
 		workspaceId,
 		cwd,
 		status,
+		...extra,
 	});
 	const project = (projectId: string, path: string) => ({ projectId, path });
 
@@ -270,11 +290,56 @@ describe("resolveSessionOwner", () => {
 		expect(resolveSessionOwner("/work/foobar", ctx)).toEqual({ kind: "none" });
 	});
 
-	test("several sessions on one cwd stay ambiguous: the caller must pick one", () => {
-		const roster = [session("d-1", "/work/b"), session("d-2", "/work/b", "ready")];
+	test("several workspaces on one cwd stay ambiguous: the caller must pick one", () => {
+		const roster = [
+			session("d-1", "/work/b", "asleep", { projectId: "p1" }),
+			session("d-2", "/work/b", "ready", { projectId: "p2" }),
+			session("d-3", "/work/b", "ready", { projectId: "p1" }),
+		];
 		expect(resolveSessionOwner("/work/b", { roster, projects: [] })).toEqual({
 			kind: "ambiguous",
 			workspaceIds: ["d-1", "d-2"],
+		});
+	});
+
+	test("sessions sharing one workspace resolve to the row that has the session open, else the primary", () => {
+		const roster = [
+			session("d-1", "/work/b", "ready", { projectId: "p1", lastSessionFile: "/s/one.jsonl" }),
+			session("d-2", "/work/b/", "ready", { projectId: "p1", lastSessionFile: "/s/two.jsonl" }),
+			session("d-3", "/work/b", "asleep", { projectId: "p1", lastSessionFile: "/s/three.jsonl" }),
+		];
+		const ctx = { roster, projects: [] };
+		expect(resolveSessionOwner("/work/b", ctx, "/s/two.jsonl")).toEqual({
+			kind: "workspace",
+			workspaceId: "d-2",
+		});
+		// An asleep row has nothing open: the primary owns the pick.
+		expect(resolveSessionOwner("/work/b", ctx, "/s/three.jsonl")).toEqual({
+			kind: "workspace",
+			workspaceId: "d-1",
+		});
+		expect(resolveSessionOwner("/work/b", ctx)).toEqual({ kind: "workspace", workspaceId: "d-1" });
+		// The attached row's live file counts, not its last recorded one.
+		expect(
+			resolveSessionOwner(
+				"/work/b",
+				{ ...ctx, attached: { workspaceId: "d-2", sessionFile: "/s/new.jsonl" } },
+				"/s/new.jsonl",
+			),
+		).toEqual({ kind: "workspace", workspaceId: "d-2" });
+	});
+
+	test("a session open in one of several workspaces on a cwd resolves to it", () => {
+		const roster = [
+			session("d-1", "/work/b", "ready", { projectId: "p1", lastSessionFile: "/s/one.jsonl" }),
+			session("d-2", "/work/b", "ready", {
+				workspaceKind: "clone",
+				lastSessionFile: "/s/two.jsonl",
+			}),
+		];
+		expect(resolveSessionOwner("/work/b", { roster, projects: [] }, "/s/two.jsonl")).toEqual({
+			kind: "workspace",
+			workspaceId: "d-2",
 		});
 	});
 

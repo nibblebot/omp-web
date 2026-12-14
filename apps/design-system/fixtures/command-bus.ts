@@ -53,6 +53,48 @@ export function upsertRosterEntry(row: RosterEntry): void {
 	publish({ type: "roster_delta", upserted: [row], removed: [] });
 }
 
+/** How long a spawned session process takes to come up. */
+const SPAWN_MS = 900;
+let spawned = 0;
+
+/**
+ * Add a session process on a workspace's folder the way `spawn` does: a new row (a copy of
+ * the folder's first non-clone row, on the requested session file or a fresh one) that
+ * connects, then turns ready. Answers `spawned` once the row exists, or the refusal.
+ */
+function spawn(
+	cmd: Extract<ClientCommand, { type: "spawn" }>,
+	answer: (frame: ServerFrame) => void,
+): void {
+	const base = roster.find((d) => d.cwd === cmd.cwd && d.workspaceKind !== "clone");
+	if (base === undefined) {
+		answer({ type: "spawned", id: cmd.id, error: `no registered workspace on ${cmd.cwd}` });
+		return;
+	}
+	const {
+		pid: _pid,
+		readyAt: _readyAt,
+		uptime: _uptime,
+		sessionTitle: _title,
+		sessionEmpty: _empty,
+		lastSessionFile: _file,
+		...rest
+	} = base;
+	const row: RosterEntry = {
+		...rest,
+		workspaceId: `dmn_spawned_${++spawned}`,
+		status: "connecting",
+		desiredState: "running",
+		...(cmd.sessionFile !== undefined ? { lastSessionFile: cmd.sessionFile } : {}),
+	};
+	upsertRosterEntry(row);
+	answer({ type: "spawned", id: cmd.id, workspaceId: row.workspaceId });
+	setTimeout(() => {
+		if (!roster.some((d) => d.workspaceId === row.workspaceId)) return;
+		upsertRosterEntry({ ...row, status: "ready", readyAt: Date.now(), uptime: 0 });
+	}, SPAWN_MS);
+}
+
 /** The entry after its session process stops: asleep, with no live process fields. */
 function asleep(entry: RosterEntry): RosterEntry {
 	const { readyAt: _readyAt, uptime: _uptime, pid: _pid, ...rest } = entry;
@@ -69,6 +111,16 @@ export function answerBusCommand(
 ): boolean {
 	if (cmd.type === "spawn_resume") {
 		wake(cmd.workspaceId);
+		return true;
+	}
+	if (cmd.type === "spawn") {
+		spawn(cmd, answer);
+		return true;
+	}
+	if (cmd.type === "remove") {
+		// Stop and drop the row; its transcript stays listed.
+		roster = roster.filter((d) => d.workspaceId !== cmd.workspaceId);
+		publish({ type: "roster_delta", upserted: [], removed: [cmd.workspaceId] });
 		return true;
 	}
 	if (cmd.type === "stop") {

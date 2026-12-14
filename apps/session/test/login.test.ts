@@ -158,6 +158,7 @@ describe("namespaced OAuth login through production browser-socket dialogs", () 
 			reopenedStore.close();
 		}
 		const methods = createWebMethods({
+			sessionLocks: { change: (_target, run) => run() },
 			settings: {} as never,
 			authStorage: auth,
 			collab: {} as never,
@@ -404,6 +405,7 @@ test("login-provider auth availability includes runtime keys without claiming st
 	auth.keys.setRuntime(CREDENTIAL_PROVIDER, "runtime-key");
 	expect(auth.credentials.has(CREDENTIAL_PROVIDER)).toBe(false);
 	const methods = createWebMethods({
+		sessionLocks: { change: (_target, run) => run() },
 		settings: {} as never,
 		authStorage: auth,
 		collab: {} as never,
@@ -423,6 +425,7 @@ test("login-provider auth availability includes runtime keys without claiming st
 /** The METHODS table over the test store; only a dead broker/collab is ever touched here. */
 function webMethods() {
 	return createWebMethods({
+		sessionLocks: { change: (_target, run) => run() },
 		settings: {} as never,
 		authStorage: auth,
 		collab: {} as never,
