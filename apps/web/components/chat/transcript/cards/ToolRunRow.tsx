@@ -27,7 +27,14 @@ const RunCall: Component<{
 	originOf?: (jobId: string) => ToolItem | undefined;
 }> = (props) => (
 	<Show when={props.waitRuns.get(props.item.id)} fallback={<ToolCard item={props.item} />}>
-		{(run) => <WaitToolCard calls={run().items} originOf={props.originOf} />}
+		{(run) => (
+			<WaitToolCard
+				calls={run().items}
+				notices={run().notices}
+				woken={run().woken}
+				originOf={props.originOf}
+			/>
+		)}
 	</Show>
 );
 

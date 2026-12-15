@@ -243,6 +243,44 @@ describe("createTranscriptWindow", () => {
 		});
 	});
 
+	test("never begins at job output a wait run absorbed", () => {
+		clientSolid.createRoot((dispose) => {
+			const lead = tool("wait", { status: "done", details: { op: "wait", interrupted: true } });
+			const items: ChatItem[] = [user(), lead];
+			// A wait cut short by output, then the output and the next wait, again and again.
+			for (let i = 0; i < 30; i++) {
+				items.push({
+					kind: "jobNotify",
+					id: nextId++,
+					reports: [
+						{
+							id: "bg_1",
+							type: "bash",
+							pattern: "error",
+							lines: [`error ${i}`],
+							omitted: 0,
+							running: true,
+							stopped: false,
+						},
+					],
+				});
+				items.push(tool("wait", { status: "done", details: { op: "wait", interrupted: true } }));
+			}
+			const [state] = clientStore.createStore<{ items: ChatItem[] }>({ items });
+			const index = createTranscriptIndex(
+				() => state.items,
+				() => ({ ...OPTIONS, consolidated: false }),
+			);
+			const win = createTranscriptWindow(() => state.items, {
+				leadOf: index.leadOf,
+			});
+			// The default start falls on an absorbed notice in the middle of the run.
+			expect(items[items.length - WINDOW_INITIAL]!.kind).toBe("jobNotify");
+			expect(win.items()[0]!.id).toBe(lead.id);
+			dispose();
+		});
+	});
+
 	test("revealStart gives where the window has to reach, and nothing for a missing item", () => {
 		clientSolid.createRoot((dispose) => {
 			const { state, win } = mount(300);

@@ -1015,6 +1015,18 @@ pre.terminal.wait-job-output {
 .wait-marks {
 	padding: var(--space-2) var(--space-5) var(--space-4);
 }
+/* The job output that woke a run's waits (JobNotifySource boxes), above its job rows. */
+.wait-notify {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+.wait-notify:not(:last-child) {
+	border-bottom: 1px solid var(--border);
+}
+.wait-notify:last-child > .job-notify-source:last-child > pre.terminal.job-notify-lines:last-child {
+	border-radius: 0 0 calc(var(--r-lg) - 1px) calc(var(--r-lg) - 1px);
+}
 .wait-job-actions {
 	display: flex;
 	flex-wrap: wrap;

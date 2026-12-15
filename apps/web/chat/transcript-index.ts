@@ -71,7 +71,11 @@ export interface TranscriptIndexOptions {
 export interface TranscriptIndex {
 	/** The tool item's consolidated-run slot: its run at the run's first call, a member elsewhere; undefined outside any run. */
 	toolSlot(id: number): ToolSlot | undefined;
-	/** The wait item's folded-run slot: the run at its first call, a member elsewhere; undefined for any other item. */
+	/**
+	 * The folded-run slot of a wait item, or of job output a run absorbed: the run at its first
+	 * call, a member elsewhere; undefined for any other item. Absorbed output is no member while
+	 * the run's card is hidden (the open Activities panel), so it draws on its own then.
+	 */
 	waitSlot(id: number): WaitSlot | undefined;
 	/** The wait run led by the call `id`, for the cards inside a tool run. */
 	waitRunLed(id: number): WaitRun | undefined;
@@ -166,7 +170,8 @@ function sameRun(a: Run, b: Run): boolean {
 	);
 }
 
-const sameWaitRun = (a: WaitRun, b: WaitRun): boolean => sameValues(a.items, b.items);
+const sameWaitRun = (a: WaitRun, b: WaitRun): boolean =>
+	sameValues(a.items, b.items) && sameValues(a.notices, b.notices) && sameValues(a.woken, b.woken);
 
 function sameSlot<R extends object>(
 	a: R | RunMember,
@@ -339,16 +344,19 @@ export function createTranscriptIndex(
 		const nextWaitRuns = new Map<number, { raw: WaitRun; view: WaitRun }>();
 		const waitSlotMap = new Map<number, WaitSlot>();
 		for (const [id, run] of waitFull) {
-			const lead = run.items[0]!.id;
-			if (lead !== id) {
-				waitSlotMap.set(id, { lead });
-				continue;
-			}
+			if (run.items[0]!.id !== id) continue;
+			const member: RunMember = { lead: id };
+			for (let i = 1; i < run.items.length; i++) waitSlotMap.set(run.items[i]!.id, member);
+			// The output draws in the run's card, or on its own while that card is hidden.
+			if (!hiddenIds.has(id)) for (const notice of run.notices) waitSlotMap.set(notice.id, member);
 			const before = waitRuns.get(id);
 			const entry =
 				before !== undefined && sameWaitRun(before.raw, run)
 					? before
-					: { raw: run, view: { items: run.items.map(viewOf) } };
+					: {
+							raw: run,
+							view: { items: run.items.map(viewOf), notices: run.notices, woken: run.woken },
+						};
 			nextWaitRuns.set(id, entry);
 			waitSlotMap.set(id, entry.view);
 		}

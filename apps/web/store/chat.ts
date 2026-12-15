@@ -1040,6 +1040,12 @@ export function applyEvent(e: WireSessionEvent): void {
 				const early = earlyJobFrames.get(e.toolCallId);
 				earlyJobFrames.delete(e.toolCallId);
 				drainToolUpdate(e.toolCallId, index);
+				// The result's receipt is the call's settle time, as the history rebuild
+				// reads it from the toolResult stamp: the concise row's elapsed and a wait
+				// run's total. Noted before the status flips, so what re-renders on it reads it.
+				const card = state.items[index];
+				if (card?.kind === "tool" && card.startedAt !== undefined)
+					noteCallElapsed(card, Date.now() - card.startedAt);
 				setState(
 					"items",
 					produce((items) => {
@@ -1065,11 +1071,6 @@ export function applyEvent(e: WireSessionEvent): void {
 						}
 					}),
 				);
-				// The result's receipt is the call's settle time, as the history rebuild
-				// reads it from the toolResult stamp: the concise row's elapsed.
-				const card = state.items[index];
-				if (card?.kind === "tool" && card.startedAt !== undefined)
-					noteCallElapsed(card, Date.now() - card.startedAt);
 			}
 			// finding #P1: announce the settled rung (failed/complete/interrupted),
 			// never the tool output itself.

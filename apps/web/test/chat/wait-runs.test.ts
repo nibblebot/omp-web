@@ -1,17 +1,23 @@
 /**
- * Folding consecutive wait calls into one card (`buildWaitRuns`) and merging a
- * run's calls (`mergeWaitRun`), plus the per-call parsing they build on
+ * Folding consecutive wait calls, and the job output that woke them, into one
+ * card (`buildWaitRuns`) and merging a run's calls and output (`mergeWaitRun`,
+ * `mergeNoticeReports`, `runWaitMs`), plus the per-call parsing they build on
  * (`waitCallOf`, `jobTitle`, widgets).
  */
 import { describe, expect, test } from "bun:test";
 import type { WireWaitJob } from "#lib/wire/protocol";
 import type { ChatItem, ToolItem } from "../../state";
+import type { JobNotifyItem, JobNotifyReport } from "../../store/slices/job-notify";
+import { noteCallElapsed } from "../../chat/tool-concise";
 import { jobLabel, jobTitle, waitCallOf, waitCounts } from "../../chat/wait-details";
 import {
 	assistantShowsContent,
 	buildWaitRuns,
 	jobElapsedMs,
+	mergeNoticeReports,
 	mergeWaitRun,
+	RUN_MAX_LINES,
+	runWaitMs,
 	settledTiming,
 	settledTimingText,
 	waitMarksText,
@@ -75,6 +81,35 @@ const assistant = (blocks: { kind: "text" | "thinking"; text: string }[] = []): 
 	id: nextId++,
 	blocks,
 });
+
+const report = (
+	id: string,
+	lines: string[],
+	over: Partial<JobNotifyReport> = {},
+): JobNotifyReport => ({
+	id,
+	type: "bash",
+	pattern: "error",
+	lines,
+	omitted: 0,
+	running: true,
+	stopped: false,
+	...over,
+});
+
+/** A job output notice (`async-notify`) with `reports`. */
+const notify = (...reports: JobNotifyReport[]): JobNotifyItem => ({
+	kind: "jobNotify",
+	id: nextId++,
+	reports: reports.length > 0 ? reports : [report("bg_1", ["error: boom"])],
+});
+
+/** The ids of the notices the run of `item` absorbed, or undefined when no run holds it. */
+function noticesOf(items: readonly ChatItem[], item: ChatItem): number[] | undefined {
+	return buildWaitRuns(items, SHOWN)
+		.get(item.id)
+		?.notices.map((notice) => notice.id);
+}
 
 /** Groups of tool ids the fold produced, in transcript order. */
 function groups(items: readonly ChatItem[], options = SHOWN): number[][] {
@@ -189,6 +224,81 @@ describe("run boundaries", () => {
 			wait([job("x", "completed")]),
 		];
 		expect(groups([a, interrupted, empty, d])).toEqual([[a.id, interrupted.id, empty.id, d.id]]);
+	});
+
+	test("job output that woke a wait joins its run, and the next wait carries the run on", () => {
+		const [a, b, c] = [
+			wait([job("x", "running")], { interrupted: true }),
+			wait([job("x", "running")], { interrupted: true }),
+			wait([job("x", "completed")]),
+		];
+		const [first, second] = [notify(), notify()];
+		const items = [a, first, assistant(), b, second, assistant(), c];
+		expect(groups(items)).toEqual([[a.id, b.id, c.id]]);
+		const runs = buildWaitRuns(items, SHOWN);
+		const run = runs.get(a.id)!;
+		expect(runs.get(first.id)).toBe(run);
+		expect(runs.get(second.id)).toBe(run);
+		expect(run.notices).toEqual([first, second]);
+		expect(run.woken).toEqual([0, 1]);
+	});
+
+	test("output joins a running wait and a waiting poll, but draws alone after a wait that settled on its own", () => {
+		const running = tool("wait", { status: "running" });
+		const afterRunning = notify();
+		expect(noticesOf([running, afterRunning], afterRunning)).toEqual([afterRunning.id]);
+
+		const poll = wait([job("x", "running")]);
+		const afterPoll = notify();
+		expect(noticesOf([poll, afterPoll], afterPoll)).toEqual([afterPoll.id]);
+
+		// A poll that delivered output is final, as the SDK's `isWaitingPollDetails` reads it.
+		const delivered = wait([job("x", "running")], { hasNewOutput: true });
+		const afterDelivered = notify();
+		expect(noticesOf([delivered, afterDelivered], afterDelivered)).toBeUndefined();
+
+		const [settled, next] = [wait([job("x", "completed")]), wait([job("y", "running")])];
+		const alone = notify();
+		expect(noticesOf([settled, alone, next], alone)).toBeUndefined();
+		expect(groups([settled, alone, next])).toEqual([[settled.id], [next.id]]);
+	});
+
+	test("output after visible content, a failed wait or no wait at all draws alone", () => {
+		const cut = wait([job("x", "running")], { interrupted: true });
+		const afterProse = notify();
+		const items = [cut, assistant([{ kind: "text", text: "Checking." }]), afterProse];
+		expect(noticesOf(items, afterProse)).toBeUndefined();
+
+		const failed = tool("wait", { status: "error", output: "boom" });
+		const afterFailed = notify();
+		expect(noticesOf([failed, afterFailed], afterFailed)).toBeUndefined();
+
+		const lone = notify();
+		expect(noticesOf([user(), lone], lone)).toBeUndefined();
+	});
+
+	test("notices in a row after one wait all join and mark it once", () => {
+		const [cut, next] = [wait([job("x", "running")], { interrupted: true }), wait([])];
+		const [first, second] = [notify(), notify()];
+		const run = buildWaitRuns([cut, first, second, next], SHOWN).get(next.id)!;
+		expect(run.notices).toEqual([first, second]);
+		expect(run.woken).toEqual([0]);
+	});
+
+	test("a stream and its history reload fold the output that woke a wait alike", () => {
+		const output = notify();
+		const streaming = tool("wait", {
+			status: "running",
+			live: { kind: "wait", jobs: [job("x", "running")], at: 5 },
+		});
+		const settled = { ...streaming, status: "done" as const };
+		delete settled.live;
+		settled.details = { op: "wait", interrupted: true, jobs: [job("x", "running")] };
+		const live = buildWaitRuns([streaming, output], SHOWN).get(output.id);
+		const reloaded = buildWaitRuns([settled, output], SHOWN).get(output.id);
+		expect(live?.notices).toEqual([output]);
+		expect(reloaded?.notices).toEqual([output]);
+		expect(reloaded?.woken).toEqual(live?.woken ?? []);
 	});
 
 	test("a stream (running last wait with a live frame) and its history reload fold alike", () => {
@@ -355,13 +465,29 @@ describe("merging a run", () => {
 			wait([]),
 			wait([job("a", "completed")]),
 		]);
-		expect(view).toMatchObject({ waits: 4, interruptions: 1, empties: 2 });
+		expect(view).toMatchObject({ waits: 4, outputWakes: 0, interruptions: 1, empties: 2 });
 		expect(view.jobs.map((entry) => entry.job.status)).toEqual(["completed"]);
 		expect(waitMarksText(view)).toBe("interrupted by a message \u00b7 nothing to wait for 2 times");
-		expect(waitMarksText({ interruptions: 0, empties: 0 })).toBeUndefined();
-		expect(waitMarksText({ interruptions: 2, empties: 1 })).toBe(
+		expect(waitMarksText({ outputWakes: 0, interruptions: 0, empties: 0 })).toBeUndefined();
+		expect(waitMarksText({ outputWakes: 0, interruptions: 2, empties: 1 })).toBe(
 			"interrupted by a message 2 times \u00b7 nothing to wait for",
 		);
+	});
+
+	test("a wait the run's output woke reads apart from one a message cut short", () => {
+		const calls = [
+			wait([job("a", "running")], { interrupted: true }),
+			wait([job("a", "running")], { interrupted: true }),
+			wait([job("a", "running")], { interrupted: true }),
+			wait([job("a", "running")]),
+		];
+		// Output landed after the first and third calls, and after the last (a poll, no mark).
+		const view = mergeWaitRun(calls, [0, 2, 3]);
+		expect(view).toMatchObject({ waits: 4, outputWakes: 2, interruptions: 1, empties: 0 });
+		expect(waitMarksText(view)).toBe(
+			"interrupted by job output 2 times \u00b7 interrupted by a message",
+		);
+		expect(waitMarksText(mergeWaitRun(calls.slice(0, 1), [0]))).toBe("interrupted by job output");
 	});
 
 	test("the widget of the latest settled wait that kept one rides with its job", () => {
@@ -538,5 +664,78 @@ describe("one call", () => {
 		});
 		expect(waitSummary(view)).toBe("waiting on 1 of 3 jobs");
 		expect(waitSummary(mergeWaitRun([wait([job("a", "completed")])]))).toBe("1 job settled");
+	});
+});
+
+describe("a run's job output", () => {
+	test("reports merge per source in the order each first reported, the latest state winning", () => {
+		const merged = mergeNoticeReports([
+			notify(report("bg_1", ["error: one"]), report("api", ["WARN a"], { type: "service" })),
+			notify(report("bg_1", ["error: two"], { omitted: 3, running: false, pattern: "error|fail" })),
+			notify(report("api", ["WARN b"], { type: "service", stopped: true })),
+			notify(report("api", ["WARN c"], { type: "service" })),
+		]);
+		expect(merged).toEqual([
+			{
+				id: "bg_1",
+				type: "bash",
+				pattern: "error|fail",
+				lines: ["error: one", "error: two"],
+				omitted: 3,
+				running: false,
+				stopped: false,
+				dropped: 0,
+			},
+			{
+				id: "api",
+				type: "service",
+				pattern: "error",
+				lines: ["WARN a", "WARN b", "WARN c"],
+				omitted: 0,
+				running: true,
+				// Once a notice says notify is off, it stays off.
+				stopped: true,
+				dropped: 0,
+			},
+		]);
+	});
+
+	test("a job and a daemon of the same name stay apart", () => {
+		const merged = mergeNoticeReports([
+			notify(report("dev", ["error: a"]), report("dev", ["error: b"], { type: "service" })),
+		]);
+		expect(merged.map((entry) => `${entry.type}:${entry.lines.join()}`)).toEqual([
+			"bash:error: a",
+			"service:error: b",
+		]);
+	});
+
+	test("a source keeps its latest lines and counts the earlier ones it drops", () => {
+		const lines = (from: number, count: number) =>
+			Array.from({ length: count }, (_, i) => `line ${from + i}`);
+		const merged = mergeNoticeReports([
+			notify(report("bg_1", lines(0, 150))),
+			notify(report("bg_1", lines(150, 120), { omitted: 4 })),
+		]);
+		expect(merged).toHaveLength(1);
+		const [entry] = merged;
+		expect(entry!.lines).toHaveLength(RUN_MAX_LINES);
+		expect(entry!.lines[0]).toBe("line 70");
+		expect(entry!.lines.at(-1)).toBe("line 269");
+		expect(entry!.dropped).toBe(70);
+		expect(entry!.omitted).toBe(4);
+	});
+
+	test("total wait time adds each settled call's run time and the running call's time so far", () => {
+		const first = tool("wait", { startedAt: 1_000 });
+		const second = tool("wait", { startedAt: 60_000 });
+		const running = tool("wait", { status: "running", startedAt: 100_000 });
+		noteCallElapsed(first, 30_000);
+		noteCallElapsed(second, 25_000);
+		expect(runWaitMs([first, second], 0)).toBe(55_000);
+		expect(runWaitMs([first, second, running], 112_000)).toBe(67_000);
+		// A call the transcript never saw run, or one with no start, makes the total unknown.
+		expect(runWaitMs([first, tool("wait")], 0)).toBeUndefined();
+		expect(runWaitMs([first, tool("wait", { status: "running" })], 5)).toBeUndefined();
 	});
 });

@@ -306,7 +306,14 @@ export const TranscriptStream: Component<{
 								>
 									{(slot) => (
 										<Show when={waitRunOf(slot())}>
-											{(run) => <WaitToolCard calls={run().items} originOf={index.originOf} />}
+											{(run) => (
+												<WaitToolCard
+													calls={run().items}
+													notices={run().notices}
+													woken={run().woken}
+													originOf={index.originOf}
+												/>
+											)}
 										</Show>
 									)}
 								</Match>
@@ -331,6 +338,8 @@ export const TranscriptStream: Component<{
 								<Match when={item.kind === "agentMessage" && item}>
 									{(message) => <AgentMessageCard item={message()} />}
 								</Match>
+								{/* Output that woke a wait draws in that wait run's card. */}
+								<Match when={item.kind === "jobNotify" && index.waitSlot(item.id)}>{null}</Match>
 								{/* Notify output is tool activity, as in the TUI: hidden with it. */}
 								<Match when={item.kind === "jobNotify" && !toolActivityHidden() && item}>
 									{(notify) => (

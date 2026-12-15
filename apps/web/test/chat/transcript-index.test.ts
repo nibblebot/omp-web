@@ -56,6 +56,22 @@ const assistant = (over: Partial<Extract<ChatItem, { kind: "assistant" }>> = {})
 });
 const thinking = (): ChatItem => assistant({ blocks: [{ kind: "thinking", text: "hm" }] });
 const prose = (): ChatItem => assistant({ blocks: [{ kind: "text", text: "done" }] });
+/** Job output a background job reported (`async-notify`). */
+const notify = (): ChatItem => ({
+	kind: "jobNotify",
+	id: nextId++,
+	reports: [
+		{
+			id: "bg_1",
+			type: "bash",
+			pattern: "error",
+			lines: ["error: boom"],
+			omitted: 0,
+			running: true,
+			stopped: false,
+		},
+	],
+});
 function tool(name: string, over: Partial<ToolItem> = {}): ToolItem {
 	const id = nextId++;
 	return {
@@ -119,6 +135,13 @@ function expectMatches(
 			expect(index.consumed(item.id)).toBe(want.runs.consumedAssistantIds.has(item.id));
 			expect(index.turnMeta(item.id)).toEqual(want.meta.get(item.id));
 		}
+		if (item.kind === "jobNotify") {
+			// Output a run absorbed is a member, except while the open panel hides the run's card.
+			const lead = want.waits.get(item.id)?.items[0];
+			const drawsAlone =
+				lead === undefined || (options.hideActivityCards && hiddenWhileActivitiesOpen(lead));
+			expect(index.waitSlot(item.id)).toEqual(drawsAlone ? undefined : { lead: lead.id });
+		}
 		if (item.kind !== "tool") continue;
 		expect(index.hidden(item.id)).toBe(
 			options.hideActivityCards && hiddenWhileActivitiesOpen(item),
@@ -147,6 +170,8 @@ function expectMatches(
 			expect(waitSlot !== undefined && !isRunMember(waitSlot)).toBe(true);
 			if (waitSlot === undefined || isRunMember(waitSlot)) continue;
 			expect(waitSlot.items.map((t) => t.id)).toEqual(wait.items.map((t) => t.id));
+			expect(waitSlot.notices.map((n) => n.id)).toEqual(wait.notices.map((n) => n.id));
+			expect(waitSlot.woken).toEqual(wait.woken);
 		}
 	}
 }
@@ -227,6 +252,55 @@ describe("createTranscriptIndex", () => {
 				setOptions((was) => ({ ...was, ...change }));
 				expectMatches(index, state.items, options());
 			}
+			dispose();
+		});
+	});
+
+	test("folds the job output that woke a wait as its status settles, and draws it alone while the panel hides the run", () => {
+		clientSolid.createRoot((dispose) => {
+			const [state, setState] = clientStore.createStore<{ items: ChatItem[] }>({ items: [] });
+			const [options, setOptions] = clientSolid.createSignal<Options>({
+				...OPTIONS,
+				consolidated: false,
+			});
+			const index = createTranscriptIndex(() => state.items, options);
+			const set = setState as (...path: unknown[]) => void;
+			const push = (item: ChatItem) => {
+				setState("items", state.items.length, item);
+				expectMatches(index, state.items, options());
+			};
+			const settle = (item: ChatItem, details: Record<string, unknown>) => {
+				const at = state.items.findIndex((it) => it.id === item.id);
+				set("items", at, { status: "done", details: { op: "wait", ...details } });
+				expectMatches(index, state.items, options());
+			};
+			const jobs = [{ id: "bg_1", type: "bash", status: "running", label: "dev", durationMs: 5 }];
+
+			const [first, second] = [tool("wait"), tool("wait")];
+			const [woke, late] = [notify(), notify()];
+			push(user());
+			push(first);
+			// Output landing while the wait runs joins it, and stays once the wait reads interrupted.
+			push(woke);
+			expect(index.waitSlot(woke.id)).toEqual({ lead: first.id });
+			settle(first, { interrupted: true, jobs });
+			push(assistant());
+			push(second);
+			settle(second, { jobs: [{ ...jobs[0], status: "completed" }] });
+			// After a wait that settled on its own, output draws alone and ends the run.
+			push(late);
+			expect(index.waitSlot(late.id)).toBeUndefined();
+			const run = index.waitSlot(first.id);
+			expect(run !== undefined && !isRunMember(run) && run.notices.map((n) => n.id)).toEqual([
+				woke.id,
+			]);
+
+			setOptions((was) => ({ ...was, hideActivityCards: true }));
+			expectMatches(index, state.items, options());
+			expect(index.waitSlot(woke.id)).toBeUndefined();
+			setOptions((was) => ({ ...was, hideActivityCards: false, consolidated: true }));
+			expectMatches(index, state.items, options());
+			expect(index.waitSlot(woke.id)).toEqual({ lead: first.id });
 			dispose();
 		});
 	});

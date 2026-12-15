@@ -87,8 +87,12 @@ function waitCall(id: number, status: ToolStatus = "done"): ToolItem {
 
 /** The map `buildWaitRuns` returns for calls it folded into one run. */
 function waitRunOf(...calls: ToolItem[]): Map<number, WaitRun> {
-	const folded: WaitRun = { items: calls };
+	const folded: WaitRun = { items: calls, notices: [], woken: [] };
 	return new Map(calls.map((call) => [call.id, folded]));
+}
+
+function jobNotify(id: number): Extract<ChatItem, { kind: "jobNotify" }> {
+	return { kind: "jobNotify", id, reports: [] };
 }
 
 describe("groupToolRuns", () => {
@@ -279,6 +283,35 @@ describe("groupToolRuns", () => {
 		const runs = groupToolRuns(items, waitRunOf(w1, w2, w3));
 		expect(runs).toEqual([run(1, [tool(1, "read"), w1, tool(5, "glob")])]);
 		expect(runs[0]!.requestCount).toBe(3);
+	});
+
+	test("job output a wait run absorbed draws in its card and splits nothing; other output does", () => {
+		const [w1, w2] = [waitCall(2), waitCall(5)];
+		const [woke1, woke2, alone] = [jobNotify(3), jobNotify(6), jobNotify(8)];
+		const waitRuns = waitRunOf(w1, w2);
+		const folded = waitRuns.get(w1.id)!;
+		folded.notices.push(woke1, woke2);
+		waitRuns.set(woke1.id, folded).set(woke2.id, folded);
+		const items = [
+			tool(1, "read"),
+			w1,
+			woke1,
+			assistant(4, []),
+			w2,
+			woke2,
+			tool(7, "glob"),
+			alone,
+			tool(9, "edit"),
+		];
+		expect(groupToolRuns(items, waitRuns)).toEqual([
+			run(1, [tool(1, "read"), w1, tool(7, "glob")], { consumedAssistantIds: [4], turnCount: 1 }),
+			run(9, [tool(9, "edit")]),
+		]);
+		// A run that is not led by the last call (its card drawn elsewhere) leaves its output a breaker.
+		expect(groupToolRuns([tool(1, "read"), woke1, tool(7, "glob")], waitRuns)).toEqual([
+			run(1, [tool(1, "read")]),
+			run(7, [tool(7, "glob")]),
+		]);
 	});
 
 	test("assistant items that draw nothing between a wait run's calls are consumed, not splitting", () => {

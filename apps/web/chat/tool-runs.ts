@@ -67,8 +67,9 @@ export function callRunning(item: ToolItem, waitRuns: WaitRunLookup): boolean {
  * `waitRuns` (chat/wait-runs.ts) folds consecutive `wait` calls into one card
  * drawn at the first call: that call stands for the whole run and the later
  * calls are not members. The assistant items between them draw nothing (by the
- * wait-run rule), so they are prose-less and consumed like any other. Omit it
- * to treat every call alone.
+ * wait-run rule), so they are prose-less and consumed like any other, and the
+ * job output the wait run absorbed draws in its card, so it breaks nothing.
+ * Omit it to treat every call alone.
  */
 export function groupToolRuns(
 	items: readonly ChatItem[],
@@ -141,6 +142,13 @@ export function groupToolRuns(
 			gap = [];
 			flushRun();
 			pending.push(...dropped, item);
+		} else if (
+			item.kind === "jobNotify" &&
+			tools.length > 0 &&
+			waitRuns.get(item.id)?.items[0]?.id === tools.at(-1)!.id
+		) {
+			// Job output the wait run led by the last call absorbed: that card draws it.
+			continue;
 		} else {
 			flushRun(); // breakers close the run and clear the pending suffix
 			pending = [];

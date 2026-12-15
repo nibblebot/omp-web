@@ -92,4 +92,30 @@ describe("hiddenWhileActivitiesOpen", () => {
 		expect(runs.get(w2.id)).toBe(run);
 		expect(drawn(items).some((i) => i.kind === "tool")).toBe(false);
 	});
+
+	test("job output a hidden wait run absorbed stays drawn, so it shows on its own", () => {
+		const w = tool("wait", { status: "running" });
+		const output: ChatItem = {
+			kind: "jobNotify",
+			id: nextId++,
+			reports: [
+				{
+					id: "j1",
+					type: "bash",
+					pattern: "error",
+					lines: ["error: boom"],
+					omitted: 0,
+					running: true,
+					stopped: false,
+				},
+			],
+		};
+		const lead = user();
+		const items = [lead, w, output];
+		const runs = buildWaitRuns(items, SHOWN);
+		expect(runs.get(output.id)).toBe(runs.get(w.id)!);
+		expect(runs.get(w.id)!.notices).toEqual([output]);
+		expect(hiddenWhileActivitiesOpen(output)).toBe(false);
+		expect(drawn(items)).toEqual([lead, output]);
+	});
 });

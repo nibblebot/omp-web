@@ -1,12 +1,20 @@
-import { createEffect, createMemo, createSignal, For, Show, type Component } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Index, Show, type Component } from "solid-js";
 import type { WireWaitJob } from "#lib/wire/protocol";
 import { jumpToToolCard } from "../../../chat/tool-jump";
 import { waitCounts, type WaitAgent } from "../../../chat/wait-details";
-import { mergeWaitRun, waitMarksText, waitSummary } from "../../../chat/wait-runs";
+import {
+	mergeNoticeReports,
+	mergeWaitRun,
+	runWaitMs,
+	waitMarksText,
+	waitSummary,
+} from "../../../chat/wait-runs";
 import { createVisibleInterval } from "../../../page-visibility";
 import type { ToolItem } from "../../../state";
 import { openActivities } from "../../../store/activities";
+import type { JobNotifyItem } from "../../../store/slices/job-notify";
 import { formatDuration } from "../../../subagents/format";
+import { JobNotifySource } from "../../jobs/JobNotifySource";
 import { CollapsibleOutput, ToolCallIdContext, ToolCardShell } from "./ToolCardShell";
 import { WaitJobRow } from "./WaitJobRow";
 
@@ -92,21 +100,35 @@ function createRowClock(ticking: () => boolean): () => number {
  * with the summary, a segmented progress bar and the counts. A row opens in
  * place to its widget, output tail and actions. The calls of a run are folded
  * by `chat/wait-runs.ts`; the card renders at the first and stays mounted as
- * the run grows. A wait that returned a peer message (`details.waited`, only in
+ * the run grows. The job output that woke its waits (`notices`, SDK 19.6.1)
+ * leads the body, one box per job or daemon with its latest lines, and a card
+ * standing for more than one wait or holding output counts the run's total
+ * wait time. A wait that returned a peer message (`details.waited`, only in
  * transcripts before SDK 18.18.9; since then the message is its own
  * `AgentMessageCard` and the wait just reads interrupted), or found nothing to
- * wait for, shows its result text. `originOf` lets a row find the card that
- * started its job.
+ * wait for, shows its result text. `originOf` lets a row or an output box find
+ * the card that started its job.
  */
 export const WaitToolCard: Component<{
 	calls: readonly ToolItem[];
+	/** The job output notices the run absorbed (`WaitRun.notices`). */
+	notices?: readonly JobNotifyItem[];
+	/** The calls that output landed after (`WaitRun.woken`): the ones it cut short read so in the marks. */
+	woken?: readonly number[];
 	originOf?: (jobId: string) => ToolItem | undefined;
 }> = (props) => {
-	const view = createMemo(() => mergeWaitRun(props.calls));
+	const view = createMemo(() => mergeWaitRun(props.calls, props.woken));
+	const reports = createMemo(() => mergeNoticeReports(props.notices ?? []));
 	const counts = createMemo(() => waitCounts(view().jobs.map((entry) => entry.job)));
-	const now = createRowClock(() =>
-		view().jobs.some((entry) => entry.job.status === "running" && entry.at !== undefined),
+	const last = () => props.calls[props.calls.length - 1];
+	// The card stands for a run: more than one wait, or the output that woke one.
+	const isRun = () => view().waits > 1 || reports().length > 0;
+	const now = createRowClock(
+		() =>
+			view().jobs.some((entry) => entry.job.status === "running" && entry.at !== undefined) ||
+			(isRun() && last()?.status === "running"),
 	);
+	const totalMs = createMemo(() => (isRun() ? runWaitMs(props.calls, now()) : undefined));
 	const [expanded, setExpanded] = createSignal<ReadonlySet<string>>(new Set());
 	const toggle = (id: string) =>
 		setExpanded((open) => {
@@ -131,7 +153,6 @@ export const WaitToolCard: Component<{
 	});
 	const hasRows = () => view().jobs.length > 0 || view().agents.length > 0;
 	const marks = () => waitMarksText(view());
-	const last = () => props.calls[props.calls.length - 1];
 	return (
 		<ToolCallIdContext.Provider value={props.calls[0]?.toolCallId}>
 			<ToolCardShell
@@ -139,44 +160,72 @@ export const WaitToolCard: Component<{
 				item={props.calls[0]}
 				arg={hasRows() ? waitSummary(view()) : undefined}
 				status={last()?.status}
+				elapsedMs={totalMs()}
 				class="wait-tool"
 				meta={
-					<Show when={view().jobs.length > 0}>
-						<WaitProgressBar counts={counts()} />
-						<span class="wait-counts">
-							<Show when={counts().running > 0}>
-								<span
-									class="wait-count"
-									data-status="running"
-								>{`${counts().running} running`}</span>
-							</Show>
-							<Show when={counts().completed > 0}>
-								<span
-									class="wait-count"
-									data-status="completed"
-								>{`${counts().completed} done`}</span>
-							</Show>
-							<Show when={counts().failed > 0}>
-								<span class="wait-count" data-status="failed">{`${counts().failed} failed`}</span>
-							</Show>
-							<Show when={counts().cancelled > 0}>
-								<span
-									class="wait-count"
-									data-status="cancelled"
-								>{`${counts().cancelled} cancelled`}</span>
-							</Show>
-							<Show when={view().waits > 1}>
-								<span class="wait-count" data-status="waits">{`${view().waits} waits`}</span>
-							</Show>
-						</span>
-					</Show>
+					<>
+						<Show when={view().jobs.length > 0}>
+							<WaitProgressBar counts={counts()} />
+						</Show>
+						<Show when={view().jobs.length > 0 || isRun()}>
+							<span class="wait-counts">
+								<Show when={counts().running > 0}>
+									<span
+										class="wait-count"
+										data-status="running"
+									>{`${counts().running} running`}</span>
+								</Show>
+								<Show when={counts().completed > 0}>
+									<span
+										class="wait-count"
+										data-status="completed"
+									>{`${counts().completed} done`}</span>
+								</Show>
+								<Show when={counts().failed > 0}>
+									<span class="wait-count" data-status="failed">{`${counts().failed} failed`}</span>
+								</Show>
+								<Show when={counts().cancelled > 0}>
+									<span
+										class="wait-count"
+										data-status="cancelled"
+									>{`${counts().cancelled} cancelled`}</span>
+								</Show>
+								<Show when={view().waits > 1}>
+									<span class="wait-count" data-status="waits">{`${view().waits} waits`}</span>
+								</Show>
+								<Show when={totalMs()}>
+									{(ms) => (
+										<span
+											class="wait-count"
+											data-status="waits"
+											title="Total wait time of the run"
+										>{`waited ${formatDuration(ms())}`}</span>
+									)}
+								</Show>
+							</span>
+						</Show>
+					</>
 				}
 			>
+				<Show when={reports().length > 0}>
+					<div class="wait-notify">
+						<Index each={reports()}>
+							{(report) => (
+								<JobNotifySource
+									report={report()}
+									dropped={report().dropped}
+									keep="tail"
+									originOf={props.originOf}
+								/>
+							)}
+						</Index>
+					</div>
+				</Show>
 				<Show
 					when={hasRows()}
 					fallback={
 						<Show
-							when={props.calls.length === 1 && props.calls[0]}
+							when={props.calls.length === 1 && reports().length === 0 && props.calls[0]}
 							fallback={
 								<Show when={marks()}>{(text) => <div class="wait-marks">{text()}</div>}</Show>
 							}

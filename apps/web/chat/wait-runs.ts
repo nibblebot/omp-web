@@ -2,21 +2,31 @@
  * Folding consecutive `wait` calls into one card. An agent that waits again
  * and again (each call returns when one job settles) would stack a card per
  * call; a run is a maximal sequence of such calls with nothing visible in
- * between, and the transcript draws it as one merged card. Everything derives
- * from item fields, so a live stream and a history reload fold the same way.
- * Pure, so the folding stays testable without a DOM.
+ * between, and the transcript draws it as one merged card. The job output that
+ * woke a wait (an `async-notify` notice, `jobNotify`) joins the run as the SDK
+ * joins it to the wait's card (19.6.1), so a run of waits on jobs that report
+ * output reads as one card with all their lines. Everything derives from item
+ * fields, so a live stream and a history reload fold the same way. Pure, so the
+ * folding stays testable without a DOM.
  */
 import type { UsageItem } from "@oh-my-pi/pi-coding-agent/modes/view-model/overlays/usage-row";
 import type { WireJobWidgetView, WireWaitJob } from "#lib/wire/protocol";
+import { isRecord } from "#lib/wire/type-guards";
 import type { ChatItem, ToolItem } from "../state";
+import type { JobNotifyItem, JobNotifyReport } from "../store/slices/job-notify";
 import { formatDuration } from "../subagents/format";
 import { formatThinkingForDisplay, hasDisplayableThinking } from "./thinking";
+import { callElapsedMs } from "./tool-concise";
 import { formatTurnUsage, usageRowText, type TurnMeta } from "./turn-usage";
 import { waitCallOf, type WaitAgent } from "./wait-details";
 
 /** The calls of one run, oldest first; the card renders at the first. */
 export interface WaitRun {
 	items: ToolItem[];
+	/** The job output notices that landed while the run's latest call was open, oldest first: the card shows their lines and they draw nothing themselves. */
+	notices: JobNotifyItem[];
+	/** Indexes into `items` of the calls a notice landed after, ascending: such a call that was cut short was cut short by that output. */
+	woken: number[];
 }
 
 /** The display settings that decide whether an assistant item draws anything. */
@@ -63,13 +73,34 @@ function foldable(item: ToolItem): boolean {
 	return item.status === "done" && !waitCallOf(item).message;
 }
 
+/** A waiting poll (the SDK's `isWaitingPollDetails`): every job the call lists still runs and it delivered no output. */
+function waitingPoll(details: unknown): boolean {
+	if (!isRecord(details) || !Array.isArray(details.jobs) || details.jobs.length === 0) return false;
+	if (details.hasNewOutput === true) return false;
+	if (Array.isArray(details.cancelled) && details.cancelled.length > 0) return false;
+	return details.jobs.every((job) => isRecord(job) && job.status === "running");
+}
+
 /**
- * Every wait item of the transcript mapped to its run, in one pass. A run
- * grows over consecutive waits separated only by assistant items that draw
- * nothing; a user item, any other item or visible assistant content ends it.
- * A wait that consumed a message, failed or was stopped is a run of its own
- * and ends the one before it. Each item of a run maps to the same `WaitRun`,
- * so the caller renders the card at `run.items[0]` and nothing for the rest.
+ * Whether job output landing after a run's latest call joins the run (the
+ * SDK's `isOpenWaitDetails`): the call still runs, was cut short, or is a
+ * waiting poll. Output after a wait that settled on its own draws alone.
+ */
+function openForOutput(item: ToolItem): boolean {
+	if (item.status === "running") return true;
+	return item.status === "done" && (waitCallOf(item).interrupted || waitingPoll(item.details));
+}
+
+/**
+ * Every wait item of the transcript, and every job output notice a run
+ * absorbed, mapped to its run, in one pass. A run grows over consecutive waits
+ * separated only by assistant items that draw nothing and by the job output
+ * that lands while its latest call is open (`openForOutput`); a user item, any
+ * other item (output after a wait that settled on its own included) or visible
+ * assistant content ends it. A wait that consumed a message, failed or was
+ * stopped is a run of its own and ends the one before it. Each item of a run
+ * maps to the same `WaitRun`, so the caller renders the card at
+ * `run.items[0]` and nothing for the rest.
  */
 export function buildWaitRuns(
 	items: readonly ChatItem[],
@@ -81,13 +112,22 @@ export function buildWaitRuns(
 		if (item.kind === "tool" && item.name === "wait") {
 			if (foldable(item)) {
 				if (open) open.items.push(item);
-				else open = { items: [item] };
+				else open = { items: [item], notices: [], woken: [] };
 				runs.set(item.id, open);
 			} else {
-				runs.set(item.id, { items: [item] });
+				runs.set(item.id, { items: [item], notices: [], woken: [] });
 				open = undefined;
 			}
 			continue;
+		}
+		if (item.kind === "jobNotify" && open) {
+			const latest = open.items.length - 1;
+			if (openForOutput(open.items[latest]!)) {
+				open.notices.push(item);
+				if (open.woken.at(-1) !== latest) open.woken.push(latest);
+				runs.set(item.id, open);
+				continue;
+			}
 		}
 		// An assistant item that draws nothing leaves a run open; it is only read while one is.
 		if (item.kind === "assistant" && (!open || !assistantShowsContent(item, options))) continue;
@@ -117,7 +157,9 @@ export interface WaitRunView {
 	agents: WaitAgent[];
 	/** Waits in the run. */
 	waits: number;
-	/** Waits cut short by a message or completion notice. */
+	/** Waits cut short by the job output the run shows. */
+	outputWakes: number;
+	/** Waits cut short by anything else: a message or a completion notice. */
 	interruptions: number;
 	/** Waits that found nothing to wait for. */
 	empties: number;
@@ -144,17 +186,26 @@ export function sortRunJobs(jobs: readonly RunJob[]): RunJob[] {
  * Merge a run's calls. A job takes its latest state from the latest wait that
  * listed it, so one that settled in an early wait stays listed after later
  * waits stop mentioning it; a running last wait overrides from its live frame.
- * Agents are the latest wait's alone.
+ * Agents are the latest wait's alone. `woken` is the run's `WaitRun.woken`: a
+ * call among them that was cut short counts as woken by job output.
  */
-export function mergeWaitRun(items: readonly ToolItem[]): WaitRunView {
+export function mergeWaitRun(
+	items: readonly ToolItem[],
+	woken: readonly number[] = [],
+): WaitRunView {
 	const merged = new Map<string, RunJob>();
 	let agents: WaitAgent[] = [];
+	let outputWakes = 0;
 	let interruptions = 0;
 	let empties = 0;
+	let nextWoken = 0;
 	items.forEach((item, index) => {
 		const call = waitCallOf(item);
-		if (call.interrupted) interruptions++;
-		else if (item.status !== "running" && call.jobs.length === 0 && call.agents.length === 0)
+		while (nextWoken < woken.length && woken[nextWoken]! < index) nextWoken++;
+		if (call.interrupted) {
+			if (woken[nextWoken] === index) outputWakes++;
+			else interruptions++;
+		} else if (item.status !== "running" && call.jobs.length === 0 && call.agents.length === 0)
 			empties++;
 		agents = call.agents;
 		for (const job of call.jobs) {
@@ -180,9 +231,67 @@ export function mergeWaitRun(items: readonly ToolItem[]): WaitRunView {
 		jobs: sortRunJobs([...merged.values()]),
 		agents,
 		waits: items.length,
+		outputWakes,
 		interruptions,
 		empties,
 	};
+}
+
+/** Output lines a run keeps per job or daemon (the SDK's `RUN_MAX_LINES`); older ones only count. */
+export const RUN_MAX_LINES = 200;
+
+/** One job's or daemon's output across a run's notices: the latest report's state with every notice's lines. */
+export type RunReport = JobNotifyReport & {
+	/** Earlier lines the notices reported that the run no longer keeps (past `RUN_MAX_LINES`). */
+	dropped: number;
+};
+
+/**
+ * The output a run's notices reported, one report per job or daemon in the
+ * order each first reported (the SDK's `mergeReports`): its lines added up
+ * oldest first, keeping the latest `RUN_MAX_LINES`, the lines the notices left
+ * out summed, and `stopped` once any notice said so. Pattern and running state
+ * are the latest notice's.
+ */
+export function mergeNoticeReports(notices: readonly JobNotifyItem[]): RunReport[] {
+	const merged = new Map<string, RunReport>();
+	for (const notice of notices) {
+		for (const report of notice.reports) {
+			const key = `${report.type}:${report.id}`;
+			const known = merged.get(key);
+			const lines = known ? [...known.lines, ...report.lines] : report.lines;
+			const dropped = Math.max(0, lines.length - RUN_MAX_LINES);
+			merged.set(key, {
+				...report,
+				lines: dropped > 0 ? lines.slice(dropped) : lines,
+				omitted: (known?.omitted ?? 0) + report.omitted,
+				stopped: known?.stopped === true || report.stopped,
+				dropped: (known?.dropped ?? 0) + dropped,
+			});
+		}
+	}
+	return [...merged.values()];
+}
+
+/**
+ * A run's total wait time: each settled call's run time plus the running
+ * call's time so far (the SDK's wait run clock counts the earlier waits).
+ * Undefined while a call's time is unknown: a settled call the transcript
+ * never saw run, or a running call with no start time.
+ */
+export function runWaitMs(items: readonly ToolItem[], now: number): number | undefined {
+	let total = 0;
+	for (const item of items) {
+		const ms =
+			item.status === "running"
+				? item.startedAt === undefined
+					? undefined
+					: Math.max(0, now - item.startedAt)
+				: callElapsedMs(item);
+		if (ms === undefined) return undefined;
+		total += ms;
+	}
+	return total;
 }
 
 /** Run time to show for a job: a running job of a live frame keeps counting from the frame's arrival. */
@@ -241,11 +350,17 @@ export function waitSummary(view: Pick<WaitRunView, "jobs" | "agents">): string 
 		: `waiting on ${running} of ${jobs.length} ${noun}`;
 }
 
-/** The muted footer line of a run's marks: interruptions and waits that found nothing; undefined without any. */
+/** The muted footer line of a run's marks: interruptions (by job output, then by a message) and waits that found nothing; undefined without any. */
 export function waitMarksText(
-	view: Pick<WaitRunView, "interruptions" | "empties">,
+	view: Pick<WaitRunView, "outputWakes" | "interruptions" | "empties">,
 ): string | undefined {
 	const parts: string[] = [];
+	if (view.outputWakes > 0)
+		parts.push(
+			view.outputWakes === 1
+				? "interrupted by job output"
+				: `interrupted by job output ${view.outputWakes} times`,
+		);
 	if (view.interruptions > 0)
 		parts.push(
 			view.interruptions === 1

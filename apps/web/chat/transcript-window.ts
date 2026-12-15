@@ -41,8 +41,9 @@ export interface TranscriptWindow {
 
 /**
  * The first index at or before `index` the window can begin at: not inside a
- * run drawn at an earlier item (`leadOf` gives a member's first call). Looks
- * past assistant items, which draw no row of their own inside a run.
+ * run drawn at an earlier item (`leadOf` gives a member's first call; the job
+ * output a wait run absorbed is a member too). Looks past assistant items,
+ * which draw no row of their own inside a run.
  */
 export function windowStartFor(
 	items: readonly ChatItem[],
@@ -53,7 +54,7 @@ export function windowStartFor(
 	let at = from;
 	while (at < items.length && items[at]!.kind === "assistant") at++;
 	const item = items[at];
-	if (item === undefined || item.kind !== "tool") return from;
+	if (item === undefined) return from;
 	const lead = leadOf(item.id);
 	if (lead === item.id) return from;
 	for (let i = at - 1; i >= 0; i--) if (items[i]!.id === lead) return Math.min(i, from);
