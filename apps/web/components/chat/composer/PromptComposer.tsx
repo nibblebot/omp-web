@@ -142,14 +142,21 @@ export const PromptComposer: Component<PromptComposerProps> = (props) => {
 				settingValue<boolean>(`magicKeywords.${id}`) !== false,
 		),
 	);
-	const mirrored = () =>
-		!props.textOnly &&
-		((props.ghost?.text() ?? "") !== "" ||
-			(props.ghost?.hint() ?? "") !== "" ||
-			segments().some((seg) => seg.id !== undefined));
+	const mirrored = createMemo(
+		() =>
+			!props.textOnly &&
+			((props.ghost?.text() ?? "") !== "" ||
+				(props.ghost?.hint() ?? "") !== "" ||
+				segments().some((seg) => seg.id !== undefined)),
+	);
 	const syncMirror = () => {
 		if (mirrorEl) mirrorEl.scrollTop = textarea.scrollTop;
 	};
+	// A mirror mounts at scrollTop 0; a long draft's textarea may already be scrolled, and no
+	// scroll event follows until the next scroll, so line the new mirror up once it is inserted.
+	createEffect(() => {
+		if (mirrored()) syncMirror();
+	});
 	// A `?` draft sends as a /btw side question (parseInput): the field shows it, as the terminal
 	// recolours its editor, so the draft is never mistaken for a message to the agent.
 	const sideQuestion = createMemo(

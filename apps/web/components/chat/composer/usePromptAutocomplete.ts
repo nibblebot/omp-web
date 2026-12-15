@@ -83,7 +83,9 @@ export function usePromptAutocomplete(
 		const ta = getTextarea();
 		if (!ta) return;
 		ta.style.height = "auto";
-		ta.style.height = `${ta.scrollHeight}px`;
+		// scrollHeight leaves out the borders that the border-box height includes; without them
+		// the box is 2px short and overflows, which shows a classic scrollbar.
+		ta.style.height = `${ta.scrollHeight + ta.offsetHeight - ta.clientHeight}px`;
 	};
 
 	/** `:name` token ending at the caret; null outside the setting, inside a code fence, or with no trigger. */

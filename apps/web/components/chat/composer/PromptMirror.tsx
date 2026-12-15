@@ -32,6 +32,9 @@ export const PromptMirror: Component<{
 			}
 		</For>
 		<Show when={props.ghost !== ""}>
+			{/* A ghost that continues the draft's last word would glue onto it and carry it to the
+			    next line, where the textarea keeps it; the break opportunity keeps the draft's wrap. */}
+			<wbr />
 			<span class="prompt-ghost">{props.ghost}</span>
 		</Show>
 		<Show when={(props.hint ?? "") !== ""}>

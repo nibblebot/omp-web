@@ -11,6 +11,9 @@
 	font: inherit;
 	max-height: 40dvh;
 	overflow-y: auto;
+	/* Same gutter as .prompt-mirror, so both wrap at one width whether or not a classic
+	   scrollbar shows, and the text never reflows when the bar appears. */
+	scrollbar-gutter: stable;
 	/* Progressive enhancement: native content sizing where supported. */
 	field-sizing: content;
 	transition: border-color var(--dur-fast) var(--ease-out);
@@ -64,6 +67,8 @@
 	box-sizing: border-box;
 	pointer-events: none;
 	overflow: hidden;
+	/* Reserves the textarea's scrollbar width (none with overlay scrollbars): see .prompt-box textarea. */
+	scrollbar-gutter: stable;
 	white-space: pre-wrap;
 	overflow-wrap: break-word;
 	border: 1px solid transparent;
