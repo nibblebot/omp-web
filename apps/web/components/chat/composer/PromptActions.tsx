@@ -12,7 +12,7 @@ import {
 	stopTurn,
 } from "../../../state";
 import { compactComposer } from "../../../prompt/compact-composer";
-import { queueModifierHeld } from "../../../prompt/queue-modifier";
+import { createQueueModifier } from "../../../prompt/queue-modifier";
 import { ArrowUpIcon, CornerDownRightIcon, ListPlusIcon, StopIcon } from "../../ui/icons";
 
 /** How long a press on Steer is held before it queues the message as a follow-up instead. */
@@ -48,8 +48,8 @@ export const PromptActions: Component<PromptActionsProps> = (props) => {
 	const cannotSend = () =>
 		paused() || isSwitching() || !isReady() || isSessionChanging() || !hasContent();
 	const compactTurn = () => compactComposer() && state.streaming;
-	// The modifier is read first so its window listeners are up before the first turn streams.
-	const queueMode = createMemo(() => queueModifierHeld() && state.streaming);
+	const modifierHeld = createQueueModifier();
+	const queueMode = createMemo(() => state.streaming && modifierHeld());
 	// Hold-to-queue on the phone layout's Steer button. A hold that fired swallows the
 	// click that follows the release.
 	let holdTimer: ReturnType<typeof setTimeout> | undefined;
