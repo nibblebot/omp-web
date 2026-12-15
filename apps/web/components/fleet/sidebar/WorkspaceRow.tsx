@@ -254,8 +254,6 @@ export const WorkspaceRow: Component<{
 	const isAttached = () => d().workspaceId === state.currentWorkspaceId;
 	/** Selected row: the switch target while its switch is in flight or failed, else the attached session (rowSelected). */
 	const selected = createMemo(() => rowSelected(d().workspaceId));
-	/** Some row of the workspace is ready: a header row keeps the ready rail for its workspace. */
-	const anyReady = createMemo(() => rows().some((row) => row.status === "ready"));
 	/** Activity for THIS row (blocked, in progress, unreviewed, unread, idle),
 	 *  shared with the collapsed group summary through rowActivity so the two
 	 *  always agree. Git dirtiness deliberately does NOT feed it; uncommitted
@@ -409,9 +407,9 @@ export const WorkspaceRow: Component<{
 					"roster-row--clone": isClone(),
 					"roster-row--title-first": titleOnTop(),
 					// Ready rows wear the right-edge rail; asleep ones dim their title
-					// (until a wake is in flight). A header row speaks for its whole
-					// workspace: the rail while any row is ready, dimmed while all sleep.
-					"roster-row--ready": header() ? anyReady() : d().status === "ready",
+					// (until a wake is in flight). A header row is the branch, not a
+					// session: its listed sessions wear the rails, and it dims while all sleep.
+					"roster-row--ready": !header() && d().status === "ready",
 					"roster-row--asleep":
 						(header() ? liveCount() === 0 : d().status === "asleep") && !activating(),
 				}}
