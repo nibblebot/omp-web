@@ -131,6 +131,7 @@ import { startScheduledPrompts } from "./schedule-secrets-methods";
 import { initSdkTuiGlobals } from "./sdk-tui-globals";
 import { initSettings } from "./settings-boot";
 import { registerBootSettings } from "./conversation-start";
+import { warnUnsavedModelPreset } from "./graph-model-adapter";
 import { holdRetiredSpeechSuccessors } from "./retired-speech-roles";
 import { pinWebDefaults } from "./default-pins";
 
@@ -1378,6 +1379,8 @@ if (config.resume) {
 	followMainTranscript(bootEntry);
 	clearSubagents(bootEntry);
 	await daemonBroker.broadcastAvailableCommands(bootEntry);
+	// As the CLI warns at startup: the resumed file can put the session on unsaved preset edits.
+	warnUnsavedModelPreset(bootEntry, (_entry, message) => collabSession.holdStartupNotice(message));
 } else {
 	// The process-start boundary `omp --restore` reads, as the CLI records it (main.ts). The
 	// --resume switch above records its own, as do new and switch later (agent-session.ts).

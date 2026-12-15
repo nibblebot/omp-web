@@ -767,6 +767,74 @@ describe("model presets on a running session", () => {
 		fresh.setSessionModelPreset({ preset: "fast" });
 		expect(fresh.getModelRoles()).toEqual({ default: "a/one:high", smol: "a/small" });
 	});
+
+	test("clearing leaves the preset for the configured roles, and new sessions start on none", async () => {
+		const { settings, other } = await presetProcesses();
+		const { entry, live } = presetEntry(settings);
+		await methodsTable().applyModelPreset!(entry, ["fast"]);
+
+		const answer = (await methodsTable().clearModelPreset!(entry, [])) as {
+			cleared: true;
+			message: string;
+			warning?: true;
+		};
+		expect(answer.cleared).toBe(true);
+		expect(answer.warning).toBeUndefined();
+		expect(answer.message).toStartWith("Left model preset; on config roles (a/one");
+		expect(live.model?.id).toBe("one");
+		expect(live.persisted).toEqual([false, false]);
+		expect(settings.sessionModelPreset).toBeUndefined();
+		expect(settings.getModelRoles()).toEqual(CONFIG_ROLES);
+
+		await settings.flush();
+		await other.reloadFromDisk();
+		expect(defaultSessionModelPreset(other)).toBeUndefined();
+	});
+
+	test("the presets answer tells where the session stands: current, unsaved edits and the startup preset", async () => {
+		const dir = tempDir("omp-presets-standing-");
+		// `lean` unsets the slow role for sessions on it.
+		writeFileSync(
+			join(dir, "config.yml"),
+			`${PRESET_CONFIG}  lean:\n    modelRoles:\n      default: a/one\n      slow: null\n`,
+		);
+		const settings = await Settings.loadIsolated({ agentDir: dir, cwd: dir });
+		const { entry } = presetEntry(settings);
+		const standing = async () => {
+			const { presets, ...rest } = (await methodsTable().getModelPresets!(entry, [])) as Record<
+				string,
+				unknown
+			> & { presets: unknown[] };
+			return { presets, rest };
+		};
+
+		const before = await standing();
+		expect(before.rest).toEqual({ names: ["fast", "lean"] });
+		expect(before.presets[1]).toEqual({
+			name: "lean",
+			source: "global",
+			modelRoles: { default: "a/one" },
+			unsetRoles: ["slow"],
+		});
+
+		await methodsTable().applyModelPreset!(entry, ["fast"]);
+		expect((await standing()).rest).toEqual({
+			names: ["fast", "lean"],
+			active: "fast",
+			current: "fast",
+			startup: "fast",
+		});
+
+		await methodsTable().setModelRole!(entry, ["smol", "a", "small", "inherit"]);
+		await methodsTable().clearModelRole!(entry, ["slow"]);
+		expect((await standing()).rest).toEqual({
+			names: ["fast", "lean"],
+			current: "fast",
+			edited: true,
+			startup: "fast",
+			edits: { roles: { smol: "a/small", slow: null } },
+		});
+	});
 });
 
 /** Message-only transcript stub for the graph rows, oldest first on disk. */
@@ -1262,6 +1330,7 @@ describe("READ_ONLY classification", () => {
 		cancelJob: true,
 		cancelPendingColdCompaction: true,
 		cancelScheduledPrompt: true,
+		clearModelPreset: true,
 		clearModelRole: true,
 		clearQueue: true,
 		deleteManagedSkill: true,

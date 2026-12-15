@@ -1,6 +1,7 @@
-import type { AvailableSlashCommand } from "#lib/wire/protocol";
+import type { AvailableSlashCommand, ModelPresetState } from "#lib/wire/protocol";
 import type { SlashCommandSource } from "#lib/wire/slash-busy";
 import type { FeatureStatus } from "../features/manifest";
+import { presetSegmentLabel } from "../usage/model-roles";
 import { SDK_BUILTINS, type SdkBuiltin } from "./sdk-builtins";
 
 /**
@@ -430,7 +431,7 @@ export interface CommandLiveSource {
 	queuedMessageCount?: number;
 	contextUsage?: { percent: number } | undefined;
 	sessionName?: string | undefined;
-	modelPresets?: { names: string[]; active?: string } | undefined;
+	modelPresets?: ModelPresetState | undefined;
 }
 
 const onOff = (v: boolean | undefined): string => (v ? "on" : "off");
@@ -460,7 +461,10 @@ export function commandLiveState(name: string, s: CommandLiveSource): string | u
 		case "context":
 			return s.contextUsage ? `${Math.round(s.contextUsage.percent)}% used` : undefined;
 		case "modelpreset":
-			return s.modelPresets?.active;
+			// The preset the session is on, marked while edited; nothing while it is on none.
+			return s.modelPresets?.active !== undefined || s.modelPresets?.current !== undefined
+				? presetSegmentLabel(s.modelPresets)
+				: undefined;
 		case "rename":
 			return s.sessionName || undefined;
 		default:

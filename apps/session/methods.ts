@@ -138,6 +138,7 @@ import {
 	type GraphNavigateOptions,
 	type GraphQuery,
 	type TurnRef,
+	warnUnsavedModelPreset,
 } from "./graph-model-adapter";
 import { transcriptHistoryFrames } from "./transcript-history";
 
@@ -466,6 +467,8 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 				clearSubagents(entry);
 				dropHeldQueue(entry);
 				await deps.broker.broadcastAvailableCommands(entry);
+				// The SDK rebinds the model preset the resumed file recorded, edits included.
+				warnUnsavedModelPreset(entry, notifyEvent);
 			}
 			return { cancelled: !ok };
 		}
@@ -531,6 +534,7 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 	const graph = createGraphModelHandlers({
 		rebuildTranscript: (entry) =>
 			broadcastHistory(entry.handle, transcriptHistoryFrames(entry.session)),
+		notify: notifyEvent,
 		uiContext: buildUiContext,
 		// A same-file rewind leaves the transcript id, so the goal change detaches no run; the
 		// bracket only holds a queued continuation until the navigation (and any abort) lands.
@@ -758,6 +762,7 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 						clearSubagents(entry);
 						dropHeldQueue(entry);
 						await deps.broker.broadcastAvailableCommands(entry);
+						warnUnsavedModelPreset(entry, notifyEvent);
 					}
 					return !ok;
 				},
@@ -1099,6 +1104,7 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 		saveModelPreset: async (entry, a) => graph.saveModelPreset(entry, a[0] as string),
 		applyModelPreset: async (entry, a) => graph.applyModelPreset(entry, a[0] as string),
 		deleteModelPreset: async (entry, a) => graph.deleteModelPreset(entry, a[0] as string),
+		clearModelPreset: async (entry) => graph.clearModelPreset(entry),
 		getModelMentions: async (entry) => graph.getModelMentions(entry),
 		getIntegrationMentions: async (entry) => ({ entries: integrationMentions(entry) }),
 		setAutoCompaction: async (entry, a) => {

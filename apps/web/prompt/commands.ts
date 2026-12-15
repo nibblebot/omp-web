@@ -253,15 +253,15 @@ function modelRoute(args: string): void {
 	else void switchSessionModel(d.selector);
 }
 
-const MODEL_PRESET_ACTIONS: readonly string[] = ["list", "save", "apply", "delete"];
+const MODEL_PRESET_ACTIONS: readonly string[] = ["list", "save", "apply", "clear", "delete"];
 
-/** `/modelpreset [list|save|switch|delete] [name]` (`apply` also accepted); bare lists presets. */
+/** `/modelpreset [list|save|switch|clear|delete] [name]` (`apply` also accepted); bare lists presets. */
 function modelPresetRoute(args: string): void {
 	const words = args.trim() ? args.trim().split(/\s+/) : [];
 	const word = words[0] ?? "list";
 	const action = word === "switch" ? "apply" : word;
 	if (!MODEL_PRESET_ACTIONS.includes(action)) {
-		pushNotice("error", "Usage: /modelpreset [list|save|switch|delete] [name]");
+		pushNotice("error", "Usage: /modelpreset [list|save|switch|clear|delete] [name]");
 		return;
 	}
 	void runModelPresetCommand(action as ModelPresetAction, words.slice(1).join(" ") || undefined);

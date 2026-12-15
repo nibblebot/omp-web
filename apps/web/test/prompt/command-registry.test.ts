@@ -222,6 +222,11 @@ describe("commandLiveState", () => {
 		expect(
 			commandLiveState("modelpreset", { modelPresets: { names: ["fast"], active: "fast" } }),
 		).toBe("fast");
+		expect(
+			commandLiveState("modelpreset", {
+				modelPresets: { names: ["fast"], current: "fast", edited: true },
+			}),
+		).toBe("fast*");
 	});
 
 	test("shows nothing when there is no value", () => {

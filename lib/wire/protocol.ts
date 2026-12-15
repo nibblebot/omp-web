@@ -60,21 +60,51 @@ export interface ModelPresetDetail {
 	source: ModelPresetSource;
 	/** role -> "provider/id" or "provider/id:level", leaving out roles the preset unsets; {} when invalid. */
 	modelRoles: Record<string, string>;
+	/** Additive: roles the preset unsets (`null`), so sessions on it run them unassigned; absent when none. */
+	unsetRoles?: string[];
 	defaultThinkingLevel?: string;
 	/** Parse error for a malformed hand-edited preset; absent when valid. */
 	invalid?: string;
 }
 
-/** `getModelPresets` answer: sorted names, the active preset, and per-preset details. */
-export interface ModelPresetsAnswer {
+/**
+ * Additive: the session's own edits to its model preset, not yet saved back with `saveModelPreset`:
+ * role values (`null`: unset in this session) and the default thinking level.
+ */
+export interface ModelPresetEdits {
+	roles?: Record<string, string | null>;
+	defaultThinkingLevel?: string;
+}
+
+/**
+ * Where the session stands on model presets (SDK 19.6.1 binds a session to a preset by name).
+ * `current`, `edited` and `startup` are additive.
+ */
+export interface ModelPresetState {
 	names: string[];
 	/** Preset the session is on; absent when it is on none, holds unsaved edits to it, or it is gone. */
 	active?: string;
-	presets: ModelPresetDetail[];
+	/** Preset deciding the session's roles, edited or not; absent when it is on the configured roles. */
+	current?: string;
+	/** Present (true) when the session holds edits to `current` that were never saved back. */
+	edited?: true;
+	/** Preset new sessions start on (config `modelPreset`); absent when they start on none. */
+	startup?: string;
 }
 
-/** Where a role assignment persists: global config.yml or project .omp/config.yml. */
-export type ModelRoleStorage = "global" | "project";
+/** `getModelPresets` answer: sorted names, where the session stands, and per-preset details. */
+export interface ModelPresetsAnswer extends ModelPresetState {
+	presets: ModelPresetDetail[];
+	/** Additive: the session's unsaved edits to `current`; present only with `edited`. */
+	edits?: ModelPresetEdits;
+}
+
+/**
+ * Where a role assignment persists: global config.yml or project .omp/config.yml. Additive:
+ * `session` while a model preset decides the session's roles, which keeps role edits in this
+ * session until the preset is saved.
+ */
+export type ModelRoleStorage = "global" | "project" | "session";
 
 /** One row of the roles picker catalog: every known role (built-in + custom), assigned or not. */
 export interface ModelRoleCatalogEntry {
@@ -123,15 +153,15 @@ export interface WebSessionState {
 	modelRoles?: Array<{ role: string; provider: string; id: string }>;
 	/** Full role catalog for the roles picker; undefined when the catalog cannot be built (no models). */
 	modelRoleCatalog?: ModelRoleCatalogEntry[];
-	/** Configured persistence scope for role edits (settings `modelRoleStorage`). */
+	/** Persistence scope for role edits: settings `modelRoleStorage`, or `session` while on a model preset. */
 	modelRoleStorage?: ModelRoleStorage;
 	thinkingLevel: ThinkingLevel | undefined;
 	/** True when the configured selector is `auto`; `thinkingLevel` then holds the provisional or per-turn resolved effort. */
 	autoThinking?: boolean;
 	/** `session.getAvailableEffortSelectors()` for the active model, in SDK order. Empty or absent = no thinking dial. */
 	thinkingSelectors?: string[];
-	/** Saved model presets; absent when none exist. `active` as in `ModelPresetsAnswer`. */
-	modelPresets?: { names: string[]; active?: string };
+	/** Saved model presets and where the session stands on them; absent when none exist and the session is on none. */
+	modelPresets?: ModelPresetState;
 	/** Effective Task subagent model `provider/id`; absent when Task inherits the session model. */
 	taskModel?: string;
 	isStreaming: boolean;
@@ -1099,6 +1129,9 @@ export type WebMethodName =
 	| "saveModelPreset"
 	| "applyModelPreset"
 	| "deleteModelPreset"
+	// Args none; leaves the session's model preset for the configured role models, and new
+	// sessions start on none (`/modelpreset clear`). Answers `{ cleared: true, message, warning? }`.
+	| "clearModelPreset"
 	| "getResumeCapabilities"
 	| "resumeResolve"
 	| "resumeList"

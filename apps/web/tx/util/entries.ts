@@ -354,6 +354,18 @@ export function serviceTierChangeOf(e: RawEntry): { serviceTier: string | null }
 	return { serviceTier: typeof e.serviceTier === "string" ? e.serviceTier : null };
 }
 
+/**
+ * Model-preset system row (entry type "model_preset"): the preset the session went on (null when
+ * it left one) and whether the entry carries edits to it not yet saved back.
+ */
+export function modelPresetOf(e: RawEntry): { preset: string | null; edited: boolean } | null {
+	if (e.type !== "model_preset") return null;
+	return {
+		preset: typeof e.preset === "string" ? e.preset : null,
+		edited: e.roles !== undefined || e.defaultThinkingLevel !== undefined,
+	};
+}
+
 /** Title-change system row (entry type "title_change"); corpus uses previousTitle/title. */
 export function titleChangeOf(e: RawEntry): {
 	previousTitle: string | null;

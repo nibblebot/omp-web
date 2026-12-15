@@ -2,7 +2,7 @@ import type { ModelRoleCatalogEntry } from "#lib/wire/protocol";
 import type { JSX } from "solid-js";
 import { setState } from "../../../web/state";
 import { ModelRolesTab } from "../../../web/components/models/ModelRolesTab";
-import { seedDialog } from "../../fixtures/models";
+import { heavy, heavyEdits, seedDialog } from "../../fixtures/models";
 import { defineStory } from "../../registry";
 
 /** The tab fills the dialog's panel: a frame stands in for the Modal's fixed height and surface. */
@@ -88,6 +88,19 @@ export default defineStory({
 			name: "Hidden role",
 			description: "A hidden, unassigned role: Show instead of Hide, Unassign disabled.",
 			seed: seedDialog({ tab: "roles", role: "vision" }),
+			render,
+		},
+		{
+			name: "On a preset",
+			description:
+				"The session is on the heavy preset: role edits stay in this session until the preset is saved, as the plan role's raised level shows.",
+			seed: seedDialog({
+				tab: "roles",
+				role: "plan",
+				presets: [heavy],
+				active: "heavy",
+				edits: heavyEdits,
+			}),
 			render,
 		},
 		{

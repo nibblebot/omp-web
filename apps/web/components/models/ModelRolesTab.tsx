@@ -144,7 +144,15 @@ export const ModelRolesTab: Component<{
 								<p class="picker-detail">
 									{roleDisplay(entry()) ?? "Unassigned: auto-selection applies."} Source:{" "}
 									{entry().source}.
-									<Show when={state.modelRoleStorage}>{(scope) => <> Saved to {scope()}.</>}</Show>
+									<Show when={state.modelRoleStorage}>
+										{(scope) =>
+											scope() === "session" ? (
+												<>{` Edits stay in this session while it is on preset "${state.modelPresets?.current}"; saving the preset keeps them.`}</>
+											) : (
+												<> Saved to {scope()}.</>
+											)
+										}
+									</Show>
 								</p>
 								<div class="model-dialog-actions">
 									<label class="model-dialog-field">

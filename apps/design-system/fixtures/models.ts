@@ -1,6 +1,12 @@
-import type { ModelBrowserEntry, ModelPresetDetail } from "#lib/wire/protocol";
+import type {
+	ModelBrowserEntry,
+	ModelPresetDetail,
+	ModelPresetEdits,
+	ModelRoleCatalogEntry,
+} from "#lib/wire/protocol";
 import { setState, type ModelDialogTab } from "../../web/state";
 import { openModelDialog, seedRecentModels } from "../../web/store/models";
+import { splitRoleValue } from "../../web/usage/model-roles";
 import { answerCalls } from "../session";
 import { modelInfos, modelRoleCatalog } from "./overlays";
 
@@ -40,7 +46,7 @@ export const heavy: ModelPresetDetail = {
 	},
 	defaultThinkingLevel: "high",
 };
-/** Differs from the live roles in the default and plan roles and adds slow, which is unassigned now. */
+/** Differs from the live roles in the default, plan and slow roles, and unsets commit, which is assigned now. */
 export const fast: ModelPresetDetail = {
 	name: "fast",
 	source: "global",
@@ -50,6 +56,7 @@ export const fast: ModelPresetDetail = {
 		plan: "openai/gpt-5.2:low",
 		slow: "google/gemini-3-pro:high",
 	},
+	unsetRoles: ["commit"],
 	defaultThinkingLevel: "low",
 };
 export const shared: ModelPresetDetail = {
@@ -72,29 +79,66 @@ export const broken: ModelPresetDetail = {
 	invalid: 'modelRoles.default: expected "provider/model", got 42',
 };
 
+/** The session's unsaved edits to `heavy`: plan at a higher level and slow unset. */
+export const heavyEdits: ModelPresetEdits = {
+	roles: { plan: "openai/gpt-5.2:high", slow: null },
+};
+
+/** The fixture role catalog as the session reports it while it holds `edits` to its preset. */
+function catalogWith(edits: ModelPresetEdits | undefined): ModelRoleCatalogEntry[] {
+	return modelRoleCatalog.map((entry) => {
+		const value = edits?.roles?.[entry.role];
+		if (value === undefined) return entry;
+		if (value === null)
+			return {
+				...entry,
+				provider: undefined,
+				id: undefined,
+				thinkingLevel: undefined,
+				value: undefined,
+			};
+		const { model, level } = splitRoleValue(value);
+		const [provider, id] = model.split("/");
+		return { ...entry, provider, id, thinkingLevel: level, value };
+	});
+}
+
 export interface DialogSeed {
 	tab: ModelDialogTab;
 	role?: string;
 	presets?: ModelPresetDetail[];
+	/** The preset the session is on (and new sessions start on); none when absent. */
 	active?: string;
+	/** The session's unsaved edits to `active`. */
+	edits?: ModelPresetEdits;
 }
 
 /** Real store actions: the dialog opens through `openModelDialog`, which loads the fake session's answers. */
-export function seedDialog({ tab, role, presets = [], active }: DialogSeed): () => void {
+export function seedDialog({ tab, role, presets = [], active, edits }: DialogSeed): () => void {
 	return () => {
 		const names = presets.map((preset) => preset.name).sort();
+		const standing =
+			active === undefined
+				? { names }
+				: edits === undefined
+					? { names, active, current: active, startup: active }
+					: { names, current: active, edited: true as const, startup: active };
 		answerCalls({
 			getModelBrowser: () => browserEntries,
-			getModelPresets: () => ({ names, active, presets }),
+			getModelPresets: () => ({ ...standing, presets, ...(edits ? { edits } : {}) }),
 			applyModelPreset: (args) => ({ applied: args[0], warnings: [] }),
+			clearModelPreset: () => ({
+				cleared: true,
+				message: "Left model preset; on config roles (anthropic/claude-opus-5-5 · high)",
+			}),
 			saveModelPreset: (args) => ({ message: `Saved preset "${args[0]}".` }),
 			deleteModelPreset: () => ({ result: "deleted" }),
 		});
 		setState({
-			modelRoleCatalog,
-			modelRoleStorage: "global",
+			modelRoleCatalog: catalogWith(edits),
+			modelRoleStorage: active === undefined ? "global" : "session",
 			thinkingSelectors: ["off", "low", "medium", "high", "xhigh"],
-			modelPresets: names.length > 0 ? { names, active } : undefined,
+			modelPresets: names.length > 0 ? standing : undefined,
 		});
 		seedRecentModels(recentSelectors);
 		openModelDialog(tab, role);

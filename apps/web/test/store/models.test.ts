@@ -2,9 +2,11 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import * as transport from "../../store/transport";
 import { setState, state } from "../../state";
 import {
+	clearModelPreset,
 	deleteModelPreset,
 	openModelDialog,
 	presetNameError,
+	runModelPresetCommand,
 	saveModelPreset,
 	selectModelDialogRole,
 	selectModelDialogTab,
@@ -34,6 +36,7 @@ beforeEach(() => {
 	setState("modal", null);
 	setState("modelPresets", undefined);
 	setState("modelPresetDetails", undefined);
+	setState("modelPresetEdits", undefined);
 	setState("modelDialogTab", "presets");
 	setState("modelDialogRole", undefined);
 	setState("modelPickerTask", false);
@@ -258,6 +261,29 @@ describe("preset save, update and delete", () => {
 		expect(calls.filter((c) => c.method === "getModelPresets")).toHaveLength(2);
 	});
 
+	test("a save that a project preset of the same name shadows warns with the server message", async () => {
+		const message =
+			'Saved model preset "fast" to the global config, but the project config still defines a preset of the same name, which takes precedence';
+		respond = (method) => (method === "saveModelPreset" ? { message, shadowed: true } : details);
+		await saveModelPreset("fast");
+		await updateModelPreset("fast");
+		expect(notices()).toEqual([
+			{ level: "warning", message },
+			{ level: "warning", message },
+		]);
+	});
+
+	test("the details load keeps the session's unsaved edits to its preset", async () => {
+		const edits = { roles: { smol: "a/small", slow: null } };
+		respond = (method) =>
+			method === "saveModelPreset" ? { message: "ok" } : { ...details, edits };
+		await saveModelPreset("fast");
+		expect(state.modelPresetEdits).toEqual(edits);
+		respond = (method) => (method === "saveModelPreset" ? { message: "ok" } : details);
+		await saveModelPreset("fast");
+		expect(state.modelPresetEdits).toBeUndefined();
+	});
+
 	test("a failed preset list load becomes an error notice", async () => {
 		respond = (method) => {
 			if (method === "getModelPresets") throw new Error("offline");
@@ -266,5 +292,62 @@ describe("preset save, update and delete", () => {
 		await deleteModelPreset("fast");
 		expect(notices().map((n) => n.level)).toEqual(["info", "error"]);
 		expect(notices()[1]?.message).toBe("Could not load presets: offline");
+	});
+});
+
+describe("leaving a model preset", () => {
+	test("clear relays the session's message, and warns when the model did not switch", async () => {
+		respond = () => ({ cleared: true, message: "Left model preset; on config roles (a/one)" });
+		expect(await clearModelPreset()).toBe(true);
+		respond = () => ({
+			cleared: true,
+			message: "Session left its model preset, but the model was not switched: offline",
+			warning: true,
+		});
+		expect(await clearModelPreset()).toBe(true);
+		expect(calls).toEqual([
+			{ method: "clearModelPreset", args: [] },
+			{ method: "clearModelPreset", args: [] },
+		]);
+		expect(notices()).toEqual([
+			{ level: "info", message: "Left model preset; on config roles (a/one)" },
+			{
+				level: "warning",
+				message: "Session left its model preset, but the model was not switched: offline",
+			},
+		]);
+	});
+
+	test("a refused clear is an error and reports failure", async () => {
+		respond = () => {
+			throw new Error("Model preset not cleared: no credentials for a/one");
+		};
+		expect(await clearModelPreset()).toBe(false);
+		expect(notices()).toEqual([
+			{
+				level: "error",
+				message: "Preset clear failed: Model preset not cleared: no credentials for a/one",
+			},
+		]);
+	});
+
+	test("/modelpreset clear leaves the preset; with a name it is a usage error and sends nothing", async () => {
+		respond = () => ({ cleared: true, message: "Left model preset; on config roles (a/one)" });
+		await runModelPresetCommand("clear", "fast");
+		expect(calls).toEqual([]);
+		expect(notices()).toEqual([{ level: "error", message: "Usage: /modelpreset clear" }]);
+		await runModelPresetCommand("clear");
+		expect(calls).toEqual([{ method: "clearModelPreset", args: [] }]);
+	});
+
+	test("/modelpreset list marks the preset the session is on and its unsaved edits", async () => {
+		respond = () => ({ names: ["deep", "fast"], current: "fast", edited: true, presets: [] });
+		await runModelPresetCommand("list");
+		respond = () => ({ names: ["deep", "fast"], active: "deep", current: "deep", presets: [] });
+		await runModelPresetCommand("list");
+		expect(notices().map((n) => n.message)).toEqual([
+			"Presets: deep, fast (active, edited)",
+			"Presets: deep (active), fast",
+		]);
 	});
 });

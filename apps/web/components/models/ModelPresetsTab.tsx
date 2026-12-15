@@ -12,6 +12,7 @@ import type { ModelPresetDetail } from "#lib/wire/protocol";
 import { state } from "../../state";
 import {
 	applyModelPreset,
+	clearModelPreset,
 	deleteModelPreset,
 	presetNameError,
 	saveModelPreset,
@@ -19,6 +20,7 @@ import {
 } from "../../store/models";
 import { ArrowLeftIcon, PlusIcon, TrashIcon, WarningIcon } from "../ui/icons";
 import {
+	presetEditsSummary,
 	presetSourceLabel,
 	presetLockReason,
 	presetRoleRows,
@@ -46,9 +48,11 @@ const cancelOnEscape = (cancel: () => void) => (e: KeyboardEvent) => {
 };
 
 /**
- * Presets tab: every saved preset in a sidebar (active badge, source badge, warning for
- * a malformed one, inline delete confirm, inline save field) and the selected preset's
- * read-only roles on the right, with Activate and Update from current roles.
+ * Presets tab: every saved preset in a sidebar (active badge on the one the session is on,
+ * edited badge while it holds unsaved edits to it, source badge, warning for a malformed one,
+ * inline delete confirm, inline save field) and the selected preset's read-only roles on the
+ * right, with Activate and Update from current roles. On the session's own preset those read
+ * Drop edits and Save edits while it is edited, and Leave preset switches to the configured roles.
  */
 export const ModelPresetsTab: Component<{
 	pane: ModelDialogPane;
@@ -66,7 +70,10 @@ export const ModelPresetsTab: Component<{
 	const presets = createMemo(() =>
 		[...(state.modelPresetDetails ?? [])].sort((a, b) => a.name.localeCompare(b.name)),
 	);
-	const active = (): string | undefined => state.modelPresets?.active;
+	// The preset the session is on, edited or not; a session that predates `current` reports only `active`.
+	const active = (): string | undefined =>
+		state.modelPresets?.current ?? state.modelPresets?.active;
+	const edited = (): boolean => state.modelPresets?.edited === true;
 	const current = createMemo<ModelPresetDetail | undefined>(() => {
 		const all = presets();
 		return all.find((p) => p.name === selected()) ?? all.find((p) => p.name === active()) ?? all[0];
@@ -114,6 +121,13 @@ export const ModelPresetsTab: Component<{
 		const ok = await updateModelPreset(preset.name);
 		setBusy(false);
 		if (ok) setConfirmUpdate(false);
+	};
+
+	const leave = async (): Promise<void> => {
+		setBusy(true);
+		const ok = await clearModelPreset();
+		setBusy(false);
+		if (ok) props.onClose();
 	};
 
 	const openSave = (): void => {
@@ -168,6 +182,9 @@ export const ModelPresetsTab: Component<{
 													<span class="model-dialog-row-name">{preset.name}</span>
 													<Show when={preset.name === active()}>
 														<span class="picker-chip">active</span>
+														<Show when={edited()}>
+															<span class="picker-chip">edited</span>
+														</Show>
 													</Show>
 													<Show when={presetSourceLabel(preset)}>
 														{(label) => (
@@ -309,7 +326,8 @@ export const ModelPresetsTab: Component<{
 								<p class="picker-detail">
 									A preset saves your current model roles and default thinking level under a name,
 									so you can switch the whole setup in one step. Use Save preset to snapshot the
-									roles as they are now.
+									roles as they are now. While a session is on a preset, its role edits stay in that
+									session until you save the preset.
 								</p>
 							</Show>
 						</div>
@@ -317,13 +335,15 @@ export const ModelPresetsTab: Component<{
 				>
 					{(preset) => {
 						const isActive = (): boolean => preset().name === active();
+						// Switching to the preset drops the session's edits; saving it keeps them.
+						const isEdited = (): boolean => isActive() && edited();
 						const updateReason = (): string | undefined => presetLockReason(preset(), "update");
 						const activateReason = (): string | undefined =>
 							preset().invalid !== undefined
 								? "This preset is malformed and cannot be activated."
 								: undefined;
 						const rows = createMemo(() =>
-							presetRoleRows(preset(), state.modelRoleCatalog ?? [], !isActive()),
+							presetRoleRows(preset(), state.modelRoleCatalog ?? [], !isActive() || isEdited()),
 						);
 						return (
 							<>
@@ -331,6 +351,9 @@ export const ModelPresetsTab: Component<{
 									<h3 class="model-dialog-detail-title">{preset().name}</h3>
 									<Show when={isActive()}>
 										<span class="picker-chip">active</span>
+									</Show>
+									<Show when={isEdited()}>
+										<span class="picker-chip">edited</span>
 									</Show>
 									<Show when={presetSourceLabel(preset())}>
 										{(label) => <span class="picker-chip">{label()}</span>}
@@ -341,17 +364,50 @@ export const ModelPresetsTab: Component<{
 										Default thinking: {preset().defaultThinkingLevel ?? "inherit"}
 									</p>
 								</Show>
+								<Show when={preset().name === state.modelPresets?.startup}>
+									<p class="picker-detail">New sessions start on this preset.</p>
+								</Show>
+								<Show when={isEdited()}>
+									<p class="picker-detail">
+										This session has unsaved edits to the preset
+										<Show when={state.modelPresetEdits}>
+											{(edits) => (
+												<>: {presetEditsSummary(edits(), state.modelRoleCatalog ?? [])}</>
+											)}
+										</Show>
+										. Save edits writes them into the preset; Drop edits switches back to it as
+										saved.
+									</p>
+								</Show>
 								<div class="model-dialog-actions">
 									<Tip reason={activateReason()}>
 										<button
 											type="button"
 											class="settings-control-btn model-dialog-primary"
-											disabled={isActive() || preset().invalid !== undefined || busy()}
+											disabled={
+												(isActive() && !isEdited()) || preset().invalid !== undefined || busy()
+											}
+											title={
+												isEdited()
+													? "Switch back to the preset as saved, dropping this session's edits."
+													: undefined
+											}
 											onClick={() => void activate(preset())}
 										>
-											{isActive() ? "Active" : "Activate"}
+											{isEdited() ? "Drop edits" : isActive() ? "Active" : "Activate"}
 										</button>
 									</Tip>
+									<Show when={isActive()}>
+										<button
+											type="button"
+											class="settings-control-btn"
+											disabled={busy()}
+											title="Switch this session to the configured role models; new sessions start on no preset."
+											onClick={() => void leave()}
+										>
+											Leave preset
+										</button>
+									</Show>
 									<Show
 										when={confirmUpdate()}
 										fallback={
@@ -365,7 +421,7 @@ export const ModelPresetsTab: Component<{
 														focusSoon("model-preset-update-cancel");
 													}}
 												>
-													Update from current roles
+													{isEdited() ? "Save edits" : "Update from current roles"}
 												</button>
 											</Tip>
 										}
@@ -380,7 +436,9 @@ export const ModelPresetsTab: Component<{
 											})}
 										>
 											<span class="model-dialog-confirm-text">
-												Overwrite "{preset().name}" with the current roles?
+												{isEdited()
+													? `Save this session's edits into "${preset().name}"?`
+													: `Overwrite "${preset().name}" with the current roles?`}
 											</span>
 											<button
 												type="button"
@@ -420,8 +478,19 @@ export const ModelPresetsTab: Component<{
 												{(row) => (
 													<li class="model-dialog-role-row">
 														<span class="model-dialog-role-name">{row.label}</span>
-														<span class="model-dialog-role-model">{row.model}</span>
-														<span class="picker-detail">thinking {row.level ?? "inherit"}</span>
+														<Show
+															when={row.model}
+															fallback={<span class="model-dialog-role-model">unset</span>}
+														>
+															{(model) => (
+																<>
+																	<span class="model-dialog-role-model">{model()}</span>
+																	<span class="picker-detail">
+																		thinking {row.level ?? "inherit"}
+																	</span>
+																</>
+															)}
+														</Show>
 														<Show when={row.current}>
 															{(live) => <span class="model-dialog-diff">current: {live()}</span>}
 														</Show>

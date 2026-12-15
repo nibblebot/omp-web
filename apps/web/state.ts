@@ -37,6 +37,7 @@ import type {
 	ImageArg,
 	ModelBrowserEntry,
 	ModelPresetDetail,
+	ModelPresetEdits,
 	PublicProviderProfile,
 	RegisteredProject,
 	ServerFrame,
@@ -530,6 +531,8 @@ export const [state, setState] = createStore({
 	modelDialogRole: undefined as string | undefined,
 	/** Preset detail for the Presets tab (`getModelPresets`); undefined until loaded. */
 	modelPresetDetails: undefined as ModelPresetDetail[] | undefined,
+	/** The session's unsaved edits to its preset, loaded with `modelPresetDetails`; undefined when none. */
+	modelPresetEdits: undefined as ModelPresetEdits | undefined,
 	/** Server-owned thinking selectors the active model supports (no silent clamping). */
 	thinkingSelectors: undefined as WebSessionState["thinkingSelectors"],
 	modelPresets: undefined as WebSessionState["modelPresets"],

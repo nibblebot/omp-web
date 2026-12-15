@@ -127,10 +127,13 @@ export interface CollabSession {
 	/** Test seam: wire a session's event stream to its broadcast/state-resync. */
 	wireSession(entry: SessionEntry): void;
 	/**
-	 * The SDK's model-fallback warning (default model unavailable) as a notice frame for the
-	 * first client priming; empty afterwards and when the session started on the requested model.
+	 * The boot warnings (the SDK's model fallback when the default model is unavailable, then any
+	 * held with {@link holdStartupNotice}) as notice frames for the first client priming; empty
+	 * afterwards and when there were none.
 	 */
 	takeStartupNoticeFrames(): ServerFrame[];
+	/** Hold a boot warning (no client is attached yet) for the first client priming. */
+	holdStartupNotice(message: string): void;
 }
 
 export function createCollabSession(deps: CollabSessionDeps): CollabSession {
@@ -388,14 +391,20 @@ export function createCollabSession(deps: CollabSessionDeps): CollabSession {
 		wireJobWidgets(entry);
 	}
 
-	/** The SDK's start-up model fallback diagnostic, held until a client first attaches. */
-	let startupNotice: string | null = null;
+	/** Boot warnings (the SDK's start-up model fallback first), held until a client first attaches. */
+	let startupNotices: string[] = [];
 
 	function takeStartupNoticeFrames(): ServerFrame[] {
-		if (startupNotice === null) return [];
-		const message = startupNotice;
-		startupNotice = null;
-		return [{ type: "event", event: { type: "notice", level: "warning", message } }];
+		const messages = startupNotices;
+		startupNotices = [];
+		return messages.map((message): ServerFrame => ({
+			type: "event",
+			event: { type: "notice", level: "warning", message },
+		}));
+	}
+
+	function holdStartupNotice(message: string): void {
+		startupNotices.push(message);
 	}
 
 	async function createSession(sessionCwd: string): Promise<SessionEntry> {
@@ -471,7 +480,7 @@ export function createCollabSession(deps: CollabSessionDeps): CollabSession {
 		await initializeExtensionRunner(entry, uiContext);
 		// Boot has no client yet and a broadcast is never replayed to a fresh stream, so hold
 		// the SDK's model diagnostic until the first priming (takeStartupNoticeFrames).
-		startupNotice = result.modelFallbackMessage ?? null;
+		startupNotices = result.modelFallbackMessage ? [result.modelFallbackMessage] : [];
 		return entry;
 	}
 
@@ -801,5 +810,6 @@ export function createCollabSession(deps: CollabSessionDeps): CollabSession {
 		runCommandNow,
 		wireSession,
 		takeStartupNoticeFrames,
+		holdStartupNotice,
 	};
 }

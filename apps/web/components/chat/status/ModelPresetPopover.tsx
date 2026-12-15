@@ -1,14 +1,16 @@
 import { For, Show, type Component } from "solid-js";
 import { state } from "../../../state";
-import { applyModelPreset, openModelDialog } from "../../../store/models";
+import { applyModelPreset, clearModelPreset, openModelDialog } from "../../../store/models";
 import { CheckIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
 import { moveRovingFocus, setRovingTabStop } from "../../ui/roving";
 
 /**
- * Preset dropdown above the bar's preset chip: every saved preset with the active one
- * checked (a pick applies it and closes), then "Manage presets…", which opens the Models
- * dialog on its Presets tab. Arrow keys move, Enter picks, Escape closes.
+ * Preset dropdown above the bar's preset chip: every saved preset with the one the session
+ * is on checked and marked edited while it holds unsaved edits (a pick switches to it, dropping
+ * them, and closes), "No preset (configured roles)" while the session is on one, then
+ * "Manage presets…", which opens the Models dialog on its Presets tab. Arrow keys move, Enter
+ * picks, Escape closes.
  */
 export const ModelPresetPopover: Component<{ anchor: HTMLElement; onClose: () => void }> = (
 	props,
@@ -16,11 +18,14 @@ export const ModelPresetPopover: Component<{ anchor: HTMLElement; onClose: () =>
 	let listEl: HTMLDivElement | undefined;
 
 	const names = (): readonly string[] => state.modelPresets?.names ?? [];
+	// A session that predates `current` reports only `active`.
+	const current = (): string | undefined =>
+		state.modelPresets?.current ?? state.modelPresets?.active;
 	const items = (): HTMLButtonElement[] =>
 		Array.from(listEl?.querySelectorAll<HTMLButtonElement>("button") ?? []);
 
-	const choose = async (name: string): Promise<void> => {
-		if (!(await applyModelPreset(name))) return;
+	const choose = async (pick: Promise<boolean>): Promise<void> => {
+		if (!(await pick)) return;
 		props.anchor.focus();
 		props.onClose();
 	};
@@ -77,20 +82,41 @@ export const ModelPresetPopover: Component<{ anchor: HTMLElement; onClose: () =>
 								type="button"
 								class="status-menu-item"
 								tabindex="-1"
-								aria-pressed={name === state.modelPresets?.active}
-								onClick={() => void choose(name)}
+								aria-pressed={name === current()}
+								onClick={() => void choose(applyModelPreset(name))}
 							>
 								<span class="status-menu-check">
-									<Show when={name === state.modelPresets?.active}>
+									<Show when={name === current()}>
 										<CheckIcon />
 									</Show>
 								</span>
 								<span class="status-menu-label" title={name}>
 									{name}
 								</span>
+								<Show when={name === current() && state.modelPresets?.edited}>
+									<span
+										class="picker-chip"
+										title="This session has unsaved edits to the preset; picking it drops them."
+									>
+										edited
+									</span>
+								</Show>
 							</button>
 						)}
 					</For>
+				</Show>
+				<Show when={current() !== undefined}>
+					<button
+						type="button"
+						class="status-menu-item"
+						tabindex="-1"
+						aria-pressed="false"
+						title="Leave the preset for the configured role models; new sessions start on none."
+						onClick={() => void choose(clearModelPreset())}
+					>
+						<span class="status-menu-check" />
+						<span class="status-menu-label">No preset (configured roles)</span>
+					</button>
 				</Show>
 				<button
 					type="button"

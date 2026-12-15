@@ -92,9 +92,15 @@ const demoPresets: ModelPresetDetail[] = [
 /** Store fields a session's `state` frame carries that the screen seed leaves out. */
 export const demoSessionState: Partial<typeof state> = {
 	modelRoleCatalog: demoRoleCatalog,
-	modelRoleStorage: "global",
+	// On the heavy preset, role edits stay in the session until the preset is saved.
+	modelRoleStorage: "session",
 	thinkingSelectors: ["off", "minimal", "low", "medium", "high", "xhigh"],
-	modelPresets: { names: [fast.name, heavy.name, shared.name], active: heavy.name },
+	modelPresets: {
+		names: [fast.name, heavy.name, shared.name],
+		active: heavy.name,
+		current: heavy.name,
+		startup: heavy.name,
+	},
 	autoCompactionEnabled: true,
 	autoRetryEnabled: true,
 	fastModeEnabled: false,
@@ -133,12 +139,34 @@ function modelCalls(): CallHandlers {
 	const presets = new Map<string, ModelPresetDetail>(
 		demoPresets.map((preset) => [preset.name, structuredClone(preset)]),
 	);
-	const publishPresets = (active = state.modelPresets?.active) =>
-		setState("modelPresets", { names: [...presets.keys()].sort(), active });
-	const setRole = (role: string, patch: Partial<ModelRoleCatalogEntry>) =>
+	/** The session's unsaved role edits to its preset, as the real session records them. */
+	let edits: Record<string, string | null> = {};
+	/** Put the session on `current` (none when undefined), as a switch, save or clear leaves it. */
+	const publishPresets = (current: string | undefined) => {
+		edits = {};
+		setState({
+			modelPresets: {
+				names: [...presets.keys()].sort(),
+				...(current === undefined ? {} : { active: current, current, startup: current }),
+			},
+			modelRoleStorage: current === undefined ? "global" : "session",
+		});
+	};
+	const setRole = (role: string, patch: Partial<ModelRoleCatalogEntry>) => {
 		setState("modelRoleCatalog", (catalog) =>
 			(catalog ?? []).map((entry) => (entry.role === role ? { ...entry, ...patch } : entry)),
 		);
+		const standing = state.modelPresets;
+		if (standing?.current === undefined || !("value" in patch)) return;
+		// On a preset the edit stays in this session until the preset is saved.
+		edits = { ...edits, [role]: patch.value ?? null };
+		setState("modelPresets", {
+			names: standing.names,
+			current: standing.current,
+			edited: true,
+			startup: standing.startup,
+		});
+	};
 	// The picker's level (second argument) lands with the model, as the real call does.
 	const switchTo = (selector: string, picked?: string) => {
 		const { model, level: suffix } = modelFor(selector);
@@ -180,10 +208,12 @@ function modelCalls(): CallHandlers {
 			setState("taskModel", typeof args[0] === "string" ? args[0] : undefined);
 			return undefined;
 		},
-		getModelPresets: () => {
-			const names = [...presets.keys()].sort();
-			return { names, active: state.modelPresets?.active, presets: [...presets.values()] };
-		},
+		getModelPresets: () => ({
+			...state.modelPresets,
+			names: [...presets.keys()].sort(),
+			presets: [...presets.values()],
+			...(state.modelPresets?.edited ? { edits: { roles: { ...edits } } } : {}),
+		}),
 		applyModelPreset: (args) => {
 			const preset = presets.get(String(args[0]));
 			if (preset === undefined) throw new Error(`No preset named "${String(args[0])}"`);
@@ -205,10 +235,23 @@ function modelCalls(): CallHandlers {
 			publishPresets(name);
 			return { message: `Saved preset "${name}".` };
 		},
+		clearModelPreset: () => {
+			const selector = state.modelRoleCatalog?.find((entry) => entry.role === "default")?.value;
+			const switched = selector ? switchTo(selector) : undefined;
+			publishPresets(undefined);
+			const live = switched ? ` (${switched.provider}/${switched.id})` : "";
+			return { cleared: true, message: `Left model preset; on config roles${live}` };
+		},
 		deleteModelPreset: (args) => {
 			const name = String(args[0]);
 			if (!presets.delete(name)) return { result: "missing" };
-			publishPresets(state.modelPresets?.active === name ? undefined : state.modelPresets?.active);
+			if (state.modelPresets?.current === name) publishPresets(undefined);
+			else
+				setState("modelPresets", (standing) => ({
+					...standing,
+					names: [...presets.keys()].sort(),
+					...(standing?.startup === name ? { startup: undefined } : {}),
+				}));
 			return { result: "deleted" };
 		},
 		setModelRole: (args) => {

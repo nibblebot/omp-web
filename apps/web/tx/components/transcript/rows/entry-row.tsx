@@ -8,6 +8,7 @@ import {
 	labelOf,
 	messageRole,
 	modelChangeOf,
+	modelPresetOf,
 	serviceTierChangeOf,
 	thinkingLevelChangeOf,
 	toolCallIdOf,
@@ -87,6 +88,12 @@ export function TranscriptEntryRow(props: { entry: RawEntry; pairing: PairingMap
 							.filter((p) => p !== null)
 							.join(" ");
 			return <SystemRow entry={e} label="thinking_level_change" detail={detail} />;
+		}
+		case "model_preset": {
+			// The TUI tree's wording: the preset the session went on, or none when it left one.
+			const p = modelPresetOf(e);
+			const detail = `model preset ${p?.preset ?? "none"}${p?.edited ? " (edited)" : ""}`;
+			return <SystemRow entry={e} label="model_preset" detail={detail} />;
 		}
 		case "service_tier_change":
 			// serviceTier may legitimately be null; the effective tier is then "default".

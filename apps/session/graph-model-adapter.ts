@@ -16,18 +16,71 @@ import type { SessionEntry as SdkEntry } from "@oh-my-pi/pi-coding-agent/session
 import { formatModelStringWithRouting } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
 import {
 	applyModelPreset,
+	defaultSessionModelPreset,
 	deleteModelPreset,
 	findActiveModelPreset,
 	formatModelPresetSwitch,
 	getModelPreset,
 	getModelPresetNames,
 	saveSessionModelPreset,
+	sessionModelPresetInEffect,
+	unsavedModelPresetWarning,
 } from "@oh-my-pi/pi-coding-agent/config/model-presets";
+import { hasSessionModelPresetEdits } from "@oh-my-pi/pi-coding-agent/config/model-settings";
 import type { Settings } from "@oh-my-pi/pi-coding-agent";
-import type { ModelPresetDetail, ModelPresetsAnswer } from "#lib/wire/protocol";
+import type {
+	ModelPresetDetail,
+	ModelPresetEdits,
+	ModelPresetState,
+	ModelPresetsAnswer,
+} from "#lib/wire/protocol";
 import { dropHeldQueue } from "./queue-hold";
 import { loadedPresetRoles } from "./retired-speech-roles";
 import type { SessionEntry } from "./session-entry";
+
+/**
+ * Where the session stands on model presets: the saved names, the preset deciding its roles
+ * (`current`, edited or not; `active` only while it holds no edits) and the one new sessions
+ * start on. Undefined when no preset exists and the session is on none.
+ */
+export function modelPresetState(settings: Settings): ModelPresetState | undefined {
+	const names = getModelPresetNames(settings);
+	const current = sessionModelPresetInEffect(settings);
+	if (names.length === 0 && current === undefined) return undefined;
+	const active = findActiveModelPreset(settings);
+	const startup = defaultSessionModelPreset(settings)?.preset;
+	return {
+		names,
+		...(active !== undefined ? { active } : {}),
+		...(current !== undefined ? { current: current.preset } : {}),
+		...(current !== undefined && hasSessionModelPresetEdits(current) ? { edited: true } : {}),
+		...(startup !== undefined ? { startup } : {}),
+	};
+}
+
+/** The session's unsaved edits to its preset; undefined when it holds none. */
+function modelPresetEdits(settings: Settings): ModelPresetEdits | undefined {
+	const current = sessionModelPresetInEffect(settings);
+	if (current === undefined || !hasSessionModelPresetEdits(current)) return undefined;
+	return {
+		...(current.roles !== undefined ? { roles: { ...current.roles } } : {}),
+		...(current.defaultThinkingLevel !== undefined
+			? { defaultThinkingLevel: current.defaultThinkingLevel }
+			: {}),
+	};
+}
+
+/**
+ * After a resume, fork or rewind, as the TUI does: a warning notice when the session is on edits
+ * to its preset that were never saved back, else nothing.
+ */
+export function warnUnsavedModelPreset(
+	entry: SessionEntry,
+	notify: (entry: SessionEntry, message: string, level: "warning") => void,
+): void {
+	const warning = unsavedModelPresetWarning(entry.session.settings);
+	if (warning !== undefined) notify(entry, warning, "warning");
+}
 
 function presetDetail(settings: Settings, name: string): ModelPresetDetail {
 	// getModelPresetNames only lists names with an owning layer, so a miss is a bug.
@@ -35,17 +88,22 @@ function presetDetail(settings: Settings, name: string): ModelPresetDetail {
 	if (!owned) throw new Error(`Model preset "${name}" is listed but has no owning layer`);
 	const lookup = getModelPreset(settings, name);
 	switch (lookup.kind) {
-		case "found":
-			// A `null` role unsets it for sessions on the preset; only assigned roles are listed,
-			// each as the session runs it (retired speech models under their successors).
+		case "found": {
+			// A `null` role unsets it for sessions on the preset: assigned roles are listed as the
+			// session runs them (retired speech models under their successors), unset ones apart.
+			const unsetRoles = Object.keys(lookup.preset.modelRoles).filter(
+				(role) => lookup.preset.modelRoles[role] === null,
+			);
 			return {
 				name,
 				source: owned.source,
 				modelRoles: loadedPresetRoles(lookup.preset.modelRoles),
+				...(unsetRoles.length > 0 ? { unsetRoles } : {}),
 				...(lookup.preset.defaultThinkingLevel !== undefined
 					? { defaultThinkingLevel: lookup.preset.defaultThinkingLevel }
 					: {}),
 			};
+		}
 		case "invalid":
 			return { name, source: owned.source, modelRoles: {}, invalid: lookup.reason };
 		case "missing":
@@ -236,6 +294,8 @@ export function graphRevision(
 export function createGraphModelHandlers(deps: {
 	/** Publish rebuilt history and await delivery scheduling before permitting ask resume. */
 	rebuildTranscript(entry: SessionEntry): Promise<void>;
+	/** Post a notice to the session's clients (the unsaved model preset warning after a rewind). */
+	notify(entry: SessionEntry, message: string, level: "warning"): void;
 	/** The session's browser UI context: where the re-asked form is shown. */
 	uiContext(entry: SessionEntry): ExtensionUIContext;
 	/** Bracket a transcript change with the goal controller's session-change hooks. */
@@ -337,6 +397,10 @@ export function createGraphModelHandlers(deps: {
 					} else if (node.type === "branch_summary") {
 						type = "summary";
 						preview = node.summary;
+					} else if (node.type === "model_preset") {
+						// The TUI tree's label: the preset the session went on, or none when it left one.
+						type = "model";
+						preview = `model preset ${node.preset ?? "none"}`;
 					} else if (node.type === "model_change" || node.type === "model_usage") type = "model";
 					return {
 						id: node.id,
@@ -495,6 +559,14 @@ export function createGraphModelHandlers(deps: {
 						requireIdle: true,
 					});
 					const answer = await settleNavigation(entry, result);
+					// The TUI warns after a tree rewind that landed, not after an ask re-answer.
+					if (
+						!result.reopenAsk &&
+						!result.cancelled &&
+						!result.aborted &&
+						!result.askReanswerCommitted
+					)
+						warnUnsavedModelPreset(entry, deps.notify);
 					if (result.reopenAsk)
 						pendingAnswers.set(session, {
 							targetId,
@@ -634,18 +706,23 @@ export function createGraphModelHandlers(deps: {
 		},
 		getModelPresets(entry: SessionEntry): ModelPresetsAnswer {
 			const { settings } = entry.session;
-			const names = getModelPresetNames(settings);
+			const state = modelPresetState(settings) ?? { names: [] };
+			const edits = modelPresetEdits(settings);
 			return {
-				names,
-				active: findActiveModelPreset(settings),
-				presets: names.map((name) => presetDetail(settings, name)),
+				...state,
+				presets: state.names.map((name) => presetDetail(settings, name)),
+				...(edits !== undefined ? { edits } : {}),
 			};
 		},
-		// Saves the session's roles and puts it on the saved preset, like `/modelpreset save`.
-		saveModelPreset(entry: SessionEntry, name: string) {
-			return {
-				message: saveSessionModelPreset(entry.session.settings, entry.session, name).message,
-			};
+		// Saves the session's roles and puts it on the saved preset, like `/modelpreset save`;
+		// `shadowed` when a project or overlay preset of that name still wins over the saved one.
+		saveModelPreset(entry: SessionEntry, name: string): { message: string; shadowed?: true } {
+			const { message, shadowed } = saveSessionModelPreset(
+				entry.session.settings,
+				entry.session,
+				name,
+			);
+			return shadowed ? { message, shadowed } : { message };
 		},
 		// Puts the session on the preset and makes it the one new sessions start on.
 		async applyModelPreset(entry: SessionEntry, name: string) {
@@ -658,6 +735,22 @@ export function createGraphModelHandlers(deps: {
 					return { applied: name, warnings: [formatModelPresetSwitch(name, result)] };
 				default:
 					throw new Error(formatModelPresetSwitch(name, result));
+			}
+		},
+		// `/modelpreset clear`: the session leaves its preset for the configured role models, and
+		// new sessions start on none. `warning` when it left but the live model was not switched.
+		async clearModelPreset(
+			entry: SessionEntry,
+		): Promise<{ cleared: true; message: string; warning?: true }> {
+			const result = await applyModelPreset(entry.session.settings, entry.session, undefined);
+			const message = formatModelPresetSwitch(undefined, result);
+			switch (result.kind) {
+				case "switched":
+					return { cleared: true, message };
+				case "failed":
+					return { cleared: true, message, warning: true };
+				default:
+					throw new Error(message);
 			}
 		},
 		deleteModelPreset(entry: SessionEntry, name: string) {

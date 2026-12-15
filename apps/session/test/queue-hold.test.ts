@@ -5,6 +5,7 @@
  */
 
 import { describe, expect, mock, test } from "bun:test";
+import { Settings } from "@oh-my-pi/pi-coding-agent";
 import {
 	type HeldQueuedMessage,
 	holdQueuedMessages,
@@ -302,6 +303,7 @@ describe("session replacement drops the held queue", () => {
 	function heldEntry() {
 		const entry = {
 			session: {
+				settings: Settings.isolated(),
 				sessionFile: "/tmp/fleet-test-sessions/a.jsonl",
 				sessionId: "a",
 				abort: async () => {},

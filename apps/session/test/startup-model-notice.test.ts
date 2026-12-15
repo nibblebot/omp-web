@@ -74,4 +74,18 @@ describe("start-up model fallback notice", () => {
 
 		expect(collab.takeStartupNoticeFrames()).toEqual([]);
 	});
+
+	test("a boot warning held after start-up (a resumed file on unsaved preset edits) follows the model fallback, once", async () => {
+		const fallback = "Default model acme/gone not found. Using acme/other";
+		const preset =
+			'Session is on unsaved edits to model preset "fast": /modelpreset save fast keeps them, /modelpreset switch fast drops them';
+		const collab = await bootWith(fallback);
+		collab.holdStartupNotice(preset);
+
+		expect(collab.takeStartupNoticeFrames()).toEqual([
+			{ type: "event", event: { type: "notice", level: "warning", message: fallback } },
+			{ type: "event", event: { type: "notice", level: "warning", message: preset } },
+		]);
+		expect(collab.takeStartupNoticeFrames()).toEqual([]);
+	});
 });

@@ -1,6 +1,7 @@
 import type {
 	ModelBrowserEntry,
 	ModelPresetDetail,
+	ModelPresetEdits,
 	ModelPresetSource,
 	ModelRoleCatalogEntry,
 	WebSessionState,
@@ -46,25 +47,29 @@ export interface PresetRoleRow {
 	role: string;
 	/** Visible row label: the role's tag, else its name (the role id for a role the catalog lacks). */
 	label: string;
-	model: string;
+	/** The preset's model selector; absent when the preset unsets the role. */
+	model?: string;
 	level?: string;
 	/** Configured live value or "unassigned" when it differs from the preset; absent when it matches. */
 	current?: string;
 }
 
 /**
- * Rows for a preset's roles: roles the catalog knows come first in catalog order,
- * then unknown roles alphabetically. `compare` marks rows whose live assignment
- * differs (pass false for the active preset, which matches by definition).
+ * Rows for a preset's roles, the ones it unsets included: roles the catalog knows come
+ * first in catalog order, then unknown roles alphabetically. `compare` marks rows whose
+ * live assignment differs (pass false for the active preset, which matches by definition).
  */
 export function presetRoleRows(
 	preset: ModelPresetDetail,
 	catalog: readonly ModelRoleCatalogEntry[],
 	compare: boolean,
 ): PresetRoleRow[] {
-	const known = catalog.filter((entry) => preset.modelRoles[entry.role] !== undefined);
+	const unset = new Set(preset.unsetRoles ?? []);
+	const known = catalog.filter(
+		(entry) => preset.modelRoles[entry.role] !== undefined || unset.has(entry.role),
+	);
 	const knownRoles = new Set(known.map((entry) => entry.role));
-	const unknown = Object.keys(preset.modelRoles)
+	const unknown = [...Object.keys(preset.modelRoles), ...unset]
 		.filter((role) => !knownRoles.has(role))
 		.sort();
 	const rows: PresetRoleRow[] = [];
@@ -78,18 +83,40 @@ export function presetRoleRows(
 function presetRow(
 	role: string,
 	entry: ModelRoleCatalogEntry | undefined,
-	value: string,
+	value: string | undefined,
 	compare: boolean,
 ): PresetRoleRow {
-	const { model, level } = splitRoleValue(value);
 	const live = entry?.value;
+	const differs = compare && live !== value;
+	if (value === undefined) {
+		return {
+			role,
+			label: roleLabel(entry ?? { name: role }),
+			current: differs ? live : undefined,
+		};
+	}
+	const { model, level } = splitRoleValue(value);
 	return {
 		role,
 		label: roleLabel(entry ?? { name: role }),
 		model,
 		level,
-		current: compare && live !== value ? (live ?? "unassigned") : undefined,
+		current: differs ? (live ?? "unassigned") : undefined,
 	};
+}
+
+/** The session's unsaved preset edits as one line ("SMOL a/small, SLOW unset, thinking high"). */
+export function presetEditsSummary(
+	edits: ModelPresetEdits,
+	catalog: readonly ModelRoleCatalogEntry[],
+): string {
+	const parts = Object.entries(edits.roles ?? {}).map(([role, value]) => {
+		const entry = catalog.find((e) => e.role === role);
+		return `${roleLabel(entry ?? { name: role })} ${value ?? "unset"}`;
+	});
+	if (edits.defaultThinkingLevel !== undefined)
+		parts.push(`thinking ${edits.defaultThinkingLevel}`);
+	return parts.join(", ");
 }
 
 const PRESET_SOURCE_LABEL: Record<Exclude<ModelPresetSource, "global">, string> = {
@@ -124,11 +151,27 @@ export function presetLockReason(
 	return undefined;
 }
 
-/** The status-bar preset chip's label: the active preset, "custom" when presets exist but none
- * matches the roles, "presets" when none exist. */
+/** The status-bar preset chip's label: the preset the session is on (marked `*` while it holds
+ * unsaved edits), "no preset" when presets exist but the session is on the configured roles,
+ * "presets" when none exist. */
 export function presetSegmentLabel(presets: WebSessionState["modelPresets"]): string {
 	if (presets?.active !== undefined) return presets.active;
-	return (presets?.names.length ?? 0) > 0 ? "custom" : "presets";
+	if (presets?.current !== undefined)
+		return presets.edited ? `${presets.current}*` : presets.current;
+	return (presets?.names.length ?? 0) > 0 ? "no preset" : "presets";
+}
+
+/** The preset chip's accessible name and tooltip, spelling out what its label abbreviates. */
+export function presetSegmentTitle(presets: WebSessionState["modelPresets"]): string {
+	const current = presets?.current ?? presets?.active;
+	if (current === undefined) {
+		return (presets?.names.length ?? 0) > 0
+			? "Model presets: on no preset (the configured role models)"
+			: "Model presets";
+	}
+	return presets?.edited
+		? `Model presets: on "${current}", with unsaved edits in this session`
+		: `Model presets: on "${current}"`;
 }
 
 /** Below 768px a tab shows either its list or the chosen item's detail; wider layouts show both. */

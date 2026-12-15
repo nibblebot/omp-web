@@ -29,10 +29,19 @@ export const ModelDialog: Component<{ onClose: () => void }> = (props) => {
 		state.modelDialogTab === "roles" && state.modelDialogRole !== undefined ? "detail" : "list",
 	);
 
-	// The server announces preset changes (a save or delete from another client, /model-preset) through the state frame.
+	// The server announces preset changes (a save or delete from another client, /model-preset, a
+	// switch or a role edit on the session's preset) through the state frame. Role values stand in
+	// for the session's edits, which only the presets answer carries.
 	createEffect(
 		on(
-			() => [state.modelPresets?.names.join("\n"), state.modelPresets?.active],
+			() => [
+				state.modelPresets?.names.join("\n"),
+				state.modelPresets?.active,
+				state.modelPresets?.current,
+				state.modelPresets?.edited,
+				state.modelPresets?.startup,
+				state.modelPresets?.edited && state.modelRoleCatalog?.map((r) => r.value ?? "").join("\n"),
+			],
 			() => void loadModelPresets(),
 			{ defer: true },
 		),

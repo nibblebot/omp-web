@@ -5,6 +5,7 @@
  * fake with the SDK's navigate contract.
  */
 import { describe, expect, test } from "bun:test";
+import { Settings } from "@oh-my-pi/pi-coding-agent";
 import type { SessionEntry as SdkEntry } from "@oh-my-pi/pi-coding-agent/session/session-entries";
 import { createGraphModelHandlers } from "../graph-model-adapter";
 import { createWebMethods } from "../methods";
@@ -38,6 +39,7 @@ function setup(opts: { busy?: boolean } = {}) {
 	const rebuilds: string[] = [];
 	const byId = (id: string) => entries.find((e) => e.id === id);
 	const session = {
+		settings: Settings.isolated(),
 		sessionId: "sess-turns",
 		get isBusyForSnapshot() {
 			return busy;
@@ -84,6 +86,7 @@ function setup(opts: { busy?: boolean } = {}) {
 		rebuildTranscript: async () => {
 			rebuilds.push("rebuild");
 		},
+		notify: () => {},
 		uiContext: () => {
 			throw new Error("no ask in these tests");
 		},

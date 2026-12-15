@@ -212,22 +212,49 @@ export async function applyModelPreset(name: string): Promise<boolean> {
 	}
 }
 
-export type ModelPresetAction = "list" | "save" | "apply" | "delete";
+/** Leave the session's model preset for the configured role models (`/modelpreset clear`);
+ * new sessions then start on none. True once the session left it, even when the live model
+ * could not be switched (that outcome is a warning notice). */
+export async function clearModelPreset(): Promise<boolean> {
+	try {
+		const data = (await call("clearModelPreset", [])) as { message: string; warning?: true };
+		pushNotice(data.warning ? "warning" : "info", data.message);
+		return true;
+	} catch (err) {
+		pushNotice("error", `Preset clear failed: ${errorText(err)}`);
+		return false;
+	}
+}
 
-/** `/modelpreset [list|save|apply|delete] [name]`: every outcome is a notice. */
+export type ModelPresetAction = "list" | "save" | "apply" | "clear" | "delete";
+
+/** A preset name in `/modelpreset list`: marked when the session is on it, and when it edited it. */
+function listedPreset(name: string, presets: ModelPresetsAnswer): string {
+	if (name === presets.active) return `${name} (active)`;
+	if (name === presets.current)
+		return presets.edited ? `${name} (active, edited)` : `${name} (active)`;
+	return name;
+}
+
+/** `/modelpreset [list|save|apply|clear|delete] [name]`: every outcome is a notice. */
 export async function runModelPresetCommand(
 	action: ModelPresetAction,
 	name?: string,
 ): Promise<void> {
 	try {
 		if (action === "list") {
-			const data = (await call("getModelPresets", [])) as { names: string[]; active?: string };
+			const data = (await call("getModelPresets", [])) as ModelPresetsAnswer;
 			pushNotice(
 				"info",
 				data.names.length === 0
 					? "No saved model presets."
-					: `Presets: ${data.names.map((n) => (n === data.active ? `${n} (active)` : n)).join(", ")}`,
+					: `Presets: ${data.names.map((n) => listedPreset(n, data)).join(", ")}`,
 			);
+			return;
+		}
+		if (action === "clear") {
+			if (name) pushNotice("error", "Usage: /modelpreset clear");
+			else await clearModelPreset();
 			return;
 		}
 		if (!name) {
@@ -235,8 +262,8 @@ export async function runModelPresetCommand(
 			return;
 		}
 		if (action === "save") {
-			const data = (await call("saveModelPreset", [name])) as { message: string };
-			pushNotice("info", data.message);
+			const data = (await call("saveModelPreset", [name])) as SaveModelPresetAnswer;
+			pushNotice(data.shadowed ? "warning" : "info", data.message);
 			return;
 		}
 		if (action === "apply") {
@@ -255,11 +282,11 @@ export async function runModelPresetCommand(
 	}
 }
 
-/** Preset details for the Models dialog Presets tab. */
+/** Preset details for the Models dialog Presets tab, with the session's unsaved edits to its preset. */
 export async function loadModelPresets(): Promise<void> {
 	try {
 		const data = (await call("getModelPresets", [])) as ModelPresetsAnswer;
-		setState("modelPresetDetails", data.presets);
+		setState({ modelPresetDetails: data.presets, modelPresetEdits: data.edits });
 	} catch (err) {
 		pushNotice("error", `Could not load presets: ${errorText(err)}`);
 	}
@@ -276,12 +303,18 @@ export function presetNameError(name: string, existing: readonly string[]): stri
 	return undefined;
 }
 
+/** `saveModelPreset` answer: `shadowed` when a project or overlay preset of the name still wins. */
+interface SaveModelPresetAnswer {
+	message: string;
+	shadowed?: true;
+}
+
 /** Snapshot the current roles under a new name (server also overwrites a same-name global preset).
  * Resolves to undefined on success, else the server's error text (also posted as a notice). */
 export async function saveModelPreset(name: string): Promise<string | undefined> {
 	try {
-		const data = (await call("saveModelPreset", [name])) as { message: string };
-		pushNotice("info", data.message);
+		const data = (await call("saveModelPreset", [name])) as SaveModelPresetAnswer;
+		pushNotice(data.shadowed ? "warning" : "info", data.message);
 		await loadModelPresets();
 		return undefined;
 	} catch (err) {
@@ -291,11 +324,12 @@ export async function saveModelPreset(name: string): Promise<string | undefined>
 	}
 }
 
-/** Overwrite an existing global preset with the current roles. */
+/** Overwrite an existing global preset with the current roles (the session's edits to it included). */
 export async function updateModelPreset(name: string): Promise<boolean> {
 	try {
-		await call("saveModelPreset", [name]);
-		pushNotice("info", `Updated preset "${name}" from current roles.`);
+		const data = (await call("saveModelPreset", [name])) as SaveModelPresetAnswer;
+		if (data.shadowed) pushNotice("warning", data.message);
+		else pushNotice("info", `Updated preset "${name}" from current roles.`);
 		await loadModelPresets();
 		return true;
 	} catch (err) {

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ModelPresetDetail, ModelRoleCatalogEntry } from "#lib/wire/protocol";
 import {
+	presetEditsSummary,
 	presetRoleRows,
 	presetSegmentLabel,
 	roleDisplay,
@@ -99,6 +100,29 @@ describe("presetRoleRows", () => {
 		const rows = presetRoleRows(preset(roles), catalog, false);
 		expect(rows.every((r) => r.current === undefined)).toBe(true);
 	});
+
+	test("lists the roles a preset unsets in place, without a model, marked when live assigns them", () => {
+		const lean = {
+			...preset({ default: "anthropic/claude-opus-4-1:high" }),
+			unsetRoles: ["smol", "slow", "aux"],
+		};
+		const rows = presetRoleRows(lean, catalog, true);
+		expect(rows.map((r) => r.role)).toEqual(["default", "smol", "slow", "aux"]);
+		expect(rows[1]).toEqual({ role: "smol", label: "SMOL", current: "anthropic/claude-haiku-5-5" });
+		expect(rows[2]).toEqual({ role: "slow", label: "Slow", current: undefined });
+		expect(rows[3]).toEqual({ role: "aux", label: "aux", current: undefined });
+	});
+});
+
+describe("presetEditsSummary", () => {
+	test("names each edited role by its label, an unset one as unset, then the thinking level", () => {
+		expect(
+			presetEditsSummary(
+				{ roles: { smol: "openai/gpt-5.2:low", slow: null }, defaultThinkingLevel: "high" },
+				catalog,
+			),
+		).toBe("SMOL openai/gpt-5.2:low, Slow unset, thinking high");
+	});
 });
 
 describe("roleLabel", () => {
@@ -117,10 +141,19 @@ describe("roleDisplay", () => {
 });
 
 describe("presetSegmentLabel", () => {
-	test("names the active preset, else custom when presets exist, else presets", () => {
+	test("names the preset the session is on, else no preset when presets exist, else presets", () => {
 		expect(presetSegmentLabel(undefined)).toBe("presets");
 		expect(presetSegmentLabel({ names: [] })).toBe("presets");
-		expect(presetSegmentLabel({ names: ["fast", "deep"] })).toBe("custom");
-		expect(presetSegmentLabel({ names: ["fast", "deep"], active: "deep" })).toBe("deep");
+		expect(presetSegmentLabel({ names: ["fast", "deep"] })).toBe("no preset");
+		expect(presetSegmentLabel({ names: ["fast", "deep"], active: "deep", current: "deep" })).toBe(
+			"deep",
+		);
+	});
+
+	test("marks a preset the session holds unsaved edits to, even once it is no longer listed", () => {
+		expect(presetSegmentLabel({ names: ["fast", "deep"], current: "deep", edited: true })).toBe(
+			"deep*",
+		);
+		expect(presetSegmentLabel({ names: [], current: "gone", edited: true })).toBe("gone*");
 	});
 });

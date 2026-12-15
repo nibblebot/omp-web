@@ -544,6 +544,16 @@ export const serviceTierChangeEntry: RawEntry = {
 	serviceTier: null,
 };
 
+/** The session went on model preset `fast` holding a role edit not yet saved back. */
+export const modelPresetEntry: RawEntry = {
+	type: "model_preset",
+	id: "e0000016",
+	parentId: "e0000004",
+	timestamp: iso(T(2)),
+	preset: "fast",
+	roles: { smol: "anthropic/claude-haiku-5-5" },
+};
+
 export const modeChangeEntry: RawEntry = {
 	type: "mode_change",
 	id: "e0000005",

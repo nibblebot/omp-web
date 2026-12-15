@@ -52,6 +52,7 @@ import {
 	longToolResultEntry,
 	modeChangeEntry,
 	modelChangeEntry,
+	modelPresetEntry,
 	pendingStartEntry,
 	prunedToolResultEntry,
 	sessionExitEntry,
@@ -682,6 +683,16 @@ export default [
 				render: () => (
 					<RowHost>
 						<TranscriptEntryRow entry={modelChangeEntry} pairing={emptyPairing} />
+					</RowHost>
+				),
+			},
+			{
+				name: "Model preset",
+				description:
+					"The session went on a model preset, holding an edit to it: labelled as the terminal's session tree does.",
+				render: () => (
+					<RowHost>
+						<TranscriptEntryRow entry={modelPresetEntry} pairing={emptyPairing} />
 					</RowHost>
 				),
 			},

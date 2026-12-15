@@ -2,7 +2,7 @@ import { createSignal, Show, type Component } from "solid-js";
 import { featureCommand } from "../../../features/registry";
 import { openModelDialog } from "../../../store/models";
 import { formatTokens, getContextUsageLevel } from "../../../usage/context";
-import { presetSegmentLabel } from "../../../usage/model-roles";
+import { presetSegmentLabel, presetSegmentTitle } from "../../../usage/model-roles";
 import { currentThinkingSelector } from "../../../usage/model-search";
 import { preciseToggle } from "../../../prompt/precise";
 import { isReady, isSessionChanging, setState, state } from "../../../state";
@@ -24,7 +24,8 @@ const PresetSegment: Component = () => {
 				ref={setAnchor}
 				popover={{ expanded: open() }}
 				onClick={() => setOpen(!open())}
-				title="Model presets"
+				title={presetSegmentTitle(state.modelPresets)}
+				ariaLabel={presetSegmentTitle(state.modelPresets)}
 			>
 				{presetSegmentLabel(state.modelPresets)}
 			</StatusSegment>

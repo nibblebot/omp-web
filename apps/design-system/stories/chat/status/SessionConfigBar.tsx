@@ -35,13 +35,35 @@ export default defineStory({
 		{
 			name: "Active preset",
 			description:
-				"Presets saved: the preset chip shows the active one; click opens the preset dropdown.",
-			seed: { modelPresets: { names: ["review-heavy", "fast"], active: "review-heavy" } },
+				"Presets saved: the preset chip shows the one the session is on; click opens the preset dropdown.",
+			seed: {
+				modelPresets: {
+					names: ["review-heavy", "fast"],
+					active: "review-heavy",
+					current: "review-heavy",
+					startup: "review-heavy",
+				},
+			},
 			render: () => <SessionConfigBar />,
 		},
 		{
-			name: "Custom roles",
-			description: "Presets exist but the current roles match none: the chip reads custom.",
+			name: "Edited preset",
+			description:
+				"The session holds unsaved edits to its preset: the chip reads review-heavy* and its tooltip says so.",
+			seed: {
+				modelPresets: {
+					names: ["review-heavy", "fast"],
+					current: "review-heavy",
+					edited: true,
+					startup: "review-heavy",
+				},
+			},
+			render: () => <SessionConfigBar />,
+		},
+		{
+			name: "No preset",
+			description:
+				"Presets exist but the session is on the configured role models: the chip reads no preset.",
 			seed: { modelPresets: { names: ["review-heavy", "fast"] } },
 			render: () => <SessionConfigBar />,
 		},

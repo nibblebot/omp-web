@@ -5,10 +5,7 @@ import {
 	getKnownRoleIds,
 	getRoleInfo,
 } from "@oh-my-pi/pi-coding-agent/config/model-roles";
-import {
-	findActiveModelPreset,
-	getModelPresetNames,
-} from "@oh-my-pi/pi-coding-agent/config/model-presets";
+import { sessionModelPresetInEffect } from "@oh-my-pi/pi-coding-agent/config/model-presets";
 import { resolveModelRoleValue } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
 import { cfgModelRoleStorage } from "@oh-my-pi/pi-coding-agent/config/model-settings";
 import {
@@ -39,6 +36,7 @@ import {
 	type WebSessionStats,
 } from "#lib/wire/protocol";
 import type { SessionConfig } from "./config";
+import { modelPresetState } from "./graph-model-adapter";
 import { planReviewWaiting } from "./review-plan";
 import { buildSamplingState } from "./sampling";
 import type { SessionEntry } from "./session-entry";
@@ -250,7 +248,6 @@ export function createDaemonBroker(deps: DaemonBrokerDeps): DaemonBroker {
 
 	function buildStateSnapshot(entry: SessionEntry, stats?: WebSessionStats): WebSessionState {
 		const session = entry.session;
-		const presetNames = getModelPresetNames(session.settings);
 		const taskOverride = cfgTaskAgentModelOverrides.get(session.settings).task;
 		const taskModel = Array.isArray(taskOverride) ? taskOverride[0] : taskOverride;
 		return {
@@ -262,14 +259,14 @@ export function createDaemonBroker(deps: DaemonBrokerDeps): DaemonBroker {
 				availableModels: roleCatalogModels(session),
 				currentModel: session.model,
 			}),
-			modelRoleStorage: cfgModelRoleStorage.get(session.settings),
+			// A session on a model preset keeps role edits to itself, as the TUI model hub reports.
+			modelRoleStorage: sessionModelPresetInEffect(session.settings)
+				? "session"
+				: cfgModelRoleStorage.get(session.settings),
 			thinkingLevel: session.thinkingLevel,
 			autoThinking: session.isAutoThinking,
 			thinkingSelectors: session.getAvailableEffortSelectors(),
-			modelPresets:
-				presetNames.length > 0
-					? { names: presetNames, active: findActiveModelPreset(session.settings) }
-					: undefined,
+			modelPresets: modelPresetState(session.settings),
 			taskModel: taskModel || undefined,
 			isStreaming: session.isStreaming,
 			runActive: session.isRunActive,
