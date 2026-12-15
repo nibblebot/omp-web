@@ -39,7 +39,10 @@ function rosterEntry(workspaceId: string): RosterAppEntry {
 /** Joins lines the way a tool result carries them. */
 const lines = (...rows: string[]): string => rows.join("\n");
 
-/** Finished tool call; ids are unique within one transcript. A bash result carries the `details.shellTrace` marker the session leaves in place of the trace (SDK 18.17.0), so its card offers Visualize. */
+/** A bash result's details: its run time against the timeout and the `details.shellTrace` marker the session leaves in place of the trace (SDK 18.17.0), so its card draws the shell visualization. */
+const BASH_DETAILS = { shellTrace: true, wallTimeMs: 640, timeoutSeconds: 300 };
+
+/** Finished tool call; ids are unique within one transcript. */
 const tool = (id: number, name: string, args: unknown, output: string): ToolItem => ({
 	kind: "tool",
 	id,
@@ -48,7 +51,7 @@ const tool = (id: number, name: string, args: unknown, output: string): ToolItem
 	args,
 	status: "done",
 	output,
-	...(name === "bash" ? { details: { shellTrace: true } } : {}),
+	...(name === "bash" ? { details: { ...BASH_DETAILS } } : {}),
 });
 
 /** Context window used for the usage bar; matches the screen transcript. */
@@ -323,6 +326,7 @@ const ompWebReview: ChatItem[] = [
 					"git status --short && git log --oneline -3",
 					"echo 'Anchors are in. Checking who still reads `a.line` before I summarise.' > out://progress.md",
 				].join("\n"),
+				i: "Checking the branch state",
 			},
 			lines(
 				"3f9a2c1 review: resolve anchor annotations by their text",
@@ -331,6 +335,7 @@ const ompWebReview: ChatItem[] = [
 			),
 		),
 		details: {
+			...BASH_DETAILS,
 			replies: ["Anchors are in. Checking who still reads `a.line` before I summarise."],
 		},
 	},
@@ -440,7 +445,15 @@ const localactionMain: ChatItem[] = [
 		},
 		"Applied 1 edit to internal/actions/checkout.go",
 	),
-	tool(6, "bash", { command: "rm internal/actions/legacy_checkout.go && go build ./..." }, ""),
+	tool(
+		6,
+		"bash",
+		{
+			command: "rm internal/actions/legacy_checkout.go && go build ./...",
+			i: "Removing the legacy checkout",
+		},
+		"",
+	),
 	{
 		kind: "assistant",
 		id: 7,
@@ -679,7 +692,7 @@ const localactionArtifacts: ChatItem[] = [
 	tool(
 		5,
 		"bash",
-		{ command: "go test ./internal/artifacts/..." },
+		{ command: "go test ./internal/artifacts/...", i: "Testing artifact names" },
 		"ok  \tlocalaction/internal/artifacts\t0.214s",
 	),
 	{

@@ -147,7 +147,14 @@ export function cannedTurn(prompt: string, run: number, now: number): CannedStep
 
 	/** Runs one tool: start, a partial update with the first output line, then the result. */
 	const runTool = (call: ToolCall, output: string, ms: number): void => {
-		const result = { content: [{ type: "text" as const, text: output }] };
+		const result = {
+			content: [{ type: "text" as const, text: output }],
+			// A bash result's run time against its timeout, and the marker a session leaves in place of
+			// its shell trace: the card keeps its visualization.
+			...(call.name === "bash"
+				? { details: { shellTrace: true, wallTimeMs: ms, timeoutSeconds: 300 } }
+				: {}),
+		};
 		const firstLine = output.split("\n")[0];
 		const ids = { toolCallId: call.id, toolName: call.name };
 		emit({ type: "tool_execution_start", ...ids, args: call.arguments }, 60);
@@ -165,7 +172,10 @@ export function cannedTurn(prompt: string, run: number, now: number): CannedStep
 		type: "toolCall",
 		id: `call_canned_${run}_status`,
 		name: "bash",
-		arguments: { command: "git status --short && git log --oneline -3" },
+		arguments: {
+			command: "git status --short && git log --oneline -3",
+			i: "Checking the working tree",
+		},
 	};
 	const grepCall: ToolCall = {
 		type: "toolCall",

@@ -533,27 +533,6 @@ export const shellVizStreaming: ShellVizFixture = (() => {
 /** The answer for a call the session has no visualization for (a result from before SDK 18.17.0). */
 export const shellVizUnavailable: ShellVizDto = { available: false, reason: "no_trace" };
 
-/** `view` replayed to `cursor` history records: rows past the step have not run, so their notes, marks and values are gone. */
-export function shellVizReplayAt(view: ShellVizFixture, cursor: number): ShellVizFixture {
-	const { length } = view.timeline;
-	const at = Math.min(length, Math.max(0, cursor));
-	if (at >= length) return view;
-	const reached = Math.ceil((view.pseudo.length * at) / length);
-	return {
-		...view,
-		pseudo: view.pseudo.map((row, index) => {
-			if (index < reached) return row;
-			const { failed: _failed, meta: _meta, variables: _variables, ...rest } = row;
-			return { ...rest, dim: true as const };
-		}),
-		timeline: {
-			...view.timeline,
-			cursor: at,
-			elapsedNs: Math.round((view.timeline.durationNs * at) / length),
-		},
-	};
-}
-
 /**
  * A plausible visualization of any command, for the demo: one row per script line, the command word
  * and quoted strings toned, finished with exit status 0. The demo's calls carry no real trace.
@@ -581,11 +560,15 @@ export function shellVizOfCommand(command: string): ShellVizFixture {
 	};
 }
 
-/** A bash card; a settled one carries the `details.shellTrace` marker the session leaves where it dropped the trace. */
+/**
+ * A bash card with the model's intent; a settled one carries its run time against the timeout and
+ * the `details.shellTrace` marker the session leaves where it dropped the trace.
+ */
 const bashItem = (
 	id: number,
 	toolCallId: string,
 	command: string,
+	intent: string,
 	status: ToolItem["status"],
 	output: string,
 	marked = true,
@@ -594,14 +577,18 @@ const bashItem = (
 	id,
 	toolCallId,
 	name: "bash",
-	args: { command },
+	args: { command, i: intent, timeout: 300 },
 	status,
 	output,
 	...(status !== "running"
 		? {
-				details: marked
-					? { exitCode: status === "error" ? 1 : 0, shellTrace: true }
-					: { exitCode: 0 },
+				details: {
+					exitCode: status === "error" ? 1 : 0,
+					wallTimeMs: 3_420,
+					wallTimeNoticeEmitted: true,
+					timeoutSeconds: 300,
+					...(marked ? { shellTrace: true } : {}),
+				},
 			}
 		: {}),
 });
@@ -611,27 +598,31 @@ export const shellVizDoneTool = bashItem(
 	9101,
 	"call_viz_retry",
 	shellVizRetryScript,
+	"Checking API host health",
 	"done",
-	"api.example.test is down\nchecked 2 hosts",
+	"api.example.test is down\nchecked 2 hosts\n\n\n[took 3.42s]",
 );
 export const shellVizFailedTool = bashItem(
 	9102,
 	"call_viz_build",
 	shellVizBuildScript,
+	"Building the bundle",
 	"error",
-	"error: build failed\n\nCommand exited with code 1",
+	"error: build failed\n\n\n[took 3.42s]\n[exit code 1]",
 );
 export const shellVizTruncatedTool = bashItem(
 	9103,
 	"call_viz_truncated",
 	shellVizRetryScript,
+	"Checking API host health",
 	"done",
-	"checked 2 hosts",
+	"checked 2 hosts\n\n\n[took 3.42s]",
 );
 export const shellVizRunningTool = bashItem(
 	9104,
 	"call_viz_running",
 	shellVizRetryScript,
+	"Checking API host health",
 	"running",
 	"api.example.test is down",
 );
@@ -641,48 +632,46 @@ export const shellVizStreamingTool: ToolItem = {
 		9107,
 		"call_viz_streaming",
 		shellVizRetryScript.split("\n").slice(0, 3).join("\n"),
+		"Checking API host health",
 		"running",
 		"",
 	),
 	pending: true,
 };
-/** Marked, yet the session has nothing to show (the call left the transcript): opening hides the control. */
+/** Marked, yet the session has nothing to show (the call left the transcript): the card keeps the command as written. */
 export const shellVizNoTraceTool = bashItem(
 	9105,
 	"call_viz_notrace",
 	"git status --short",
+	"Listing changed files",
 	"done",
 	" M apps/web/styles/chat.css",
 );
-/** A result from before SDK 18.17.0: no marker, so no control at all. */
+/** A result from before SDK 18.17.0: no marker, so the command as written and nothing asked. */
 export const shellVizUnmarkedTool = bashItem(
 	9106,
 	"call_viz_unmarked",
 	"git status --short",
+	"Listing changed files",
 	"done",
 	" M apps/web/styles/chat.css",
 	false,
 );
 
-/**
- * `getShellVisualization` answers by tool call id: an unlisted id is the session's `unknown_call`, a
- * `cursor` replays the fixture, as the session does for a finished run.
- */
+/** `getShellVisualization` answers by tool call id: an unlisted id is the session's `unknown_call`. */
 export function shellVizCalls(answers: Record<string, ShellVizDto>): CallHandlers {
 	return {
 		getShellVisualization: (args) => {
-			const { toolCallId, cursor } = argRecord(args);
+			const { toolCallId } = argRecord(args);
 			const answer = typeof toolCallId === "string" ? answers[toolCallId] : undefined;
-			if (answer === undefined)
-				return { available: false, reason: "unknown_call" } satisfies ShellVizDto;
-			return answer.available && typeof cursor === "number"
-				? shellVizReplayAt(answer, cursor)
+			return answer === undefined
+				? ({ available: false, reason: "unknown_call" } satisfies ShellVizDto)
 				: structuredClone(answer);
 		},
 	};
 }
 
-/** The answers every story of the Visualize control installs. */
+/** The answers every story of the shell visualization installs. */
 export const shellVizAnswers: Record<string, ShellVizDto> = {
 	[shellVizDoneTool.toolCallId]: shellVizRetry,
 	[shellVizFailedTool.toolCallId]: shellVizBuild,

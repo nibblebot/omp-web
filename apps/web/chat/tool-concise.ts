@@ -93,11 +93,18 @@ export function conciseRow(
 	};
 }
 
-/** A tool call's intent, else a short argument summary (the TUI's `toolCallSummary`). */
-export function conciseSummary(toolName: string, args: unknown): string {
+/** A tool call's intent (`i`, older calls `intent`) as its brief label, one line; undefined when the call has none. */
+export function toolCallIntent(args: unknown): string | undefined {
 	const record = isRecord(args) ? args : {};
 	const intent = firstString(record, "i") ?? firstString(record, "intent");
-	if (intent) return toolIntentLabel(intent);
+	return intent ? toolIntentLabel(intent) : undefined;
+}
+
+/** A tool call's intent, else a short argument summary (the TUI's `toolCallSummary`). */
+export function conciseSummary(toolName: string, args: unknown): string {
+	const intent = toolCallIntent(args);
+	if (intent) return intent;
+	const record = isRecord(args) ? args : {};
 	switch (toolName) {
 		case "read":
 			return firstString(record, "path") ?? "Read resource";

@@ -1,78 +1,81 @@
-import { createEffect, createSignal, on, onCleanup, Show, untrack, type Component } from "solid-js";
-import type { ShellVizDto } from "#lib/wire/protocol";
 import {
-	shellVizUnavailableNote,
-	type ShellVizMode,
-	type ShellVizView,
-} from "../../../chat/shell-viz";
+	createEffect,
+	createSignal,
+	on,
+	onCleanup,
+	Show,
+	untrack,
+	type Component,
+	type JSX,
+} from "solid-js";
+import type { ShellVizView } from "../../../chat/shell-viz";
 import { commandOf } from "../../../chat/pending-call";
 import { createVisibleInterval } from "../../../page-visibility";
 import type { ToolItem } from "../../../state";
-import { createDebouncer } from "../../../store/search-debounce";
-import { fetchShellViz } from "../../../store/shell-viz";
+import {
+	cachedShellViz,
+	fetchShellViz,
+	rememberShellViz,
+	shellVizKey,
+} from "../../../store/shell-viz";
 import { ShellVisualization } from "./ShellVisualization";
+import { toolExpanded } from "./ToolCardShell";
 
-type UnavailableReason = Extract<ShellVizDto, { available: false }>["reason"];
-
-/** How often an open visualization of a running call refreshes. */
+/** How often the visualization of a running call refreshes. */
 const LIVE_REFRESH_MS = 1500;
 /** While the model writes the command: the longest the drawing lags a burst of new text. */
 const STREAMING_REFRESH_MS = 400;
-/** Pause after the scrubber stops moving before its replay position is asked for. */
-const SCRUB_PAUSE_MS = 120;
-
-let instance = 0;
 
 export interface ShellVisualizerBodyProps {
 	item: ToolItem;
 	subagentId: string | undefined;
-	/** The call settled with nothing to draw: the control goes away. */
+	/** What stands in the visualization's place until its first answer: the command as written. */
+	fallback: JSX.Element;
+	/** The call settled with nothing to draw: the command as written stays for good. */
 	onUnavailable: () => void;
 }
 
-/** The body of an opened Visualize: fetches the call's answer, refreshes it while the call runs, and follows the replay scrubber. */
+/**
+ * A bash card's visualization: fetches the call's answer and refreshes it while the call runs (for a
+ * command the model is still writing, from the script so far). Until its first answer (a remembered
+ * answer draws at once), and for a running call with no trace yet, the fallback stands in its place.
+ */
 export const ShellVisualizerBody: Component<ShellVisualizerBodyProps> = (props) => {
-	const idPrefix = `shell-viz-${++instance}`;
-	const [view, setView] = createSignal<ShellVizView>();
-	// What the body says instead of a view: why the answer is missing, or that the transport failed.
-	const [problem, setProblem] = createSignal<
-		{ kind: "failed"; message: string } | { kind: "unavailable"; reason: UnavailableReason }
-	>();
-	const [mode, setMode] = createSignal<ShellVizMode>("pseudo");
-	const [cursor, setCursor] = createSignal<number | undefined>(undefined);
-	const [busy, setBusy] = createSignal(false);
+	const key = untrack(() => shellVizKey(props.item.toolCallId, props.subagentId));
+	const [view, setView] = createSignal<ShellVizView | undefined>(cachedShellViz(key));
+	// Why the last request could not be made; the next answer clears it.
+	const [failure, setFailure] = createSignal<string>();
 	const running = () => props.item.status === "running";
-	// Newest request wins: a slow answer to an older cursor or poll never overwrites a newer one.
+	// Newest request wins: a slow answer to an older poll never overwrites a newer one.
 	let requested = 0;
-	const scrub = createDebouncer(SCRUB_PAUSE_MS);
-	onCleanup(scrub.cancel);
 
 	async function refresh(): Promise<void> {
 		const ordinal = ++requested;
-		const at = untrack(cursor);
-		setBusy(true);
 		try {
-			const answer = await fetchShellViz(props.item.toolCallId, props.subagentId, at);
+			const answer = await fetchShellViz(props.item.toolCallId, props.subagentId);
 			if (answer === null || ordinal !== requested) return;
+			setFailure(undefined);
 			if (answer.available) {
-				setProblem(undefined);
 				setView(answer);
+				rememberShellViz(key, answer);
 				return;
 			}
-			setProblem({ kind: "unavailable", reason: answer.reason });
 			if (!untrack(running)) props.onUnavailable();
 		} catch (err) {
-			if (ordinal === requested)
-				setProblem({ kind: "failed", message: err instanceof Error ? err.message : String(err) });
-		} finally {
-			if (ordinal === requested) setBusy(false);
+			if (ordinal === requested) setFailure(err instanceof Error ? err.message : String(err));
 		}
 	}
 
-	// First open fetches; so does the call settling while the body is open (its final answer).
-	createEffect(on(running, () => void refresh()));
+	// The first draw fetches, unless the remembered answer is already the settled call's final one;
+	// so does the call settling (its final answer).
+	createEffect(
+		on(running, (isRunning, wasRunning) => {
+			if (wasRunning === undefined && !isRunning && untrack(view)?.running === false) return;
+			void refresh();
+		}),
+	);
 	createVisibleInterval(() => {
-		if (running() && !props.item.pending && cursor() === undefined) void refresh();
+		if (running() && !props.item.pending) void refresh();
 	}, LIVE_REFRESH_MS);
 	// A command still being written changes with every few tokens; one request covers the burst
 	// (the wire already thins the frames), so the drawing follows without a request per frame.
@@ -85,7 +88,7 @@ export const ShellVisualizerBody: Component<ShellVisualizerBodyProps> = (props) 
 				if (command === undefined || streamTimer !== undefined) return;
 				streamTimer = setTimeout(() => {
 					streamTimer = undefined;
-					if (untrack(() => props.item.pending) && untrack(cursor) === undefined) void refresh();
+					if (untrack(() => props.item.pending)) void refresh();
 				}, STREAMING_REFRESH_MS);
 			},
 			{ defer: true },
@@ -100,51 +103,23 @@ export const ShellVisualizerBody: Component<ShellVisualizerBodyProps> = (props) 
 		),
 	);
 
-	const shownCursor = (view: ShellVizView): number => cursor() ?? view.timeline.cursor;
-	const move = (view: ShellVizView, next: number): void => {
-		// The end of the run is the live view: no cursor, so a late refresh keeps following it.
-		setCursor(next >= view.timeline.length ? undefined : next);
-		scrub.schedule(() => void refresh());
-	};
-
 	return (
 		<>
-			<Show when={view() === undefined && problem() === undefined}>
-				<p class="shell-viz-note" role="status">
-					Loading…
-				</p>
+			<Show when={view()} fallback={props.fallback}>
+				{(current) => <ShellVisualization view={current()} open={toolExpanded(props.item)} />}
 			</Show>
-			<Show when={problem()} keyed>
-				{(current) =>
-					current.kind === "failed" ? (
-						<p class="shell-viz-note shell-viz-error" role="alert">
-							Could not load the visualization: {current.message}{" "}
-							<button type="button" class="tool-collapsed-note" onClick={() => void refresh()}>
-								Retry
-							</button>
-						</p>
-					) : (
-						<Show when={view() === undefined}>
-							<p class="shell-viz-note" role="status">
-								{running()
-									? "Waiting for the first trace."
-									: shellVizUnavailableNote(current.reason)}
-							</p>
-						</Show>
-					)
-				}
-			</Show>
-			<Show when={view()}>
-				{(current) => (
-					<ShellVisualization
-						view={current()}
-						mode={mode()}
-						onMode={setMode}
-						cursor={shownCursor(current())}
-						onCursor={(next) => move(current(), next)}
-						busy={busy()}
-						idPrefix={idPrefix}
-					/>
+			<Show when={failure()}>
+				{(message) => (
+					<p class="shell-viz-note shell-viz-error" role="alert">
+						Could not load the visualization: {message()}{" "}
+						<button
+							type="button"
+							class="tool-collapsed-note shell-viz-retry"
+							onClick={() => void refresh()}
+						>
+							Retry
+						</button>
+					</p>
 				)}
 			</Show>
 		</>

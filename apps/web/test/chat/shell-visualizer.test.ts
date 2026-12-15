@@ -1,7 +1,8 @@
 /**
- * The bash card's Visualize control, rendered through solid's SSR runtime: closed it is one `<details>`
- * with no body (nothing fetched or mounted until opened); a call the session reported unavailable
- * draws no control; a subagent's card keys that memory by the subagent the transcript pane provides.
+ * The bash card's shell visualization, rendered through solid's SSR runtime: an empty slot until the
+ * card nears the viewport (nothing fetched or mounted before), none while `display.shellVisualization`
+ * is off; a call the session reported unavailable draws none; a subagent's card keys that memory by
+ * the subagent the transcript pane provides.
  */
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { createComponent } from "solid-js";
@@ -62,43 +63,107 @@ const render = (item: ToolItem, subagentId?: string) =>
 				}),
 	);
 
-describe("Visualize control", () => {
-	test("a bash card offers it closed, with no body mounted", () => {
+/** The card holds the visualization's slot. */
+const SLOT = /class="shell-viz\s*"/;
+
+describe("shell visualization", () => {
+	test("the slot holds the command as written until the card nears the viewport, with no tabs or control", () => {
 		const html = render(bashCall());
-		expect(html).toContain("Visualize");
-		expect(html).toContain("shell-viz");
+		expect(html).toMatch(SLOT);
+		expect(html).toMatch(/class="bash-input\s*"/);
 		expect(html).not.toContain("shell-viz-body");
 		expect(html).not.toContain("Loading");
+		expect(html).not.toContain("Visualize");
+		expect(html).not.toContain(">Raw<");
+		expect(html).not.toContain("<details");
 	});
 
-	test("a running call offers it: its updates carry no details", () => {
-		expect(render(bashCall({ status: "running", details: undefined }))).toContain("Visualize");
+	test("a running call has it: its updates carry no details", () => {
+		expect(render(bashCall({ status: "running", details: undefined }))).toMatch(SLOT);
 	});
 
-	test("a settled result offers it only with the session's shellTrace marker", () => {
-		expect(render(bashCall({ details: { exitCode: 0 } }))).not.toContain("Visualize");
-		expect(render(bashCall({ details: undefined }))).not.toContain("Visualize");
-		expect(render(bashCall({ details: { shellTrace: false } }))).not.toContain("Visualize");
+	test("a settled result has it only with the session's shellTrace marker", () => {
+		expect(render(bashCall({ details: { exitCode: 0 } }))).not.toMatch(SLOT);
+		expect(render(bashCall({ details: undefined }))).not.toMatch(SLOT);
+		expect(render(bashCall({ details: { shellTrace: false } }))).not.toMatch(SLOT);
 	});
 
-	test("display.shellVisualization off hides it, default and on show it", () => {
+	test("display.shellVisualization off keeps the `$ command` header and the raw output", () => {
 		setState("settingValues", { "display.shellVisualization": false });
-		expect(render(bashCall())).not.toContain("Visualize");
-		expect(render(bashCall({ status: "running" }))).not.toContain("Visualize");
+		const off = render(bashCall({ output: "hi\n\n\n[took 3.42s]", details: settled }));
+		expect(off).not.toMatch(SLOT);
+		expect(off).not.toContain("bash-input");
+		expect(off).not.toContain("bash-section-label");
+		expect(off).not.toContain("bash-run-foot");
+		expect(off).toContain("[took 3.42s]");
+		expect(render(bashCall({ status: "running" }))).not.toMatch(SLOT);
 		setState("settingValues", { "display.shellVisualization": true });
-		expect(render(bashCall())).toContain("Visualize");
+		expect(render(bashCall())).toMatch(SLOT);
 	});
 
-	test("a call the session had no visualization for draws no control", () => {
+	test("a call the session had no visualization for keeps the command as written", () => {
 		rememberShellVizUnavailable(shellVizKey("call_2"));
-		expect(render(bashCall())).not.toContain("Visualize");
-		expect(render(bashCall({ toolCallId: "call_3" }))).toContain("Visualize");
+		const html = render(bashCall());
+		expect(html).not.toMatch(SLOT);
+		expect(html).toMatch(/class="bash-input\s*"/);
+		expect(render(bashCall({ toolCallId: "call_3" }))).toMatch(SLOT);
+	});
+
+	test("a subagent's running call waits for its result: its transcript holds no trace before", () => {
+		expect(render(bashCall({ status: "running", details: undefined }), "agent-1")).not.toMatch(
+			SLOT,
+		);
+		expect(render(bashCall(), "agent-1")).toMatch(SLOT);
 	});
 
 	test("a subagent's card is keyed by its subagent", () => {
 		rememberShellVizUnavailable(shellVizKey("call_2", "agent-1"));
-		expect(render(bashCall(), "agent-1")).not.toContain("Visualize");
-		expect(render(bashCall(), "agent-2")).toContain("Visualize");
-		expect(render(bashCall())).toContain("Visualize");
+		expect(render(bashCall(), "agent-1")).not.toMatch(SLOT);
+		expect(render(bashCall(), "agent-2")).toMatch(SLOT);
+		expect(render(bashCall())).toMatch(SLOT);
+	});
+});
+
+/** A failed run's details: time against the timeout, exit code, and the trace marker. */
+const settled = {
+	exitCode: 1,
+	wallTimeMs: 3420,
+	wallTimeNoticeEmitted: true,
+	timeoutSeconds: 300,
+	shellTrace: true,
+};
+
+describe("the TUI's frame", () => {
+	test("the header names the call's intent and the command takes its place in the body", () => {
+		const html = render(
+			bashCall({ args: { command: "echo hi", i: "Greeting: say hi to the user" } }),
+		);
+		expect(html).toMatch(/class="tool-arg\s*"\s*>Greeting</);
+		expect(html.indexOf("shell-command")).toBeGreaterThan(html.indexOf("bash-input"));
+	});
+
+	test("a call without an intent names its command's first line in the header", () => {
+		const html = render(bashCall({ args: { command: "git status --short\ngit log -1" } }));
+		expect(html).toMatch(/class="tool-arg\s*"\s*>git status --short</);
+	});
+
+	test("the output sits under an Output label, its notices moved to the foot", () => {
+		const html = render(
+			bashCall({
+				status: "error",
+				output: "hi\n\n\n[took 3.42s]\n[exit code 1]",
+				details: settled,
+			}),
+		);
+		expect(html).toMatch(/class="bash-section-label\s*"\s*>Output</);
+		expect(html).toMatch(/<pre class="terminal\s*"\s*>hi<\/pre>/);
+		expect(html).not.toContain("[took");
+		expect(html).not.toContain("[exit code");
+		expect(html).toContain("3.4s/5m");
+		expect(html).toMatch(/class="bash-run-exit\s*"\s*>exit (<!--!\$-->)?1/);
+	});
+
+	test("no output draws no Output label", () => {
+		expect(render(bashCall({ output: "" }))).not.toContain("bash-section-label");
 	});
 });

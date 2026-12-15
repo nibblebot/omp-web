@@ -1,19 +1,22 @@
 import { createSignal } from "solid-js";
 import type { ShellVizDto } from "#lib/wire/protocol";
+import type { ShellVizView } from "../chat/shell-viz";
 import { state } from "../state";
 import { call } from "./transport";
 
 /**
  * The bash card's shell visualization. The browser frames never carry a bash result's shell
  * trace (up to MBs); `getShellVisualization` (read-only) answers the session's own rendering of
- * one call on demand, so a card fetches only when its Visualize body is opened, and a replay
- * step is another call with a cursor. An answer is stamped with the workspace it was asked of
- * and dropped when the attached workspace changed meanwhile. A settled call the session reports
- * unavailable hides its Visualize control for the rest of the page (the answer does not change).
+ * one call on demand, so a card fetches only once it nears the viewport. An answer is stamped
+ * with the workspace it was asked of and dropped when the attached workspace changed meanwhile.
+ * A settled call the session reports unavailable keeps the command as written for the rest of
+ * the page (the answer does not change).
  */
 
 /** Calls remembered as having no visualization; the oldest go first. */
 const UNAVAILABLE_LIMIT = 500;
+/** Calls whose latest answer is kept for a card that mounts anew; the oldest go first. */
+const VIEW_LIMIT = 32;
 
 const [unavailable, setUnavailable] = createSignal<ReadonlySet<string>>(new Set());
 
@@ -35,50 +38,40 @@ export function rememberShellVizUnavailable(key: string): void {
 	});
 }
 
-/** Calls whose Visualize body is open; the oldest go first. Read once when a card mounts, so not reactive. */
-const openBodies = new Set<string>();
+/** The latest answer per call. Read once when a card mounts, so not reactive. */
+const views = new Map<string, ShellVizView>();
 
 /**
- * Whether the Visualize body of `key` was left open. A card that moves in the transcript (a bash
- * call's card leaves the live message for the transcript when its message ends) mounts anew and
- * opens as it was.
+ * The latest answer for `key`. A card that mounts anew (a bash call's card leaves the live
+ * message for the transcript when its message ends) draws it at once instead of after a round trip.
  */
-export const shellVizWasOpen = (key: string): boolean => openBodies.has(key);
+export const cachedShellViz = (key: string): ShellVizView | undefined => views.get(key);
 
-/** Record that the Visualize body of `key` is open or closed. */
-export function rememberShellVizOpen(key: string, open: boolean): void {
-	if (!open) {
-		openBodies.delete(key);
-		return;
-	}
-	openBodies.add(key);
-	const oldest = openBodies.values().next();
-	if (openBodies.size > UNAVAILABLE_LIMIT && !oldest.done) openBodies.delete(oldest.value);
+/** Keep `view` as the latest answer for `key`. */
+export function rememberShellViz(key: string, view: ShellVizView): void {
+	views.delete(key);
+	views.set(key, view);
+	const oldest = views.keys().next();
+	if (views.size > VIEW_LIMIT && !oldest.done) views.delete(oldest.value);
 }
 
-/** Forget every remembered miss and open body (the design system re-seeds each story variant from scratch). */
+/** Forget every remembered miss and answer (the design system re-seeds each story variant from scratch). */
 export function forgetShellVizUnavailable(): void {
 	setUnavailable(new Set<string>());
-	openBodies.clear();
+	views.clear();
 }
 
 /**
- * Ask the session for a call's visualization (`cursor` replays the first N history records).
- * Resolves null when the attached workspace changed meanwhile; rejects with the transport error
- * when the call could not be made.
+ * Ask the session for a call's visualization. Resolves null when the attached workspace changed
+ * meanwhile; rejects with the transport error when the call could not be made.
  */
 export async function fetchShellViz(
 	toolCallId: string,
 	subagentId: string | undefined,
-	cursor?: number,
 ): Promise<ShellVizDto | null> {
 	const workspaceId = state.currentWorkspaceId;
 	const answer = (await call("getShellVisualization", [
-		{
-			toolCallId,
-			...(subagentId === undefined ? {} : { subagentId }),
-			...(cursor === undefined ? {} : { cursor }),
-		},
+		{ toolCallId, ...(subagentId === undefined ? {} : { subagentId }) },
 	])) as ShellVizDto;
 	return workspaceId === state.currentWorkspaceId ? answer : null;
 }

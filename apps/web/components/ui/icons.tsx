@@ -312,6 +312,14 @@ export const HistoryIcon: Component<IconProps> = (props) => (
 	</Svg>
 );
 
+/** Clock (Lucide clock): a bash card's run time in its foot. */
+export const ClockIcon: Component<IconProps> = (props) => (
+	<Svg class={props.class}>
+		<circle cx="12" cy="12" r="10" />
+		<path d="M12 6v6l4 2" />
+	</Svg>
+);
+
 /** Camera (Lucide camera): the composer's take-photo button. */
 export const CameraIcon: Component<IconProps> = (props) => (
 	<Svg class={props.class}>

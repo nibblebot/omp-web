@@ -36,7 +36,7 @@ import { contextBreakdown, modelInfos, modelRoleCatalog, sessionTools } from "./
 import { projectCommands } from "./fixtures/roster-seed";
 import { promptCacheFixture } from "./fixtures/prompt-cache";
 import { scheduleSecretCalls } from "./fixtures/schedule-secrets";
-import { shellVizOfCommand, shellVizReplayAt, shellVizRetry } from "./fixtures/shell-viz";
+import { shellVizOfCommand, shellVizRetry } from "./fixtures/shell-viz";
 import { newWorkspaceCommands } from "./fixtures/new-workspace";
 import { SCREEN_SESSION_ID, SCREEN_WORKSPACE_ID, screenSubagents } from "./fixtures/screen";
 import { sessionSettingsModel, settingsCalls } from "./fixtures/settings";
@@ -326,16 +326,16 @@ function sessionCalls(): CallHandlers {
 			ok: true,
 			data: { removed: 3, estimated: true },
 		}),
-		// A bash card's Visualize: the command's own script, replayable; a subagent's call (not in the store) gets the sample run.
+		// A bash card's shell visualization: the command's own script; a subagent's call (not in the store) gets the sample run.
 		getShellVisualization: (args) => {
-			const { toolCallId, cursor } = argRecord(args);
+			const { toolCallId } = argRecord(args);
 			const item = state.items.find(
 				(entry) => entry.kind === "tool" && entry.toolCallId === toolCallId,
 			);
 			const command = item?.kind === "tool" ? argRecord([item.args]).command : undefined;
-			const view =
-				typeof command === "string" ? shellVizOfCommand(command) : structuredClone(shellVizRetry);
-			return typeof cursor === "number" ? shellVizReplayAt(view, cursor) : view;
+			return typeof command === "string"
+				? shellVizOfCommand(command)
+				: structuredClone(shellVizRetry);
 		},
 		getSessionStats: () => state.stats && { ...state.stats, contextUsage: state.contextUsage },
 		getContextBreakdown: () => {

@@ -208,7 +208,7 @@ const fleet: Fleet = {
 				answerCall(cmd, () => ({ status: null }), answer);
 				return null;
 			}
-			// A bash card's Visualize asks on open; a story with no shell-viz fixture has no trace to show.
+			// A bash card's visualization asks once the card nears the viewport; a story with no shell-viz fixture has no trace to show.
 			if (cmd.method === "getShellVisualization") {
 				answerCall(cmd, () => ({ available: false, reason: "no_trace" }), answer);
 				return null;

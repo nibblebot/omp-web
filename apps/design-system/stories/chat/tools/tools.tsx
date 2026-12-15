@@ -285,7 +285,7 @@ const stories: Story[] = [
 		id: "chat-tools-bash-tool-card",
 		title: "BashToolCard",
 		component: { file: "apps/web/components/chat/tools/BashToolCard.tsx", export: "BashToolCard" },
-		// Visualize asks the session for the call's visualization: answered for the marked cards and the running one.
+		// The shell visualization asks the session for the call's rendering: answered for the marked cards and the running one.
 		seed: () => {
 			forgetShellVizUnavailable();
 			answerCalls(
@@ -300,7 +300,7 @@ const stories: Story[] = [
 			{
 				name: "Command being written",
 				description:
-					"The model is still writing the command: the card is up with the command so far (a pending card, filled in place when the call starts). Open Visualize for the script drawn as it will continue.",
+					"The model is still writing the command: the card is up with the call's intent (a pending card, filled in place when the call starts), and the command's place draws the script so far as it will continue.",
 				render: () => <BashToolCard item={shellVizStreamingTool} />,
 			},
 			{ name: "Done, short output", render: () => <BashToolCard item={bashDoneTool} /> },
@@ -320,15 +320,23 @@ const stories: Story[] = [
 			},
 			{ name: "Error, failing test run", render: () => <BashToolCard item={bashErrorTool} /> },
 			{
-				name: "Done, with Visualize",
+				name: "Done, with visualization",
 				description:
-					"A settled result carrying the session's `details.shellTrace` marker offers Visualize (the cards without the marker, from before SDK 18.17.0, do not). Open it for the Pseudo and Raw renderings and the replay scrubber.",
+					"The TUI's frame: the call's intent in the header, the session's Pseudo rendering in the command's place (a result without the `details.shellTrace` marker, from before SDK 18.17.0, keeps the command as written), the output under an Output rule without the `[took …]` notice, and the run time against the timeout in the foot.",
 				render: () => <BashToolCard item={shellVizDoneTool} />,
 			},
 			{
-				name: "Error, with Visualize",
-				description: "Failed commands carry a × mark and their exit status in the visualization.",
+				name: "Error, with visualization",
+				description:
+					"Failed commands carry a × mark and their exit status in the visualization; the foot names the run's exit code in place of the `[exit code N]` notice.",
 				render: () => <BashToolCard item={shellVizFailedTool} />,
+			},
+			{
+				name: "Visualization off",
+				description:
+					"With `display.shellVisualization` off, the same marked result shows the `$ command` header and its raw output alone.",
+				seed: { settingValues: { "display.shellVisualization": false } },
+				render: () => <BashToolCard item={shellVizDoneTool} />,
 			},
 			{
 				name: "Long output, collapsed tail",

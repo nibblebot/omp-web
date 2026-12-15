@@ -12,7 +12,14 @@ import type { ToolItem } from "../../../../web/state";
 
 const frame = (item: ToolItem) => (
 	<div class="ds-frame">
-		<ShellVisualizerBody item={item} subagentId={undefined} onUnavailable={() => undefined} />
+		<ShellVisualizerBody
+			item={item}
+			subagentId={undefined}
+			fallback={
+				<p class="shell-viz-note">The command as written stands here until the answer draws.</p>
+			}
+			onUnavailable={() => undefined}
+		/>
 	</div>
 );
 
@@ -32,7 +39,7 @@ export default defineStory({
 		{
 			name: "Settled call",
 			description:
-				"The body of an opened Visualize, loaded in its own chunk: it asks the session for the call's visualization once and draws it.",
+				"The visualization a bash card draws in its command's place, loaded in its own chunk: it asks the session for the call's visualization once and draws the Pseudo rows.",
 			seed,
 			render: () => frame(shellVizDoneTool),
 		},
@@ -45,7 +52,8 @@ export default defineStory({
 		},
 		{
 			name: "Load failure",
-			description: "The call could not be made: the body says so and offers a retry.",
+			description:
+				"The call could not be made: the fallback stays, and the body says so and offers a retry.",
 			seed: () => {
 				forgetShellVizUnavailable();
 				answerCalls({

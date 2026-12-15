@@ -78,6 +78,7 @@ import {
 	PlugIcon,
 	WrenchIcon,
 	HistoryIcon,
+	ClockIcon,
 	CameraIcon,
 	ListPlusIcon,
 } from "../../../web/components/ui/icons";
@@ -156,6 +157,7 @@ const ICONS: Record<string, Component<IconProps>> = {
 	PlugIcon,
 	WrenchIcon,
 	HistoryIcon,
+	ClockIcon,
 	CameraIcon,
 	ListPlusIcon,
 	OmpLogoIcon,
