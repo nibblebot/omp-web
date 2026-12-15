@@ -5,7 +5,7 @@ import { bracketSessionChange } from "./autonomy-adapter";
 import { dropHeldQueue } from "./queue-hold";
 import { exitPlanMode } from "./review-plan";
 import type { SessionEntry } from "./session-entry";
-import { retakeModelRolePin } from "./model-role-pin";
+import { startConversationFromConfig } from "./model-role-pin";
 import { holdWebDefaults } from "./default-pins";
 import { clearSubagents } from "./subagent-mirror";
 
@@ -218,7 +218,7 @@ export function createLifecycleMethods(deps: LifecycleDeps) {
 					() => entry.session.newSession(parent ? { parentSession: parent } : undefined),
 				);
 				if (ok) {
-					retakeModelRolePin(entry.session.settings);
+					await startConversationFromConfig(entry.session);
 					await changed(entry);
 				}
 				return { cancelled: !ok };
@@ -253,7 +253,7 @@ export function createLifecycleMethods(deps: LifecycleDeps) {
 					() => entry.session.newSession(),
 				);
 				if (!ok) return { cancelled: true, deleted: false, sessionId: target.sessionId };
-				retakeModelRolePin(entry.session.settings);
+				await startConversationFromConfig(entry.session);
 				let localDeleted = false;
 				try {
 					const lease = tryAcquireSessionLease(target.sessionId);

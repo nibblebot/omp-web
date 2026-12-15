@@ -46,7 +46,7 @@ import type { CollabSession, Images } from "./collab-session";
 import { hasQueuedCompaction, removeQueuedCommand } from "./command-queue";
 import { holdsFollowUps, queuedCompactionCommand } from "./queued-compaction";
 import type { DaemonBroker } from "./daemon-broker";
-import { repinModelRole, retakeModelRolePin } from "./model-role-pin";
+import { repinModelRole, startConversationFromConfig } from "./model-role-pin";
 import { listLoginProviders, signOutLogins } from "./login";
 import { parseSwitchLevel } from "./model-switch-levels";
 import { holdWebDefaults } from "./default-pins";
@@ -447,7 +447,7 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 		if (kind === "newSession") {
 			const ok = await session.newSession(arg ? { parentSession: arg } : undefined);
 			if (ok) {
-				retakeModelRolePin(session.settings);
+				await startConversationFromConfig(session);
 				clearSubagents(entry);
 				dropHeldQueue(entry);
 				await deps.broker.broadcastAvailableCommands(entry);

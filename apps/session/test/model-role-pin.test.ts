@@ -13,7 +13,7 @@ import {
 	applyPinnedModelPreset,
 	pinModelRoles,
 	repinModelRole,
-	retakeModelRolePin,
+	startConversationFromConfig,
 } from "../model-role-pin";
 
 afterAll(cleanupTempDirs);
@@ -45,9 +45,13 @@ const MODELS = ["a/one", "a/small", "a/slow", "b/two", "b/small"].map((selector)
 	return { provider, id, name: id } as unknown as Model;
 });
 
-function fakeSession(models: Model[] = MODELS) {
+function fakeSession(models: Model[] = MODELS, settings?: Settings) {
 	const live: { model?: Model; thinking?: string } = {};
 	const session = {
+		settings,
+		get model() {
+			return live.model;
+		},
 		scopedModels: [],
 		getAvailableModels: () => models,
 		modelRegistry: { hasConfiguredAuth: () => true, hasConcreteAuth: () => true },
@@ -57,7 +61,7 @@ function fakeSession(models: Model[] = MODELS) {
 		setThinkingLevel: (level: string) => {
 			live.thinking = level;
 		},
-	} as unknown as ModelPresetSession;
+	} as unknown as ModelPresetSession & Parameters<typeof startConversationFromConfig>[0];
 	return { session, live };
 }
 
@@ -146,16 +150,54 @@ describe("model role pin", () => {
 		expect(a.getModelRoles()).toEqual(BASE_ROLES);
 	});
 
-	test("a new conversation in a running session process re-pins to the persisted preset", async () => {
+	test("a new conversation in a running session process starts on the persisted preset's roles, model and thinking", async () => {
 		const { a, b } = await twoSessions();
 		await applyPinnedModelPreset(a, fakeSession().session, "fast");
 		await a.flush();
 		await b.reloadFromDisk();
 		expect(activeModelPreset(b)).toBe("base");
+		// The previous conversation ran the base model at a level of its own.
+		const { session, live } = fakeSession(MODELS, b);
+		live.model = MODELS[0];
+		live.thinking = "max";
 
-		retakeModelRolePin(b);
+		await startConversationFromConfig(session);
 
 		expect(b.getModelRoles()).toEqual(FAST_ROLES);
 		expect(activeModelPreset(b)).toBe("fast");
+		expect(live.model?.id).toBe("two");
+		expect(live.thinking).toBe("low");
+	});
+
+	test("a preset saved with a retired speech model matches the loaded roles, and applying it keeps the successor", async () => {
+		const dir = tempDir("omp-model-pin-");
+		writeFileSync(
+			join(dir, "config.yml"),
+			`defaultThinkingLevel: high
+modelRoles:
+  default: a/one
+  speech: local/kokoro
+modelPresets:
+  voice:
+    modelRoles:
+      default: a/one
+      speech: local/kokoro
+    defaultThinkingLevel: high
+  other:
+    modelRoles:
+      default: b/two
+      speech: local/kokoro
+`,
+		);
+		const settings = await Settings.loadIsolated({ agentDir: dir, cwd: dir });
+		// The SDK loads the role under its successor's name; the presets keep the saved one.
+		expect(settings.getModelRole("speech")).toBe("local/phonon-31m");
+		pinModelRoles(settings);
+		expect(activeModelPreset(settings)).toBe("voice");
+
+		await applyPinnedModelPreset(settings, fakeSession().session, "other");
+
+		expect(settings.getModelRole("speech")).toBe("local/phonon-31m");
+		expect(activeModelPreset(settings)).toBe("other");
 	});
 });

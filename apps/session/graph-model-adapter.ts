@@ -25,7 +25,7 @@ import {
 } from "@oh-my-pi/pi-coding-agent/config/model-presets";
 import type { Settings } from "@oh-my-pi/pi-coding-agent";
 import type { ModelPresetDetail, ModelPresetsAnswer } from "#lib/wire/protocol";
-import { activeModelPreset, applyPinnedModelPreset } from "./model-role-pin";
+import { activeModelPreset, applyPinnedModelPreset, loadedPresetRoles } from "./model-role-pin";
 import { dropHeldQueue } from "./queue-hold";
 import type { SessionEntry } from "./session-entry";
 
@@ -39,7 +39,7 @@ function presetDetail(settings: Settings, name: string): ModelPresetDetail {
 			return {
 				name,
 				source: owned.source,
-				modelRoles: { ...lookup.preset.modelRoles },
+				modelRoles: loadedPresetRoles(lookup.preset.modelRoles),
 				...(lookup.preset.defaultThinkingLevel !== undefined
 					? { defaultThinkingLevel: lookup.preset.defaultThinkingLevel }
 					: {}),

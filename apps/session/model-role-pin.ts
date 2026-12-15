@@ -1,13 +1,20 @@
 import { getKnownRoleIds } from "@oh-my-pi/pi-coding-agent/config/model-roles";
 import {
 	applyModelPreset,
-	findActiveModelPreset,
+	getModelPreset,
+	getModelPresetNames,
 	type ModelPresetSession,
 	type ModelPresetSwitchResult,
 } from "@oh-my-pi/pi-coding-agent/config/model-presets";
 import { cfgModelRoles } from "@oh-my-pi/pi-coding-agent/config/model-settings";
 import type { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { resolveRoleModelFull } from "@oh-my-pi/pi-coding-agent/session/role-models";
 import { cfgDefaultThinkingLevel } from "@oh-my-pi/pi-coding-agent/session/settings";
+import {
+	newSessionThinkingLevel,
+	parseConfiguredThinkingLevel,
+} from "@oh-my-pi/pi-coding-agent/thinking/levels";
 
 /**
  * Model roles are sticky per running session, like its live model. Every
@@ -28,6 +35,36 @@ interface Pin {
 
 const pins = new WeakMap<Settings, Pin>();
 
+/**
+ * Retired local speech models and their successors: the SDK's config loader renames them in the
+ * `speech` and `dictation` roles of every config file it reads (`RETIRED_LOCAL_SPEECH_MODELS`,
+ * config/settings.ts), but not inside a saved preset. A preset saved before the rename would then
+ * never match the loaded roles, and applying it would put the retired model back into them.
+ */
+const RETIRED_SPEECH_MODELS: Readonly<Record<string, string>> = {
+	"local/kokoro": "local/phonon-31m",
+	"local/parakeet-tdt-0.6b-v3": "local/fluid-speech-pro",
+};
+
+/** `value` of `role` as the SDK's config loader reads it. */
+function loadedRoleValue(role: string, value: string): string {
+	return role === "speech" || role === "dictation"
+		? (RETIRED_SPEECH_MODELS[value] ?? value)
+		: value;
+}
+
+/** A preset's roles as the SDK's config loader would read them as `modelRoles`. */
+export function loadedPresetRoles(roles: Readonly<Record<string, string>>): Record<string, string> {
+	const loaded: Record<string, string> = {};
+	for (const [role, value] of Object.entries(roles)) loaded[role] = loadedRoleValue(role, value);
+	return loaded;
+}
+
+/** The pin's entry for `role`: its loaded value, or the `null` tombstone when it is unset. */
+function pinnedValue(role: string, value: string | undefined): string | null {
+	return value === undefined ? null : loadedRoleValue(role, value);
+}
+
 function writePin(settings: Settings, roles: Record<string, string | null>): void {
 	// The SDK types the record without the `null` tombstone its runtime layer honours
 	// (Settings.getModelRoleProvenance), hence the cast.
@@ -41,7 +78,7 @@ export function pinModelRoles(settings: Settings): void {
 	const effective = settings.getModelRoles();
 	const roles: Record<string, string | null> = {};
 	for (const role of new Set([...getKnownRoleIds(settings), ...Object.keys(effective)])) {
-		roles[role] = effective[role] ?? null;
+		roles[role] = pinnedValue(role, effective[role]);
 	}
 	writePin(settings, roles);
 	pins.set(settings, {
@@ -50,9 +87,40 @@ export function pinModelRoles(settings: Settings): void {
 	});
 }
 
-/** A new conversation in a pinned session process starts from config.yml like a new session process does. */
-export function retakeModelRolePin(settings: Settings): void {
-	if (pins.has(settings)) pinModelRoles(settings);
+/**
+ * A new conversation in a pinned session process starts from config.yml like a new session
+ * process does: the roles config.yml gives now, the model of their `default` role, and the
+ * thinking level the SDK picks at startup (the role's own level, else the configured default).
+ * The SDK's `newSession` keeps the previous conversation's model and level, which would leave
+ * them out of step with the re-pinned roles and the preset they report.
+ */
+export async function startConversationFromConfig(
+	session: Pick<
+		AgentSession,
+		"settings" | "model" | "modelRegistry" | "getAvailableModels" | "setModel" | "setThinkingLevel"
+	>,
+): Promise<void> {
+	const { settings } = session;
+	if (!pins.has(settings)) return;
+	pinModelRoles(settings);
+	const resolved = resolveRoleModelFull(
+		settings,
+		"default",
+		session.getAvailableModels(),
+		session.model,
+	);
+	const model = resolved.model;
+	// Without credentials a new process would not start on it either: keep the current model.
+	if (!model || !session.modelRegistry.hasConfiguredAuth(model)) return;
+	if (model.provider !== session.model?.provider || model.id !== session.model.id) {
+		await session.setModel(model, "default");
+	}
+	const level = newSessionThinkingLevel(
+		model,
+		resolved.explicitThinkingLevel ? resolved.thinkingLevel : undefined,
+		parseConfiguredThinkingLevel(cfgDefaultThinkingLevel.get(settings)),
+	);
+	if (level !== undefined) session.setThinkingLevel(level);
 }
 
 /** Record this session's own write to `role` (hub edit or clear) in the pin. The
@@ -60,13 +128,30 @@ export function retakeModelRolePin(settings: Settings): void {
 export function repinModelRole(settings: Settings, role: string): void {
 	const pin = pins.get(settings);
 	if (!pin) return;
-	pin.roles[role] = settings.getModelRole(role) ?? null;
+	pin.roles[role] = pinnedValue(role, settings.getModelRole(role));
 	writePin(settings, pin.roles);
 }
 
-/** Preset matching this session's pinned roles and starting thinking level. */
+/**
+ * Preset matching this session's pinned roles and starting thinking level: the SDK's
+ * `findActiveModelPreset`, with each preset's roles read as the config loader reads them.
+ */
 export function activeModelPreset(settings: Settings): string | undefined {
-	return findActiveModelPreset(pins.get(settings)?.presetView ?? settings);
+	const view = pins.get(settings)?.presetView ?? settings;
+	const roles = view.getModelRoles();
+	// As the SDK matches: an empty selector is never stored in a preset.
+	const assigned = Object.keys(roles).filter((role) => roles[role]);
+	const thinking = cfgDefaultThinkingLevel.get(view);
+	return getModelPresetNames(view).find((name) => {
+		const lookup = getModelPreset(view, name);
+		if (lookup.kind !== "found") return false;
+		const { defaultThinkingLevel } = lookup.preset;
+		if (defaultThinkingLevel !== undefined && defaultThinkingLevel !== thinking) return false;
+		const preset = Object.entries(loadedPresetRoles(lookup.preset.modelRoles));
+		return (
+			preset.length === assigned.length && preset.every(([role, value]) => roles[role] === value)
+		);
+	});
 }
 
 /**
