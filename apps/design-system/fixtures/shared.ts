@@ -133,6 +133,164 @@ def streaming():
     return "no closing fence yet"
 `;
 
+/** Rich blocks: every callout kind, an alias, a titled one, GitHub alerts and one nested by fence length. */
+export const markdownRichCallouts = `:::note
+The session keeps the transcript; the fleet only routes it.
+:::
+
+:::tip Faster loop
+Run \`bun scripts/test.ts <file>\` instead of the whole suite.
+:::
+
+:::important
+Bump all seven \`@oh-my-pi/*\` pins together.
+:::
+
+:::warn Before you push
+The gate runs a frozen-lockfile install.
+:::
+
+:::caution
+Deleting a worktree removes its uncommitted changes.
+:::
+
+:::insight Why the tail re-renders
+Only the block still growing is drawn again each frame; settled blocks are frozen.
+:::
+
+> [!TIP] GitHub alerts work too
+> The \`[!KIND]\` line names the callout.
+
+> [!CAUTION]
+> No title: the kind's label stands in.
+
+::::note Outer note
+A longer fence holds a shorter one:
+
+:::tip
+Nested tip.
+:::
+::::
+`;
+
+/** Rich blocks that arrange content: a fold, its HTML form, a tab group, columns and a card grid. */
+export const markdownRichLayout = `:::details Full test log
+\`\`\`
+✓ markdown.test.ts (79)
+✓ rich-blocks.test.ts (44)
+\`\`\`
+:::
+
+<details>
+<summary>The HTML form folds the same way</summary>
+
+Its body is **markdown** too.
+</details>
+
+::::tabs
+:::tab TypeScript
+\`\`\`ts
+const answer = 42;
+\`\`\`
+:::
+:::tab Rust
+\`\`\`rust
+let answer = 42;
+\`\`\`
+:::
+:::tab Go
+\`\`\`go
+answer := 42
+\`\`\`
+:::
+::::
+
+::::columns
+:::column Before
+- One socket per tab
+- Polling every 2 s
+:::
+:::column After
+- One socket per page
+- Pushed frames
+:::
+::::
+
+::::cards
+:::card Retry in place
+Keeps the command id; the outbox re-sends it after a reconnect.
+:::
+:::card Replay answers
+A duplicate replays its answer and never runs again.
+:::
+:::card Reject stale
+A new session generation refuses old ids.
+:::
+::::
+`;
+
+/** Rich blocks built from lists: steps with each status, stat tiles with a before → after change, and a file tree. */
+export const markdownRichLists = `:::steps
+- ✓ Reproduced the stale badge in the queue bar
+- ✓ Read the badge from the queued items
+- ✗ The full suite: one flaky socket test
+- ○ Rerun the suite
+:::
+
+:::stats
+- 182 KB → 141 KB · entry chunk
+- 12 ms → 9 ms · tail render
+- 44 · grammar cases
+:::
+
+:::tree
+- apps/web/
+  - text/
+    - rich-blocks.ts
+    - rich-block-decoration.ts
+  - styles/
+    - markdown-blocks.css
+- README.md
+:::
+`;
+
+/** Inline parts: an inference badge and \`path:line\` chips, bare and in code spans, beside a URL that stays a link. */
+export const markdownRichInline = `The retry badge reads the active turn only [INFERENCE]: see apps/web/components/chat/QueueBar.tsx:42 and \`apps/web/store/queue.ts:118-124\`.
+
+A URL with a line stays a link: https://example.com/src/a.ts:3. So does a link label: [QueueBar.tsx:42](https://example.com).
+`;
+
+/** Diff fences: one named by its info string, one by its headers with two files. */
+export const markdownDiffFences = `\`\`\`diff apps/web/components/chat/QueueBar.tsx
+@@ -40,3 +40,3 @@ export function QueueBar() {
+-  const retrying = state.queuedMessageCount > 0;
++  const retrying = state.queue.some((m) => m.attempts > 0);
+   return <Show when={retrying}>…</Show>;
+\`\`\`
+
+\`\`\`diff
+--- a/apps/web/store/queue.ts
++++ b/apps/web/store/queue.ts
+@@ -1,2 +1,3 @@
+ export const queue = [];
++export const retries = new Map();
+diff --git a/README.md b/README.md
+@@ -10 +10 @@
+-Queue badge counts all turns.
++Queue badge counts retried turns.
+\\ No newline at end of file
+\`\`\`
+`;
+
+/** A reply cut off mid-stream: an open tab group, then an open callout inside its last tab. */
+export const markdownRichUnclosed = `::::tabs
+:::tab Settled
+This tab was closed.
+:::
+:::tab Still streaming
+:::warning Half written
+The closers have not arrived yet, so both blocks run to the end of the text`;
+
 /** Untrusted markdown: raw HTML, a script URL, and an image handler that must not run. */
 export const markdownUntrusted = `Here is the summary you asked for.
 

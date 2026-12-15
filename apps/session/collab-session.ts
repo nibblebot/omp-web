@@ -43,6 +43,7 @@ import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
 import type { CollabWireStatus, ServerFrame } from "#lib/wire/protocol";
 import { oversizedImageNotice } from "#lib/wire/image-limits";
 import { bindSessionMesh } from "./agent-mesh";
+import { withBlockGuidance } from "./block-guidance";
 import { withEmbedGuidance } from "./embed-guidance";
 import type { CollabAgentRef, CollabHostStatus, CollabSessionPort } from "./collab-host";
 import { type QueuedCommand, drainQueuedCommands } from "./command-queue";
@@ -427,8 +428,9 @@ export function createCollabSession(deps: CollabSessionDeps): CollabSession {
 			hasUI: true,
 			// Names unnamed sessions through the SDK's own flow, which honors title.generator (fork|tiny) and PI_NO_TITLE; subagents are excluded by the SDK.
 			autoTitle: true,
-			// The web never sets tuiTranscript, so the SDK would never tell the model it may reply with <img>/<iframe> embeds (embed-guidance.ts).
-			systemPrompt: (blocks) => withEmbedGuidance(blocks, deps.settings),
+			// The web never sets tuiTranscript, so the SDK would never tell the model it may reply with rich blocks
+			// (block-guidance.ts) or <img>/<iframe> embeds (embed-guidance.ts).
+			systemPrompt: (blocks) => withEmbedGuidance(withBlockGuidance(blocks), deps.settings),
 		});
 		const entry: SessionEntry = {
 			handle: BOOT_HANDLE,

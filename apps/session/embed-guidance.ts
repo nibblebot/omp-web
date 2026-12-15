@@ -1,8 +1,7 @@
 import type { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { cfgTuiRenderEmbeds } from "@oh-my-pi/pi-coding-agent/modes/settings";
 import { prompt } from "@oh-my-pi/pi-utils";
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { promptTemplateSection } from "./prompt-template";
 
 /**
  * The SDK tells a model it may reply with `<img>` and `<iframe>` lines only when its
@@ -16,20 +15,7 @@ import { dirname, join } from "node:path";
  * ever applies to the main session.
  */
 
-const TEMPLATE_PATH = "prompts/system/system-prompt.md";
 const SECTION_OPEN = "{% if renderMermaid or renderSvg or renderEmbeds or autoGraph %}";
-/** The template's `if` and `endif` tags: the section ends at the `endif` that closes its own `if`. */
-const IF_TAG = /\{%-?\s*(if|endif)\b.*?-?%\}/g;
-
-/** End offset of the `if` block opening at `open`, or -1 when it is never closed. */
-function blockEnd(template: string, open: number): number {
-	let depth = 0;
-	for (const tag of template.slice(open).matchAll(IF_TAG)) {
-		depth += tag[1] === "if" ? 1 : -1;
-		if (depth === 0) return open + tag.index + tag[0].length;
-	}
-	return -1;
-}
 
 interface Guidance {
 	/** The section rendered with only the embed guidance on. */
@@ -44,13 +30,9 @@ let guidance: Guidance | null | undefined;
 export function loadEmbedGuidance(): Guidance | null {
 	if (guidance !== undefined) return guidance;
 	guidance = null;
+	const section = promptTemplateSection(SECTION_OPEN);
 	try {
-		const entry = Bun.resolveSync("@oh-my-pi/pi-coding-agent", import.meta.dir);
-		const template = readFileSync(join(dirname(entry), TEMPLATE_PATH), "utf8");
-		const open = template.indexOf(SECTION_OPEN);
-		const end = open < 0 ? -1 : blockEnd(template, open);
-		if (end >= 0) {
-			const section = template.slice(open, end);
+		if (section !== null) {
 			const text = prompt.render(section, { renderEmbeds: true }).trim();
 			const lines = text.split("\n");
 			// First line is the section heading, last the "Otherwise" fallback: the lines between are the embed guidance.

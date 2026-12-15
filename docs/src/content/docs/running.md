@@ -48,6 +48,18 @@ An assistant reply can show a picture or a web page inline: an `<img src="…" a
 - Every embed keeps a link that opens it in a new tab (a local page's link downloads the file). A picture that fails to load (not found, blocked, not an image) falls back to that link and its alt text. A page a site refuses to frame shows the browser's own blocked-page notice; the link under it still opens the page.
 - Model markup can never style anything: `<style>` and `style=` are removed from every rendered message. An embed line draws when the block after it starts, so a tag still being streamed never shows as half a tag; pages mount once the reply has settled, never while it streams.
 
+## Rich blocks in replies
+
+Replies can be structured with the same blocks the terminal draws, and every session tells the model it may use them (a block of its own at the end of the system prompt, with the SDK's own wording; subagents are never told). There is no setting: the web always draws them.
+
+- `:::name Title` … `:::` blocks hold any Markdown: callouts (`note`, `tip`, `important`, `warning`, `caution`, `insight`, plus aliases such as `info` or `danger`), `details` folds that stay closed until opened, `tabs` of `tab`, `columns` of `column` and `cards` of `card`. An outer block takes more colons than the one inside it (`::::tabs` around `:::tab`). GitHub-style alerts (`> [!WARNING] Title`) are callouts too, and an HTML `<details><summary>` folds like `:::details`.
+- `steps` draws a list as numbered steps with a done (`✓`), failed (`✗`) or pending (`○`) mark, `stats` as tiles (`value · label`, or `before → after · label` with the change in percent), and `tree` as a file tree whose directories end in `/`.
+- `[INFERENCE]` shows as a badge.
+- A file reference such as `src/foo.ts:42` shows as a compact chip: the file name and line, with the whole location in its tooltip. In a session's transcript, clicking it downloads that file through the session's download route, inside the same realpath jail as every download; a file that is missing or outside the jail is reported by a toast.
+- A ` ```diff ` fence colors added, removed and hunk lines, and shows the changed file's path above each file's section (from `---`/`+++` headers, or the path after the language: ` ```diff src/foo.ts `).
+- Columns and cards sit side by side while they fit and wrap on narrow screens. A tab group becomes tabs once it has finished streaming; until then each tab shows under its label. A block whose closing `:::` has not arrived runs to the end of the reply, so a reply cut off mid-block never shows raw `:::` lines.
+- The blocks are ordinary sanitized Markdown output: model markup inside them can never style or script anything, and the tab strip and chip buttons are added afterwards by the page itself.
+
 ## Attachment citations
 
 A reply can cite what you sent with the reference the session bound at submission: `$$IMG1$$` (image), `$$VID1$$` (video), `$$AUD1$$` (audio), `$$ATT1$$` (a pasted block kept as an attachment) and `$$MDL1$$` (a tagged model). The web draws each as a chip instead of the raw token, added after the reply's HTML has been sanitized: hovering previews the image, the pasted block or the model's exact selector, and clicking an image chip opens it full size in the lightbox. A reference with no matching attachment on the branch stays as literal text, as does a token inside a code span or fence.

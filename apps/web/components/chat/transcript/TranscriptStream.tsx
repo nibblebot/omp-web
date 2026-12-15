@@ -14,6 +14,7 @@ import {
 import type { EmbedContext } from "../../../chat/embed-hosts";
 import { thinkingHeader } from "../../../chat/thinking-duration";
 import { openLightbox, state, type ChatItem } from "../../../state";
+import { downloadSessionFile } from "../../../store/downloads";
 import { ArrowDownIcon } from "../../ui/icons";
 import { ToolCard } from "../tools/ToolCard";
 import { WaitToolCard } from "../tools/WaitToolCard";
@@ -376,6 +377,7 @@ export const TranscriptStream: Component<{
 											embeds={embeds(false)}
 											refs={state.wireRefs}
 											onZoom={openLightbox}
+											onFileChip={downloadSessionFile}
 										/>
 									)
 								}

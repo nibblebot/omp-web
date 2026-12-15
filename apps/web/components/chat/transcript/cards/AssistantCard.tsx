@@ -19,6 +19,7 @@ import {
 	runTurnAction,
 	type TurnRef,
 } from "../../../../store/graph";
+import { downloadSessionFile } from "../../../../store/downloads";
 import { CopyButton } from "../../../ui/CopyButton";
 import { BranchIcon, RefreshIcon, ResetIcon } from "../../../ui/icons";
 import { createLazyOpen } from "../../../ui/lazy-open";
@@ -103,6 +104,7 @@ export const AssistantCard: Component<{
 								embeds={props.embeds}
 								refs={props.assistant.wireRefs ?? state.wireRefs}
 								onZoom={openLightbox}
+								onFileChip={downloadSessionFile}
 							/>
 						)
 					}

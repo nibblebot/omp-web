@@ -21,6 +21,7 @@ import {
 	chatAssistantErrorItem,
 	chatAssistantItem,
 	chatAssistantRecoveredItem,
+	chatAssistantRichBlocksItem,
 	chatAssistantStampedItem,
 	chatCitationRefs,
 	chatAssistantStreamingItem,
@@ -31,8 +32,10 @@ import {
 	chatEditTool,
 	chatNoticeItems,
 	chatReadTool,
+	chatRichBlocksWorkspace,
 	chatRunningBashTool,
 	chatStreamingBlock,
+	chatStreamingRichBlock,
 	chatThinking,
 	chatUserImagesItem,
 	chatUserRichTextItem,
@@ -47,7 +50,7 @@ import { sessionGraphBranches, sessionGraphPage } from "../../fixtures/dialogs";
 import { genericDoneTool } from "../../fixtures/tools";
 import { defineStory } from "../../registry";
 import type { Story } from "../../registry";
-import { answerCalls } from "../../session";
+import { answerCalls, answerRoutes } from "../../session";
 
 /**
  * The session behind a card's turn actions: a ready, connected session that rewinds past the
@@ -181,6 +184,21 @@ const stories: Story[] = [
 				description:
 					"A reply citing `$$IMG1$$`, `$$ATT1$$` and `$$MDL1$$` draws chips after sanitizing: hover previews the image or the kept paste, the image chip opens the lightbox, and an unresolved token (`$$IMG9$$`) stays text. A token inside a code span stays source.",
 				render: () => <AssistantCard assistant={chatAssistantCitationsItem} thinking={false} />,
+			},
+			{
+				name: "Rich reply blocks",
+				description:
+					"Steps, a diff fence, stat tiles, a callout and an inference badge, as the SDK's prompt invites them. A `path:line` chip downloads its file from the attached session through the jailed download route and reports by toast.",
+				seed: () => {
+					setState({ currentWorkspaceId: chatRichBlocksWorkspace });
+					answerRoutes({
+						[`GET /ctl/sessions/${chatRichBlocksWorkspace}/download`]: () =>
+							new Response("export function QueueBar() {}\n", {
+								headers: { "content-type": "application/octet-stream" },
+							}),
+					});
+				},
+				render: () => <AssistantCard assistant={chatAssistantRichBlocksItem} thinking={false} />,
 			},
 			{
 				name: "Turn actions",
@@ -481,6 +499,12 @@ const stories: Story[] = [
 		variants: [
 			{ name: "Streaming answer", render: () => <StreamingBlock block={chatStreamingBlock} /> },
 			{ name: "Streaming thinking", render: () => <StreamingBlock block={chatThinking} /> },
+			{
+				name: "Rich blocks while streaming",
+				description:
+					"The settled callout is a frozen segment; the tab group still being written is the tail, drawn whole every frame with each panel under its label, and becomes a tab strip once it settles. Its chip is a label here: the host passes no `onFileChip`.",
+				render: () => <StreamingBlock block={chatStreamingRichBlock} />,
+			},
 			{
 				name: "Citation while streaming",
 				description:

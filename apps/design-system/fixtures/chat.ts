@@ -143,6 +143,26 @@ export const chatStreamingBlock: Block = {
 	text: "Wiring the copy button into `CodeBlock.tsx` so the highlight path stays untouched. The wrapper gets",
 };
 
+/** StreamingBlock: a settled callout, then a tab group still being written (its panels flat until it settles). */
+export const chatStreamingRichBlock: Block = {
+	kind: "text",
+	text: [
+		":::tip",
+		"The badge fix is two lines; the test is the longer part.",
+		":::",
+		"",
+		"::::tabs",
+		":::tab Fix",
+		"Read the badge from the queue in apps/web/components/chat/QueueBar.tsx:42.",
+		":::",
+		":::tab Test",
+		"A retried follow-up must show the badge, and a fresh one",
+	].join("\n"),
+};
+
+/** The attached session whose file route a story's `path:line` chips download from. */
+export const chatRichBlocksWorkspace = "ws-rich-blocks";
+
 // ---------------------------------------------------------------------------
 // Transcript items: a realistic turn in order.
 // ---------------------------------------------------------------------------
@@ -517,6 +537,46 @@ export const chatAssistantItem: Extract<ChatItem, { kind: "assistant" }> = {
 	usage,
 	ttft: 820,
 	duration: 6400,
+};
+
+/** AssistantCard: a reply built from rich blocks, citing files as `path:line` chips and showing its change as a diff fence. */
+export const chatAssistantRichBlocksItem: Extract<ChatItem, { kind: "assistant" }> = {
+	kind: "assistant",
+	id: 509,
+	blocks: [
+		{
+			kind: "text",
+			text: [
+				"The badge counted every queued turn, not the retried ones. Fixed in apps/web/components/chat/QueueBar.tsx:42.",
+				"",
+				":::steps",
+				"- ✓ Reproduced the stale badge with two queued follow-ups",
+				"- ✓ Read the badge from the queued items",
+				"- ✓ Added a retry case to `apps/web/test/queue-bar.test.ts:88`",
+				"- ○ Full suite, after the review",
+				":::",
+				"",
+				"```diff apps/web/components/chat/QueueBar.tsx",
+				"@@ -40,3 +40,3 @@ export function QueueBar() {",
+				"-  const retrying = state.queuedMessageCount > 0;",
+				"+  const retrying = state.queue.some((m) => m.attempts > 0);",
+				"   return <Show when={retrying}>…</Show>;",
+				"```",
+				"",
+				":::stats",
+				"- 3 → 1 · queue reads per frame",
+				"- 2 · files changed",
+				":::",
+				"",
+				":::warning",
+				"The badge still trusts `attempts` from the wire; an older session without it shows no badge [INFERENCE].",
+				":::",
+			].join("\n"),
+		},
+	],
+	usage,
+	ttft: 740,
+	duration: 8100,
 };
 
 /** AssistantCard: the settled answer, completed at a fixed local time so the usage row's stamp is stable. */

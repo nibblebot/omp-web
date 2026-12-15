@@ -1,0 +1,418 @@
+/* Rich reply blocks (text/rich-blocks.ts, text/rich-block-decoration.ts): callouts and alerts,
+   folds, tab groups, columns, cards, steps, stat tiles, trees, inline tags, `path:line` chips and
+   diff fences inside `.md`. Markup is the sanitized markdown's own; the only element added after
+   sanitizing is a settled tab group's strip (`.md-tab-strip`, the shared `.ui-tabs` look) and the
+   button a chip becomes when its transcript can open files. Part of the global stylesheet; cascade
+   order is set by the @import manifest in apps/web/styles.css. */
+
+/* A block's tone, named for its hue: callouts and inline tags. Light schemes take toned text
+   toward the text color, so pale hues stay readable on a light background. */
+.md-callout,
+.md-tag {
+	--md-tone: var(--accent);
+	--md-tone-text: var(--md-tone);
+}
+:is(.md-callout, .md-tag)[data-tone="success"] {
+	--md-tone: var(--success);
+}
+:is(.md-callout, .md-tag)[data-tone="violet"] {
+	--md-tone: var(--purple);
+}
+:is(.md-callout, .md-tag)[data-tone="warning"] {
+	--md-tone: var(--warning);
+}
+:is(.md-callout, .md-tag)[data-tone="error"] {
+	--md-tone: var(--error);
+}
+:is(.md-callout, .md-tag)[data-tone="teal"] {
+	--md-tone: var(--syn-attr);
+}
+:is(.md-callout, .md-tag)[data-tone="neutral"] {
+	--md-tone: var(--muted);
+}
+[data-scheme="light"] :is(.md-callout, .md-tag, .md-step) {
+	--md-tone-text: color-mix(in srgb, var(--md-tone) 65%, var(--text));
+}
+
+/* Blocks that hold markdown drop the outer margins of what they hold. */
+:is(.md-callout, .md-fold-body, .md-tab, .md-column, .md-card, .md-step-body, .md-tree-more)
+	> :first-child {
+	margin-top: 0;
+}
+:is(.md-callout, .md-fold-body, .md-tab, .md-column, .md-card, .md-step-body, .md-tree-more)
+	> :last-child {
+	margin-bottom: 0;
+}
+/* A block's title sits right above what it holds. */
+:is(.md-callout-title, .md-tab-label, .md-column-title, .md-card-title) + * {
+	margin-top: 0;
+}
+
+/* --- Callouts (`:::note` … `:::insight`, `> [!NOTE]` alerts) --- */
+.md-callout {
+	--md-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 16v-4'/%3E%3Cpath d='M12 8h.01'/%3E%3C/svg%3E");
+	margin: var(--space-5) 0;
+	padding: var(--space-4) var(--space-5);
+	border: 1px solid color-mix(in srgb, var(--md-tone) 30%, transparent);
+	border-left: 3px solid var(--md-tone);
+	border-radius: var(--r-md);
+	background: color-mix(in srgb, var(--md-tone) 8%, transparent);
+}
+.md-callout[data-kind="tip"] {
+	--md-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5'/%3E%3Cpath d='M9 18h6'/%3E%3Cpath d='M10 22h4'/%3E%3C/svg%3E");
+}
+.md-callout[data-kind="important"] {
+	--md-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'/%3E%3Cpath d='M12 7v2'/%3E%3Cpath d='M12 13h.01'/%3E%3C/svg%3E");
+}
+.md-callout[data-kind="warning"] {
+	--md-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3'/%3E%3Cpath d='M12 9v4'/%3E%3Cpath d='M12 17h.01'/%3E%3C/svg%3E");
+}
+.md-callout[data-kind="caution"] {
+	--md-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 16h.01'/%3E%3Cpath d='M12 8v4'/%3E%3Cpath d='M15.312 2a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586l-4.688-4.688A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2z'/%3E%3C/svg%3E");
+}
+.md-callout[data-kind="insight"] {
+	--md-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z'/%3E%3C/svg%3E");
+}
+.md-callout-title {
+	display: flex;
+	align-items: center;
+	gap: var(--space-3);
+	margin: 0 0 var(--space-3);
+	color: var(--md-tone-text);
+	font-weight: 600;
+}
+.md-callout-title::before {
+	content: "";
+	flex: none;
+	width: 1em;
+	height: 1em;
+	background: currentColor;
+	mask: var(--md-icon) center / contain no-repeat;
+}
+
+/* --- Folds (`:::details`, `<details>`): closed until opened --- */
+.md-fold {
+	margin: var(--space-4) 0;
+	border: 1px solid var(--border);
+	border-radius: var(--r-md);
+	background: var(--panel-2);
+}
+.md-fold > summary {
+	padding: var(--space-3) var(--space-5);
+	cursor: pointer;
+	font-weight: 600;
+}
+.md-fold[open] > summary {
+	border-bottom: 1px solid var(--border);
+}
+.md-fold-body {
+	padding: var(--space-4) var(--space-5);
+}
+
+/* --- Tab groups: every panel under its label until settled, then a tab strip over them --- */
+.md-tabs {
+	margin: var(--space-5) 0;
+}
+.md-tab + .md-tab {
+	margin-top: var(--space-5);
+}
+.md-tab-label {
+	display: inline-block;
+	margin: 0 0 var(--space-3);
+	padding: 0 var(--space-3);
+	border: 1px solid var(--border);
+	border-radius: var(--r-sm);
+	background: var(--panel-2);
+	color: var(--muted-3);
+	font-size: var(--fs-sm);
+	font-weight: 600;
+}
+.md-tabs[data-tabbed] > .md-tab > .md-tab-label {
+	display: none;
+}
+.md-tabs[data-tabbed] > .md-tab + .md-tab {
+	margin-top: 0;
+}
+
+/* --- Columns and cards: side by side while they fit, wrapping on narrow widths --- */
+.md-columns {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+	gap: var(--space-5) var(--space-6);
+	margin: var(--space-5) 0;
+}
+.md-column,
+.md-card {
+	min-width: 0;
+}
+.md-column-title {
+	margin: 0 0 var(--space-3);
+	padding-bottom: var(--space-2);
+	border-bottom: 1px solid var(--border);
+	font-weight: 600;
+}
+/* An untitled column beside titled ones keeps the rule under the titles level. */
+.md-column-title:empty::after {
+	content: "\00a0";
+}
+.md-cards {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+	gap: var(--space-4);
+	margin: var(--space-5) 0;
+}
+.md-card {
+	padding: var(--space-4) var(--space-5);
+	border: 1px solid var(--border);
+	border-radius: var(--r-lg);
+	background: var(--panel-2);
+}
+.md-card-title {
+	margin: 0 0 var(--space-3);
+	color: var(--accent);
+	font-weight: 600;
+}
+
+/* --- Steps: status glyph and number in the status's tone, a connector down to the next step --- */
+.md-steps {
+	margin: var(--space-4) 0;
+	padding: 0;
+	list-style: none;
+}
+.md-step {
+	--md-tone: var(--muted-2);
+	--md-tone-text: var(--md-tone);
+	position: relative;
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	column-gap: var(--space-4);
+	padding-bottom: var(--space-3);
+}
+.md-step[data-status="done"] {
+	--md-tone: var(--success);
+}
+.md-step[data-status="failed"] {
+	--md-tone: var(--error);
+}
+.md-step:not(:last-child)::before {
+	content: "";
+	position: absolute;
+	top: 1.5em;
+	bottom: 0;
+	left: 0.5em;
+	border-left: 1px solid var(--border);
+}
+.md-step-head {
+	display: inline-flex;
+	gap: var(--space-2);
+	color: var(--md-tone-text);
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+.md-step-glyph {
+	width: 1em;
+	text-align: center;
+}
+
+/* --- Stat tiles: the value large, `before → after (±n%)`, the label under it --- */
+.md-stats {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-4);
+	margin: var(--space-4) 0;
+}
+.md-stat {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-1);
+	min-width: 7rem;
+	max-width: 100%;
+	padding: var(--space-3) var(--space-5);
+	border: 1px solid var(--border);
+	border-radius: var(--r-md);
+	background: var(--panel-2);
+}
+.md-stat-figure {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: var(--space-2) var(--space-3);
+}
+.md-stat-value {
+	font-size: var(--fs-xl);
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+}
+.md-stat-before,
+.md-stat-arrow,
+.md-stat-delta,
+.md-stat-label {
+	color: var(--muted-2);
+	font-size: var(--fs-sm);
+}
+
+/* --- Trees: guide lines from each directory down to its last child --- */
+.md-tree {
+	margin: var(--space-4) 0;
+	padding: 0;
+	list-style: none;
+	font-family: var(--font-mono);
+	font-size: var(--fs-sm);
+	line-height: 1.6;
+}
+.md-tree .md-tree {
+	margin: 0;
+}
+.md-tree-node {
+	position: relative;
+	padding-left: 1.5em;
+}
+.md-tree-node::before {
+	content: "";
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: 0.5em;
+	border-left: 1px solid var(--border);
+}
+.md-tree-node:last-child::before {
+	bottom: auto;
+	height: 0.8em;
+}
+.md-tree-node::after {
+	content: "";
+	position: absolute;
+	top: 0.8em;
+	left: 0.5em;
+	width: 0.7em;
+	border-top: 1px solid var(--border);
+}
+.md-tree-node[data-dir] > .md-tree-label {
+	color: var(--accent);
+	font-weight: 600;
+}
+.md-tree-more {
+	font-family: var(--font-sans);
+}
+
+/* --- Inline tags (`[INFERENCE]`) --- */
+.md-tag {
+	display: inline-block;
+	padding: 0 var(--space-3);
+	border: 1px solid color-mix(in srgb, var(--md-tone) 45%, transparent);
+	border-radius: var(--r-pill);
+	background: color-mix(in srgb, var(--md-tone) 14%, transparent);
+	color: var(--md-tone-text);
+	font-size: var(--fs-micro);
+	font-weight: 600;
+	letter-spacing: var(--ls-micro);
+	line-height: 1.6;
+	text-transform: uppercase;
+	vertical-align: 0.1em;
+}
+
+/* --- `path:line` chips: the file name and line, the whole location in the title --- */
+.md-loc {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
+	max-width: 100%;
+	margin: 0;
+	padding: 0 var(--space-2);
+	border: 1px solid var(--border);
+	border-radius: var(--r-sm);
+	background: var(--panel-2);
+	color: var(--text);
+	font: inherit;
+	font-family: var(--font-mono);
+	font-size: var(--fs-sm);
+	line-height: 1.5;
+	vertical-align: baseline;
+}
+.md-loc::before {
+	content: "";
+	flex: none;
+	width: 0.9em;
+	height: 0.9em;
+	background: currentColor;
+	opacity: 0.7;
+	mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'/%3E%3Cpath d='M14 2v4a2 2 0 0 0 2 2h4'/%3E%3C/svg%3E")
+		center / contain no-repeat;
+}
+.md-loc-label {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+button.md-loc {
+	color: var(--accent);
+	cursor: pointer;
+}
+button.md-loc:hover {
+	border-color: var(--accent);
+}
+button.md-loc:focus-visible {
+	outline: var(--focus-ring);
+	outline-offset: 2px;
+}
+
+/* --- Diff fences: the file's path above each section, every line in its class --- */
+.md-diff {
+	margin: var(--space-4) 0;
+}
+.md-diff-file {
+	margin: 0;
+	padding: var(--space-2) var(--space-5);
+	border: 1px solid var(--border);
+	border-bottom: 0;
+	border-radius: var(--r-md) var(--r-md) 0 0;
+	background: var(--panel-2);
+	color: var(--muted-3);
+	font-family: var(--font-mono);
+	font-size: var(--fs-sm);
+	overflow-wrap: anywhere;
+}
+.md-diff-file + pre {
+	border-top-left-radius: 0;
+	border-top-right-radius: 0;
+}
+.md-diff pre + .md-diff-file {
+	margin-top: var(--space-3);
+}
+/* Rows span the longest line, so a colored row reaches the edge however far the block scrolls. */
+.md-diff code {
+	display: block;
+	width: max-content;
+	min-width: 100%;
+}
+.md-diff-line {
+	display: block;
+	margin: 0 calc(-1 * var(--space-5));
+	padding: 0 var(--space-5);
+}
+.md-diff-line[data-kind="add"] {
+	background: var(--diff-add-bg);
+	color: var(--diff-add-text);
+}
+.md-diff-line[data-kind="del"] {
+	background: var(--diff-del-bg);
+	color: var(--diff-del-text);
+}
+.md-diff-line[data-kind="hunk"] {
+	color: var(--accent);
+}
+.md-diff-line[data-kind="header"] {
+	color: var(--muted-3);
+	font-weight: 600;
+}
+.md-diff-line[data-kind="note"] {
+	color: var(--muted-2);
+}
+/* Phones wrap code blocks (chat.css): rows take the column's width. */
+@media (max-width: 767px) {
+	.md-diff code {
+		width: auto;
+	}
+}

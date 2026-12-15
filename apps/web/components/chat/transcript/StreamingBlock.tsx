@@ -3,6 +3,7 @@ import type { ImageArg } from "#lib/wire/protocol";
 import { formatThinkingForDisplay } from "../../../chat/thinking";
 import type { WireRefTable } from "../../../chat/wire-refs";
 import { createStreamSplitter, renderMarkdown } from "../../../text/markdown";
+import { decorateRichBlocks } from "../../../text/rich-block-decoration";
 import { decorateWireRefs } from "../../../text/wire-ref-decoration";
 import { state, type Block } from "../../../state";
 import type { EmbedContext } from "../../../chat/embed-hosts";
@@ -14,13 +15,14 @@ const VOID_TAGS: Record<string, true> = { BR: true, HR: true, IMG: true, INPUT: 
 
 // Appends the freshly-revealed text as one span at the end of the deepest last
 // element, so it inherits the surrounding inline context (<p>, <code>, <strong>…).
+// A file chip or an inline tag is whole once drawn: text after it goes beside it.
 // The span is recreated on every flush, which restarts its mount-triggered CSS
 // animation. A transition would never fire on a newly-created element.
 function appendFresh(root: HTMLElement, text: string): void {
 	let node: HTMLElement = root;
 	for (;;) {
 		const last = node.lastElementChild;
-		if (!last || VOID_TAGS[last.tagName]) break;
+		if (!last || VOID_TAGS[last.tagName] || last.matches(".md-loc, .md-tag")) break;
 		node = last as HTMLElement;
 	}
 	const span = document.createElement("span");
@@ -43,6 +45,7 @@ const StreamingTail: Component<{
 	embeds?: EmbedContext;
 	refs?: WireRefTable;
 	onZoom?: (image: ImageArg) => void;
+	onFileChip?: (path: string) => void;
 }> = (props) => {
 	let el!: HTMLDivElement;
 	let prevLen = 0;
@@ -55,6 +58,8 @@ const StreamingTail: Component<{
 			cache: false,
 			embeds: props.embeds ? "hold" : undefined,
 		});
+		// A tab group still in the tail shows every panel: it is drawn again each frame.
+		decorateRichBlocks(el, { tabs: false, onFileChip: props.onFileChip });
 		if (props.refs !== undefined) decorateWireRefs(el, props.refs, props.onZoom);
 	};
 	const draw = (text: string, softFade: boolean) => {
@@ -123,6 +128,8 @@ export const StreamingBlock: Component<{
 	/** Session citation table; turns `$$IMG1$$`-style tokens in the settled segments and the tail into chips. */
 	refs?: WireRefTable;
 	onZoom?: (image: ImageArg) => void;
+	/** Makes `path:line` chips buttons that hand it their path; without it they stay labels. */
+	onFileChip?: (path: string) => void;
 }> = (props) => {
 	// The splitter lexes only the unfrozen remainder and keeps the frozen list's
 	// identity until a block freezes, so a frame that only grows the tail does no
@@ -144,10 +151,17 @@ export const StreamingBlock: Component<{
 						embeds={props.embeds}
 						refs={props.refs}
 						onZoom={props.onZoom}
+						onFileChip={props.onFileChip}
 					/>
 				)}
 			</For>
-			<StreamingTail text={tail()} embeds={props.embeds} refs={props.refs} onZoom={props.onZoom} />
+			<StreamingTail
+				text={tail()}
+				embeds={props.embeds}
+				refs={props.refs}
+				onZoom={props.onZoom}
+				onFileChip={props.onFileChip}
+			/>
 		</>
 	);
 };

@@ -3,6 +3,7 @@ import type { ImageArg } from "#lib/wire/protocol";
 import type { WireRefTable } from "../../chat/wire-refs";
 import type { EmbedContext } from "../../chat/embed-hosts";
 import { renderMarkdown, splitEmbedBlocks } from "../../text/markdown";
+import { decorateRichBlocks } from "../../text/rich-block-decoration";
 import { decorateWireRefs } from "../../text/wire-ref-decoration";
 import { copyText } from "../../text/clipboard";
 import { COPY_FEEDBACK_MS } from "./CopyButton";
@@ -60,13 +61,16 @@ function drawEmbeds(root: HTMLElement, ctx: EmbedContext, attempt = 0): void {
 // remounted block with the same text does not parse again. `class` adds to `md`.
 // `embeds` draws an `<img>`/`<iframe>` alone on a line as an embed (assistant text only).
 // `refs` turns `$IMAGE1$`-style citations into chips after the sanitized HTML is
-// mounted, so the markdown/sanitizer path is unchanged.
+// mounted, so the markdown/sanitizer path is unchanged. Tab groups of rich blocks
+// become tab strips the same way, and `onFileChip` makes `path:line` chips buttons
+// that hand it their path (without it they stay labels).
 const MarkdownBlock: Component<{
 	src: string;
 	class?: string;
 	embeds?: EmbedContext;
 	refs?: WireRefTable;
 	onZoom?: (image: ImageArg) => void;
+	onFileChip?: (path: string) => void;
 }> = (props) => {
 	const html = createMemo(() =>
 		renderMarkdown(props.src, props.embeds ? { embeds: "render" } : undefined),
@@ -78,6 +82,7 @@ const MarkdownBlock: Component<{
 		// eslint-disable-next-line solid/no-innerhtml -- sanitized by DOMPurify in renderMarkdown
 		el.innerHTML = html();
 		decorateCodeBlocks(el);
+		decorateRichBlocks(el, { tabs: true, onFileChip: props.onFileChip });
 		if (props.refs !== undefined) decorateWireRefs(el, props.refs, props.onZoom);
 		const embeds = props.embeds;
 		if (embeds && el.querySelector(".md-embed[data-embed]")) drawEmbeds(el, embeds);
@@ -93,6 +98,7 @@ export const Markdown: Component<{
 	embeds?: EmbedContext;
 	refs?: WireRefTable;
 	onZoom?: (image: ImageArg) => void;
+	onFileChip?: (path: string) => void;
 }> = (props) => {
 	const blocks = createMemo(() => (props.embeds ? splitEmbedBlocks(props.src) : [props.src]));
 	return (
@@ -105,6 +111,7 @@ export const Markdown: Component<{
 					embeds={props.embeds}
 					refs={props.refs}
 					onZoom={props.onZoom}
+					onFileChip={props.onFileChip}
 				/>
 			}
 		>
@@ -116,6 +123,7 @@ export const Markdown: Component<{
 						embeds={props.embeds}
 						refs={props.refs}
 						onZoom={props.onZoom}
+						onFileChip={props.onFileChip}
 					/>
 				)}
 			</For>

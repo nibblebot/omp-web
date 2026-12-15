@@ -836,11 +836,25 @@ describe("renderMarkdown cache", () => {
 
 	test("an HTML block that spans blank lines stays in one piece in a long message", () => {
 		const { whole, cached } = renderedAfterBlocks([
-			"<details>\n<summary>Logs</summary>\n\nThe **body** text.\n\n</details>\n\n",
+			"<div>\n<b>Logs</b>\n\nThe **body** text.\n\n</div>\n\n",
 			...filler,
 			"the end",
 		]);
-		expect(whole).toContain("<details>");
+		expect(whole).toContain("<div>\n<b>Logs</b>");
+		expect(cached).toBe(whole);
+	});
+
+	test("a fold or callout that spans blank lines stays in one piece in a long message", () => {
+		const { whole, cached } = renderedAfterBlocks([
+			"<details>\n<summary>Logs</summary>\n\nThe **body** text.\n\n</details>\n\n",
+			":::note\nfirst\n\nsecond\n:::\n\n",
+			...filler,
+			"the end",
+		]);
+		expect(whole).toContain(
+			'<details class="md-fold"><summary>Logs</summary><div class="md-fold-body"><p>The <strong>body</strong> text.</p>\n</div></details>',
+		);
+		expect(whole).toContain("<p>first</p>\n<p>second</p>\n</div>");
 		expect(cached).toBe(whole);
 	});
 });
@@ -1369,5 +1383,212 @@ describe("createStreamSplitter with embeds", () => {
 		expect(renderMarkdown(`<img src="a.png" alt="a">\n`, { embeds: "render" })).toContain(
 			"md-embed",
 		);
+	});
+});
+
+describe("renderMarkdown rich blocks", () => {
+	// Every block renders as inert, class-tagged markup that passes the sanitizer whole:
+	// `removedBySanitizer` stays empty, so nothing the renderer wrote needed stripping.
+	const rendered = (src: string): string => {
+		const html = renderMarkdown(src, { cache: false });
+		expect(removedBySanitizer()).toEqual([]);
+		return html;
+	};
+
+	test("callouts carry their kind and tone, a title replacing the kind's label", () => {
+		expect(rendered(":::note\nRead **this**.\n:::\n")).toBe(
+			'<div class="md-callout" data-kind="note" data-tone="accent"><p class="md-callout-title">Note</p><p>Read <strong>this</strong>.</p>\n</div>\n',
+		);
+		const kinds: Array<[string, string, string]> = [
+			["tip", "tip", "success"],
+			["important", "important", "violet"],
+			["warning", "warning", "warning"],
+			["caution", "caution", "error"],
+			["insight", "insight", "teal"],
+			// Aliases resolve to their callout.
+			["info", "note", "accent"],
+			["danger", "caution", "error"],
+			["WARN", "warning", "warning"],
+		];
+		for (const [written, kind, tone] of kinds) {
+			expect(rendered(`:::${written} Mind \`x\`\nbody\n:::\n`)).toContain(
+				`<div class="md-callout" data-kind="${kind}" data-tone="${tone}"><p class="md-callout-title">Mind <code>x</code></p>`,
+			);
+		}
+	});
+
+	test("GitHub alerts are callouts, lazy lines included, and an unknown kind stays a quote", () => {
+		expect(rendered("> [!WARNING] Before you push\n> Run the gate.\nstill quoted\n\nafter")).toBe(
+			'<div class="md-callout" data-kind="warning" data-tone="warning"><p class="md-callout-title">Before you push</p><p>Run the gate.\nstill quoted</p>\n</div>\n<p>after</p>\n',
+		);
+		expect(rendered("> [!TIP]\n> Short.")).toContain(
+			'<p class="md-callout-title">Tip</p><p>Short.</p>',
+		);
+		expect(rendered("> [!BANANA]\n> text")).toContain("<blockquote>");
+	});
+
+	test("folds: `:::details` and HTML <details> are closed folds whose body is markdown", () => {
+		expect(rendered(":::details Full log\n```\nline 1\n```\n:::\n")).toBe(
+			'<details class="md-fold"><summary>Full log</summary><div class="md-fold-body"><pre><code>line 1\n</code></pre>\n</div></details>\n',
+		);
+		expect(rendered("<details><summary>Why</summary>\n\nBecause *so*.\n</details>\n")).toBe(
+			'<details class="md-fold"><summary>Why</summary><div class="md-fold-body"><p>Because <em>so</em>.</p>\n</div></details>\n',
+		);
+	});
+
+	test("nesting goes by fence length: the outer block takes more colons", () => {
+		const html = rendered(
+			"::::tabs\n:::tab TypeScript\n`let x = 1;`\n:::\n:::tab Rust\n`let x = 1;`\n:::\n::::\nafter\n",
+		);
+		expect(html).toBe(
+			'<div class="md-tabs"><section class="md-tab"><p class="md-tab-label">TypeScript</p><p><code>let x = 1;</code></p>\n</section><section class="md-tab"><p class="md-tab-label">Rust</p><p><code>let x = 1;</code></p>\n</section></div>\n<p>after</p>\n',
+		);
+		// With equal fences the first `:::` closes the inner block, the next the outer one.
+		expect(rendered(":::note\n:::tip\ninner\n:::\nstill note\n:::\nout\n")).toBe(
+			'<div class="md-callout" data-kind="note" data-tone="accent"><p class="md-callout-title">Note</p><div class="md-callout" data-kind="tip" data-tone="success"><p class="md-callout-title">Tip</p><p>inner</p>\n</div>\n<p>still note</p>\n</div>\n<p>out</p>\n',
+		);
+		// Colon lines inside a code fence are code.
+		expect(rendered(":::details\n```\n:::\n```\n:::\n")).toContain("<code>:::\n</code>");
+	});
+
+	test("sibling tabs, columns and cards form a group of their own; untitled tabs are numbered", () => {
+		expect(rendered(":::tab\none\n:::\n\n:::tab\ntwo\n:::\n")).toBe(
+			'<div class="md-tabs"><section class="md-tab"><p class="md-tab-label">Tab 1</p><p>one</p>\n</section><section class="md-tab"><p class="md-tab-label">Tab 2</p><p>two</p>\n</section></div>\n',
+		);
+		expect(rendered(":::column Before\nold\n:::\n:::column\nnew\n:::\n")).toBe(
+			'<div class="md-columns"><div class="md-column"><p class="md-column-title">Before</p><p>old</p>\n</div><div class="md-column"><p class="md-column-title"></p><p>new</p>\n</div></div>\n',
+		);
+		expect(rendered("::::grid\n:::card Fast\nyes\n:::\n:::card\nno title\n:::\n::::\n")).toBe(
+			'<div class="md-cards"><div class="md-card"><p class="md-card-title">Fast</p><p>yes</p>\n</div><div class="md-card"><p>no title</p>\n</div></div>\n',
+		);
+	});
+
+	test("steps number through the block, each with the status its marker or task box names", () => {
+		const html = rendered(
+			":::steps\n- ✓ Built the bundle\n- ✗ Ran the smoke\n\nBetween.\n\n- [x] Fixed it\n- Plain step\n:::\n",
+		);
+		const step = (status: string, glyph: string, n: number, body: string) =>
+			`<li class="md-step" data-status="${status}"><span class="md-step-head"><span class="md-step-glyph" role="img" aria-label="${status}">${glyph}</span><span class="md-step-number">${n}.</span></span><div class="md-step-body">${body}</div></li>`;
+		expect(html).toBe(
+			`<ol class="md-steps">${step("done", "✓", 1, "Built the bundle")}${step("failed", "✗", 2, "Ran the smoke")}</ol>\n<p>Between.</p>\n<ol class="md-steps">${step("done", "✓", 3, "Fixed it")}${step("pending", "○", 4, "Plain step")}</ol>\n`,
+		);
+		expect(html).not.toContain("checkbox");
+	});
+
+	test("stats show value and label, and a before → after change with its percentage", () => {
+		expect(
+			rendered(
+				":::stats\n- 12 ms → 9 ms · p50 latency\n- **42** · files\n- 3 -> 3 · retries\n:::\n",
+			),
+		).toBe(
+			'<div class="md-stats"><div class="md-stat"><span class="md-stat-figure"><span class="md-stat-before">12 ms</span><span class="md-stat-arrow" aria-label="to">→</span><strong class="md-stat-value">9 ms</strong><span class="md-stat-delta">−25%</span></span><span class="md-stat-label">p50 latency</span></div><div class="md-stat"><span class="md-stat-figure"><strong class="md-stat-value"><strong>42</strong></strong></span><span class="md-stat-label">files</span></div><div class="md-stat"><span class="md-stat-figure"><span class="md-stat-before">3</span><span class="md-stat-arrow" aria-label="to">→</span><strong class="md-stat-value">3</strong></span><span class="md-stat-label">retries</span></div></div>\n',
+		);
+	});
+
+	test("a tree marks directories: a trailing slash or children", () => {
+		expect(rendered(":::tree\n- src/\n  - app.ts\n- docs\n  - a.md\n- README.md\n:::\n")).toBe(
+			'<ul class="md-tree"><li class="md-tree-node" data-dir=""><span class="md-tree-label">src/</span><ul class="md-tree"><li class="md-tree-node"><span class="md-tree-label">app.ts</span></li></ul></li><li class="md-tree-node" data-dir=""><span class="md-tree-label">docs</span><ul class="md-tree"><li class="md-tree-node"><span class="md-tree-label">a.md</span></li></ul></li><li class="md-tree-node"><span class="md-tree-label">README.md</span></li></ul>\n',
+		);
+	});
+
+	test("[INFERENCE] is a badge, except as a link label, inside code or with a definition of its name", () => {
+		expect(rendered("It holds [INFERENCE].")).toBe(
+			'<p>It holds <span class="md-tag" data-tone="warning">inference</span>.</p>\n',
+		);
+		expect(rendered("[inference](https://e.x) and `[INFERENCE]`")).not.toContain("md-tag");
+		expect(rendered("[INFERENCE]\n\n[inference]: https://e.x")).not.toContain("md-tag");
+	});
+
+	test("path:line references are chips: the file and line shown, the whole location in the title", () => {
+		expect(rendered("See src/web/app.ts:42 and `lib/a.rs:3:7`.")).toBe(
+			'<p>See <span class="md-loc" data-loc="src/web/app.ts:42" title="src/web/app.ts:42"><span class="md-loc-label">app.ts:42</span></span> and <span class="md-loc" data-loc="lib/a.rs:3:7" title="lib/a.rs:3:7"><span class="md-loc-label">a.rs:3:7</span></span>.</p>\n',
+		);
+		// Not a location: a URL, a word without an extension or a path, a time.
+		for (const src of ["https://e.x/a.ts:3", "at noon:30", "version:2", "x.ts:3x"]) {
+			expect(rendered(src)).not.toContain("md-loc");
+		}
+		// Inside a link label it is the text it was written as: a chip is no link inside a link.
+		expect(rendered("[see a/b.ts:3](https://e.x)")).toBe(
+			'<p><a href="https://e.x" target="_blank" rel="noopener noreferrer">see a/b.ts:3</a></p>\n',
+		);
+	});
+
+	test("diff fences class every line and name the file from the info string or the +++ header", () => {
+		expect(rendered("```diff src/a.ts\n@@ -1,2 +1,2 @@\n-old <b>\n+new\n ctx\n```\n")).toBe(
+			'<div class="md-diff"><p class="md-diff-file">src/a.ts</p><pre><code><span class="md-diff-line" data-kind="hunk">@@ -1,2 +1,2 @@\n</span><span class="md-diff-line" data-kind="del">-old &lt;b&gt;\n</span><span class="md-diff-line" data-kind="add">+new\n</span><span class="md-diff-line" data-kind="context"> ctx\n</span></code></pre></div>\n',
+		);
+		const sections = rendered(
+			"```patch\n--- a/one.ts\n+++ b/one.ts\n@@ -1 +1 @@\n-a\n+b\ndiff --git a/two.ts b/two.ts\n@@ -1 +1 @@\n-c\n+d\n```\n",
+		);
+		expect(sections).toContain('<p class="md-diff-file">one.ts</p>');
+		expect(sections).toContain('<p class="md-diff-file">two.ts</p>');
+		expect(sections).toContain(
+			'<span class="md-diff-line" data-kind="header">--- a/one.ts\n</span>',
+		);
+		// Other fences keep the highlighter's shape.
+		expect(rendered("```ts\nlet x = 1;\n```")).toContain('<pre><code class="language-ts">');
+	});
+
+	test("model HTML inside a block is sanitized like any other", () => {
+		const attrs = renderMarkdown(':::note\n<b style="color:red" onclick="x()">bold</b>\n:::\n', {
+			cache: false,
+		});
+		expect(attrs).toContain("<p><b>bold</b></p>");
+		expect(removedBySanitizer().sort()).toEqual(["attribute:onclick", "attribute:style"]);
+		const style = renderMarkdown("> [!NOTE]\n> <style>.md{display:none}</style>", {
+			cache: false,
+		});
+		expect(style).not.toContain("<style");
+		expect(removedBySanitizer()).toEqual(["element:style"]);
+	});
+
+	test("an unclosed block runs to the end of the text and renders whole", () => {
+		expect(rendered("::::tabs\n:::tab A\none\n:::\n:::tab B\ntw")).toBe(
+			'<div class="md-tabs"><section class="md-tab"><p class="md-tab-label">A</p><p>one</p>\n</section><section class="md-tab"><p class="md-tab-label">B</p><p>tw</p>\n</section></div>\n',
+		);
+		expect(rendered(":::warning Still typing\n- a\n- b")).toContain(
+			'<p class="md-callout-title">Still typing</p><ul>\n<li>a</li>\n<li>b</li>\n</ul>\n</div>',
+		);
+	});
+});
+
+describe("createStreamSplitter with rich blocks", () => {
+	test("an unclosed block stays in the tail until its closer arrives and a block follows", () => {
+		const split = createStreamSplitter();
+		expect(split("intro\n\n:::note Heads up\nbody\n\nmore")).toEqual({
+			frozen: ["intro\n\n"],
+			tail: ":::note Heads up\nbody\n\nmore",
+		});
+		expect(split("intro\n\n:::note Heads up\nbody\n\nmore\n:::\n\nnext")).toEqual({
+			frozen: ["intro\n\n", ":::note Heads up\nbody\n\nmore\n:::\n\n"],
+			tail: "next",
+		});
+	});
+
+	test("a block is never frozen before an opener being typed could still join it", () => {
+		const docs = [
+			"intro\n:::note Title\nbody\n:::\nafter\n\n",
+			"para\n:::notes are not blocks\nmore\n\nend",
+			":::tab A\none\n:::\n\n:::tab B\ntwo\n:::\n\n:::tab C\nthree\n:::\n\nend",
+			"::::columns\n:::column L\nx\n:::\n:::column R\ny\n:::\n::::\n\n> [!TIP] t\n> body\n\n- a\n- b\n:::steps\n- ✓ s\n:::\n\nend",
+			"<details>\n<summary>Log</summary>\n\nline\n\n</details>\n\n```diff\n-a\n+b\n```\n\nend",
+		];
+		for (const doc of docs) {
+			// What a growing source froze must be what the finished source froze, block for block.
+			const settled = createStreamSplitter()(doc).frozen;
+			const split = createStreamSplitter();
+			for (let i = 1; i <= doc.length; i++) {
+				const { frozen, tail } = split(doc.slice(0, i));
+				expect(frozen.join("") + tail).toBe(doc.slice(0, i));
+				expect(frozen).toEqual(settled.slice(0, frozen.length));
+			}
+		}
+	});
+
+	test("an implicit tab group freezes as one block, with every tab in it", () => {
+		const doc = ":::tab A\none\n:::\n\n:::tab B\ntwo\n:::\n\nend";
+		expect(createStreamSplitter()(doc).frozen).toEqual([
+			":::tab A\none\n:::\n\n:::tab B\ntwo\n:::\n\n",
+		]);
 	});
 });

@@ -2,6 +2,7 @@ import DOMPurify from "dompurify";
 import { Marked, type Token, type Tokens, type TokensList } from "marked";
 import { embedExtension, type EmbedMode } from "./embeds";
 import { highlightCodeRaw, highlightReady } from "./highlight";
+import { isDirective, richBlocks } from "./rich-blocks";
 
 let sanitizer: typeof DOMPurify | undefined;
 
@@ -63,6 +64,8 @@ function isClosedFence(raw: string): boolean {
 // fragment; `highlightCodeRaw` is unsanitized on purpose). Returning false falls
 // back to marked's default `<pre><code class="language-x">` output, which is
 // what open fences, unknown languages and the not-yet-loaded state render.
+// Rich blocks (`rich-blocks.ts`: directives, alerts, folds, tags, chips, diff
+// fences) are part of every pipeline; a diff fence never reaches the highlighter.
 // `consultedHighlighter` records that a render depended on the highlighter's
 // ready state, so a cached result is only reused under the state it was made in.
 let consultedHighlighter = false;
@@ -80,6 +83,7 @@ function createMarked(embeds?: EmbedMode): Marked {
 			},
 		},
 	});
+	instance.use(richBlocks);
 	if (embeds !== undefined) instance.use({ extensions: [embedExtension(embeds)] });
 	return instance;
 }
@@ -290,6 +294,8 @@ export function splitEmbedBlocks(src: string): string[] {
 
 /** A line that is only digits: possibly an ordered-list marker still being typed. */
 const BARE_NUMBER = /^ {0,3}\d{1,9}$/;
+/** A line that starts with a colon: possibly a directive opener still being typed. */
+const COLON_LINE = /^ {0,3}:/;
 
 /** A streaming markdown source as frozen blocks (final, rendered once) and the open tail (re-rendered per frame). */
 export interface StreamSplit {
@@ -327,6 +333,22 @@ export function createStreamSplitter(options?: { embeds?: boolean }): (src: stri
 		while (open > 0 && BARE_NUMBER.test(tokens[open].raw)) {
 			open--;
 			while (open > 0 && tokens[open].type === "space") open--;
+		}
+		// A colon line still being typed may be a directive opener that turns back into text
+		// (`:::note` on its way to `:::notes`), which joins the block right above it, or a
+		// `:::tab` (`:::column`, `:::card`) opener that joins the group of them above it.
+		if (open > 0 && COLON_LINE.test(tokens[open].raw)) {
+			let line = "";
+			for (let i = open; i < tokens.length; i++) line += tokens[i].raw;
+			let before = open - 1;
+			while (before > 0 && tokens[before].type === "space") before--;
+			const above = tokens[before];
+			if (
+				!line.includes("\n") &&
+				(before === open - 1 || (isDirective(above) && above.implicit === true))
+			) {
+				open = before;
+			}
 		}
 		// tokens[open] is the block still growing; blank lines after it are its own.
 		if (open > 1 || (open === 1 && tokens[0].type !== "space")) {

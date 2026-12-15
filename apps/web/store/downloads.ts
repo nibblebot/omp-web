@@ -387,6 +387,22 @@ export async function downloadHandoffBrief(): Promise<void> {
 	}
 }
 
+/**
+ * Save the file a reply cites as `path:line` (its Markdown chip): the path rides the same
+ * fleet-proxied, realpath-jailed route as every download, so the session decides what it may
+ * serve (a relative path resolves in its working directory). It saves at once under the file's
+ * own name and reports by toast, a file that is missing or outside the jail included.
+ */
+export async function downloadSessionFile(path: string): Promise<void> {
+	const filename = path.slice(path.lastIndexOf("/") + 1) || "download";
+	try {
+		const bytes = await fetchProxied(workspaceIdOrThrow(), path, filename, false);
+		pushToast(`Saved ${filename} (${bytes} bytes).`);
+	} catch (err) {
+		pushToast(`Download failed: ${err instanceof Error ? err.message : String(err)}`);
+	}
+}
+
 /** Copy the plain-text transcript to the clipboard (deliberate permission handling). */
 export async function copyTranscriptText(): Promise<void> {
 	try {

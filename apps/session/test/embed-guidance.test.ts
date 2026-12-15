@@ -9,6 +9,7 @@ import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { cfgTuiRenderEmbeds } from "@oh-my-pi/pi-coding-agent/modes/settings";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { cleanupTempDirs, tempDir } from "#lib/testkit/temp-dir.testkit";
+import { loadBlockGuidance } from "../block-guidance";
 import { createCollabSession } from "../collab-session";
 import { loadEmbedGuidance, withEmbedGuidance } from "../embed-guidance";
 
@@ -126,9 +127,13 @@ describe("the session's systemPrompt option", () => {
 		expect(typeof build).toBe("function");
 		// tuiTranscript stays unset: it would also switch on the Mermaid, SVG and graph hints.
 		expect(options?.tuiTranscript).toBeUndefined();
-		expect(build?.(DEFAULT_BLOCKS).at(-1)).toContain("<iframe");
+		// The rich block guidance is always there (block-guidance.test.ts), the embed guidance follows the row.
+		const blocks = loadBlockGuidance();
+		const embeds = loadEmbedGuidance()?.text;
+		if (blocks === null || embeds === undefined) throw new Error("the SDK template lost a section");
+		expect(build?.(DEFAULT_BLOCKS)).toEqual([...DEFAULT_BLOCKS, blocks, embeds]);
 		cfgTuiRenderEmbeds.override(settings, false);
-		expect(build?.(DEFAULT_BLOCKS)).toEqual(DEFAULT_BLOCKS);
+		expect(build?.(DEFAULT_BLOCKS)).toEqual([...DEFAULT_BLOCKS, blocks]);
 		cfgTuiRenderEmbeds.override(settings, true);
 		expect(build?.(DEFAULT_BLOCKS).at(-1)).toContain("<iframe");
 	});
