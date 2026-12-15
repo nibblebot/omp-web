@@ -1978,8 +1978,7 @@
 /* Left padding lives entirely on the toggle so the folder icon lands on the
    --gutter scan line (list padding + toggle padding). Right padding puts the tail's
    corner column where a row's corner sits (rows bleed over the list padding,
-   the header does not). The gap above a header is 4x the --space-1 gap between
-   rows, so groups read as separate; the first group needs none. */
+   the header does not). Headers take no gap above them. */
 .project-group {
 	/* What the header paints over: the fade behind the revealed controls matches it. */
 	--group-bg: var(--bg-deep);
@@ -1988,10 +1987,6 @@
 	align-items: center;
 	padding-left: 0;
 	padding-right: calc(var(--sidebar-row-edge) - var(--space-3));
-	margin-top: var(--space-4);
-}
-.project-group:first-child {
-	margin-top: 0;
 }
 .project-group-toggle {
 	flex: 1;
