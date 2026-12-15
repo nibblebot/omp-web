@@ -105,7 +105,7 @@ interface ToolShellProps {
 	title?: JSX.Element;
 	/** Tool status ("running" | "done" | "error" | "interrupted"): drives the card border and the right-edge status slot. */
 	status?: ToolStatus;
-	/** Run time the settled concise row shows instead of the call's own (a folded wait run's total wait time). */
+	/** Run time the concise row shows instead of the call's own, running or settled (a folded wait run's total wait time). */
 	elapsedMs?: number;
 	/** Extra card class, e.g. "bash-tool". */
 	class?: string;
@@ -181,7 +181,7 @@ export const ToolCardShell: Component<ToolShellProps> = (props) => {
 	const row = createMemo(() => {
 		const status = rowStatus();
 		if (!concise() || isOpen() || item === undefined || status === undefined) return undefined;
-		return conciseRow(item, now(), status, props.elapsedMs ?? callElapsedMs(item));
+		return conciseRow(item, now(), status, callElapsedMs(item), props.elapsedMs);
 	});
 	// A <details> card that has never been open has no body in the DOM: it mounts on
 	// the first open (click, Ctrl+O, running) and stays mounted after a close. Most

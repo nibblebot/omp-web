@@ -1,7 +1,7 @@
 import { For, type Component } from "solid-js";
 import type { ToolItem } from "../../../../state";
 import type { JobNotifyItem } from "../../../../store/slices/job-notify";
-import { JobNotifySource } from "../../../jobs/JobNotifySource";
+import { JobNotifySource } from "./JobNotifySource";
 import { Card } from "../../../ui/Card";
 
 /**

@@ -61,13 +61,15 @@ export interface ConciseRow {
 /**
  * The concise row of one call. `status` is the status the card shows (a waiting
  * card passes its run's last call); `callElapsedMs` comes from `callElapsedMs`
- * below for a settled call that the transcript saw run.
+ * below for a settled call that the transcript saw run. `runMs`, a folded wait
+ * run's total wait time, stands in for the call's own time, running or settled.
  */
 export function conciseRow(
 	item: ToolItem,
 	now: number,
 	status: ToolStatus = effectiveStatus(item),
 	callElapsedMs?: number,
+	runMs?: number,
 ): ConciseRow {
 	const summary = oneLine(conciseSummary(item.name, item.args), SUMMARY_WIDTH);
 	const gist = status === "error" ? lastLine(item.output) : undefined;
@@ -76,20 +78,20 @@ export function conciseRow(
 		: summary;
 	const running = status === "running";
 	const startedAt = item.startedAt;
+	const runningMs = runMs ?? (startedAt === undefined ? undefined : now - startedAt);
+	const settledMs = runMs ?? callElapsedMs ?? item.background?.durationMs;
 	return {
 		...(startedAt !== undefined ? { clock: conciseClock(startedAt) } : {}),
 		status: conciseStatus(status),
 		name: item.name,
 		summary: errorSummary,
 		elapsed: running
-			? startedAt === undefined
+			? runningMs === undefined
 				? undefined
-				: `${Math.max(0, Math.floor((now - startedAt) / 1000))}s`
-			: callElapsedMs !== undefined
-				? formatDuration(callElapsedMs)
-				: item.background?.durationMs !== undefined
-					? formatDuration(item.background.durationMs)
-					: undefined,
+				: `${Math.max(0, Math.floor(runningMs / 1000))}s`
+			: settledMs !== undefined
+				? formatDuration(settledMs)
+				: undefined,
 	};
 }
 

@@ -1,8 +1,12 @@
-import { JobNotifySource } from "../../../web/components/jobs/JobNotifySource";
-import { mergeNoticeReports } from "../../../web/chat/wait-runs";
-import type { JobNotifyItem } from "../../../web/store/slices/job-notify";
-import { jobNotifyItem, jobNotifyMixedItem, notifyOriginOf } from "../../fixtures/custom-messages";
-import { defineStory } from "../../registry";
+import { JobNotifySource } from "../../../../../web/components/chat/transcript/cards/JobNotifySource";
+import { mergeNoticeReports } from "../../../../../web/chat/wait-runs";
+import type { JobNotifyItem } from "../../../../../web/store/slices/job-notify";
+import {
+	jobNotifyItem,
+	jobNotifyMixedItem,
+	notifyOriginOf,
+} from "../../../../fixtures/custom-messages";
+import { defineStory } from "../../../../registry";
 
 /** Three bursts of lint warnings past a wait run's 200-line limit: the run keeps the latest 200. */
 const lintBursts: JobNotifyItem[] = [0, 1, 2].map((burst) => ({
@@ -27,9 +31,12 @@ const lintBursts: JobNotifyItem[] = [0, 1, 2].map((burst) => ({
 const lintRun = mergeNoticeReports(lintBursts)[0]!;
 
 export default defineStory({
-	id: "jobs-job-notify-source",
+	id: "chat-transcript-cards-job-notify-source",
 	title: "JobNotifySource",
-	component: { file: "apps/web/components/jobs/JobNotifySource.tsx", export: "JobNotifySource" },
+	component: {
+		file: "apps/web/components/chat/transcript/cards/JobNotifySource.tsx",
+		export: "JobNotifySource",
+	},
 	variants: [
 		{
 			name: "One notice's job",

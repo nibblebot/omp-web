@@ -15,8 +15,10 @@ import {
 	conciseSummary,
 	toolIntentLabel,
 } from "../../chat/tool-concise";
+import { unwrap } from "solid-js/store";
 import { setState, state, type ToolItem } from "../../state";
 import { applyEvent } from "../../store/chat";
+import { formatDuration } from "../../subagents/format";
 
 const call = (over: Partial<ToolItem> = {}): ToolItem => ({
 	kind: "tool",
@@ -144,7 +146,8 @@ describe("call elapsed", () => {
 		expect(conciseRow(item, 0, "done", callElapsedMs(item)).elapsed).toBe("5s");
 	});
 
-	test("the live store records a call's run time when its result lands", () => {
+	/** A bash call the live store started 5 s ago; its result has not landed. */
+	function runningCall(): ToolItem {
 		const startedAt = Date.now() - 5_000;
 		event({ type: "message_start", message: { role: "assistant", content: [] } });
 		event({
@@ -169,7 +172,10 @@ describe("call elapsed", () => {
 			toolName: "bash",
 			args: { command: "ls" },
 		});
-		const item = state.items.find((it): it is ToolItem => it.kind === "tool")!;
+		return state.items.find((it): it is ToolItem => it.kind === "tool")!;
+	}
+
+	const settleCall = () =>
 		event({
 			type: "tool_execution_end",
 			toolCallId: "c1",
@@ -177,7 +183,40 @@ describe("call elapsed", () => {
 			isError: false,
 			result: { content: [{ type: "text", text: "out" }] },
 		});
+
+	test("the live store records a call's run time when its result lands", () => {
+		const item = runningCall();
+		settleCall();
 		expect(callElapsedMs(item)).toBeGreaterThanOrEqual(4_000);
 		expect(conciseRow(item, Date.now(), "done", callElapsedMs(item)).elapsed).not.toBe("0ms");
+	});
+
+	test("the run time is recorded before the status settles, so what re-renders on it reads it", () => {
+		const item = runningCall();
+		// Stand in for a computation that re-runs on the status write: note what it reads then.
+		const raw = unwrap(item) as ToolItem;
+		let status = raw.status;
+		let seenAtSettle: number | undefined;
+		Object.defineProperty(raw, "status", {
+			configurable: true,
+			enumerable: true,
+			get: () => status,
+			set: (next: ToolItem["status"]) => {
+				if (next === "done" && status !== "done") seenAtSettle = callElapsedMs(raw);
+				status = next;
+			},
+		});
+		settleCall();
+		expect(raw.status).toBe("done");
+		expect(seenAtSettle).toBeGreaterThanOrEqual(4_000);
+	});
+
+	test("a folded wait run's total stands in for the call's own time, running or settled", () => {
+		const lead = call({ name: "wait", args: {}, startedAt: START, status: "running" });
+		// Running: the run's total so far, not the time since the first call started.
+		expect(conciseRow(lead, START + 600_000, "running", undefined, 42_000).elapsed).toBe("42s");
+		expect(conciseRow(lead, START + 600_000, "running").elapsed).toBe("600s");
+		// Settled: the run's total over the first call's own time.
+		expect(conciseRow(lead, 0, "done", 4_000, 95_000).elapsed).toBe(formatDuration(95_000));
 	});
 });

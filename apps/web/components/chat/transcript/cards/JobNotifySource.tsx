@@ -1,11 +1,11 @@
 import { createMemo, Show, type Component } from "solid-js";
-import { jumpToToolCard } from "../../chat/tool-jump";
-import { capRows } from "../../chat/tool-rows";
-import { state, type ToolItem } from "../../state";
-import { tabsToSpaces } from "../../store/chat";
-import type { JobNotifyReport } from "../../store/slices/job-notify";
-import { ArrowUpIcon, ServerIcon, TerminalIcon } from "../ui/icons";
-import { createRowToggle, toolRowCap } from "../chat/tools/ToolCardShell";
+import { jumpToToolCard } from "../../../../chat/tool-jump";
+import { capRows } from "../../../../chat/tool-rows";
+import { state, type ToolItem } from "../../../../state";
+import { tabsToSpaces } from "../../../../store/chat";
+import type { JobNotifyReport } from "../../../../store/slices/job-notify";
+import { ArrowUpIcon, ServerIcon, TerminalIcon } from "../../../ui/icons";
+import { createRowToggle, toolRowCap } from "../../tools/ToolCardShell";
 
 /**
  * One source of job notify output (`notify` on `bash`, SDK 19.0.0): what it is

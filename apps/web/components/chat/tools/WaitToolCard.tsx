@@ -14,7 +14,7 @@ import type { ToolItem } from "../../../state";
 import { openActivities } from "../../../store/activities";
 import type { JobNotifyItem } from "../../../store/slices/job-notify";
 import { formatDuration } from "../../../subagents/format";
-import { JobNotifySource } from "../../jobs/JobNotifySource";
+import { JobNotifySource } from "../transcript/cards/JobNotifySource";
 import { CollapsibleOutput, ToolCallIdContext, ToolCardShell } from "./ToolCardShell";
 import { WaitJobRow } from "./WaitJobRow";
 
@@ -167,7 +167,7 @@ export const WaitToolCard: Component<{
 						<Show when={view().jobs.length > 0}>
 							<WaitProgressBar counts={counts()} />
 						</Show>
-						<Show when={view().jobs.length > 0 || isRun()}>
+						<Show when={view().jobs.length > 0 || view().waits > 1 || totalMs() !== undefined}>
 							<span class="wait-counts">
 								<Show when={counts().running > 0}>
 									<span
@@ -193,14 +193,12 @@ export const WaitToolCard: Component<{
 								<Show when={view().waits > 1}>
 									<span class="wait-count" data-status="waits">{`${view().waits} waits`}</span>
 								</Show>
-								<Show when={totalMs()}>
-									{(ms) => (
-										<span
-											class="wait-count"
-											data-status="waits"
-											title="Total wait time of the run"
-										>{`waited ${formatDuration(ms())}`}</span>
-									)}
+								<Show when={totalMs() !== undefined}>
+									<span
+										class="wait-count"
+										data-status="waits"
+										title="Total wait time of the run"
+									>{`waited ${formatDuration(totalMs()!)}`}</span>
 								</Show>
 							</span>
 						</Show>
