@@ -29,6 +29,7 @@ const enterShortcuts = (): Array<[string, string]> =>
 			];
 
 const OTHER_SHORTCUTS: Array<[string, string]> = [
+	["Hold Ctrl", "Steer button becomes Queue as follow-up (while the agent is streaming)"],
 	["Esc", "Abort the running turn"],
 	["Esc Esc", "Branch picker (empty prompt)"],
 	["Ctrl+O", "Expand all tool outputs"],

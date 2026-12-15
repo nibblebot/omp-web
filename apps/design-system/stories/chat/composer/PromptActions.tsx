@@ -32,7 +32,7 @@ export default defineStory({
 		{
 			name: "Agent busy",
 			description:
-				"While streaming, Stop and Steer sit beside the composer; Steer queues a follow-up.",
+				"While streaming, Stop and Steer sit beside the composer; holding Ctrl or Cmd turns Steer into Queue as follow-up.",
 			seed: { streaming: true },
 			render: () => (
 				<PromptActions

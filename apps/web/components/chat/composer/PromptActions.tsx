@@ -1,4 +1,4 @@
-import { onCleanup, Show, type Component } from "solid-js";
+import { createMemo, onCleanup, Show, type Component } from "solid-js";
 import type { InputMode } from "../../../prompt/commands";
 import type { ImageArg } from "#lib/wire/protocol";
 import type { TextAttachment } from "../../../prompt/attachments";
@@ -12,6 +12,7 @@ import {
 	stopTurn,
 } from "../../../state";
 import { compactComposer } from "../../../prompt/compact-composer";
+import { queueModifierHeld } from "../../../prompt/queue-modifier";
 import { ArrowUpIcon, CornerDownRightIcon, ListPlusIcon, StopIcon } from "../../ui/icons";
 
 /** How long a press on Steer is held before it queues the message as a follow-up instead. */
@@ -32,7 +33,8 @@ export const keepComposerFocus = (e: MouseEvent): void => e.preventDefault();
 
 /** Icon buttons beside the composer textarea: Stop and Queue (only while streaming) and
  *  Send/Steer. Queue is the touch route to the Ctrl+Enter follow-up. Passed to
- *  PromptComposer's `actions` slot.
+ *  PromptComposer's `actions` slot. Holding Ctrl or Cmd (the Ctrl+Enter modifier) while a
+ *  turn runs turns Steer into Queue, and the separate Queue button steps aside.
  *
  *  Phone layout (compact composer) while a turn runs: Stop alone while the box is empty,
  *  Steer joins it once there is something to send, and Queue folds into Steer: holding
@@ -46,6 +48,8 @@ export const PromptActions: Component<PromptActionsProps> = (props) => {
 	const cannotSend = () =>
 		paused() || isSwitching() || !isReady() || isSessionChanging() || !hasContent();
 	const compactTurn = () => compactComposer() && state.streaming;
+	// The modifier is read first so its window listeners are up before the first turn streams.
+	const queueMode = createMemo(() => queueModifierHeld() && state.streaming);
 	// Hold-to-queue on the phone layout's Steer button. A hold that fired swallows the
 	// click that follows the release.
 	let holdTimer: ReturnType<typeof setTimeout> | undefined;
@@ -58,7 +62,7 @@ export const PromptActions: Component<PromptActionsProps> = (props) => {
 	const startHold = (e: PointerEvent) => {
 		held = false;
 		stopPressed = false;
-		if (!compactTurn() || cannotSend() || e.button !== 0) return;
+		if (!compactTurn() || queueMode() || cannotSend() || e.button !== 0) return;
 		cancelHold();
 		holdTimer = setTimeout(() => {
 			held = true;
@@ -88,7 +92,7 @@ export const PromptActions: Component<PromptActionsProps> = (props) => {
 				>
 					<StopIcon />
 				</button>
-				<Show when={!compactComposer()}>
+				<Show when={!compactComposer() && !queueMode()}>
 					<button
 						type="button"
 						class="queue-followup prompt-touch-only"
@@ -106,8 +110,10 @@ export const PromptActions: Component<PromptActionsProps> = (props) => {
 				<button
 					type="button"
 					class="send"
-					aria-label={state.streaming ? "Steer" : "Send"}
-					aria-description={compactTurn() ? "Hold to queue as a follow-up" : undefined}
+					aria-label={queueMode() ? "Queue as follow-up" : state.streaming ? "Steer" : "Send"}
+					aria-description={
+						compactTurn() && !queueMode() ? "Hold to queue as a follow-up" : undefined
+					}
 					onMouseDown={keepComposerFocus}
 					onPointerDown={startHold}
 					onPointerUp={cancelHold}
@@ -121,7 +127,7 @@ export const PromptActions: Component<PromptActionsProps> = (props) => {
 							held = false;
 							return;
 						}
-						props.submit("enter");
+						props.submit(queueMode() ? "followup" : "enter");
 					}}
 					disabled={cannotSend()}
 					title={
@@ -131,15 +137,19 @@ export const PromptActions: Component<PromptActionsProps> = (props) => {
 								? "Starting the new session…"
 								: !isReady()
 									? "The attached session is not ready yet…"
-									: state.streaming
-										? compactTurn()
-											? "Steer (hold to queue as a follow-up)"
-											: "Steer"
-										: "Send"
+									: queueMode()
+										? "Queue as follow-up (Ctrl+Enter)"
+										: state.streaming
+											? compactTurn()
+												? "Steer (hold to queue as a follow-up)"
+												: "Steer"
+											: "Send"
 					}
 				>
 					<Show when={state.streaming} fallback={<ArrowUpIcon />}>
-						<CornerDownRightIcon />
+						<Show when={queueMode()} fallback={<CornerDownRightIcon />}>
+							<ListPlusIcon />
+						</Show>
 					</Show>
 				</button>
 			</Show>
