@@ -16,6 +16,8 @@ await Settings.init({ inMemory: true });
 
 afterEach(() => {
 	for (const row of WEB_SETTING_ROWS) lookup(row.path)!.unset(Settings.instance);
+	for (const path of ["autolearn.enabled", "autolearn.autoContinue"])
+		lookup(path)!.unset(Settings.instance);
 });
 
 const session: SettingsSession = {
@@ -173,6 +175,9 @@ describe("web-owned settings rows", () => {
 			placeholder: "16384",
 		});
 
+		// The capture-run bound shows only while Auto-Learn runs a capture at stop.
+		lookup("autolearn.enabled")!.set(Settings.instance, true);
+		lookup("autolearn.autoContinue")!.set(Settings.instance, true);
 		const maxTurns = find("autolearn.maxTurns")!;
 		expect(maxTurns.tab.id).toBe("memory");
 		expect(maxTurns.group.name).toBe("Auto-Learn");

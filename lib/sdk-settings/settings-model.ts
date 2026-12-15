@@ -16,7 +16,9 @@ import {
 	ADVANCED_SETTING_PATHS,
 	HIDDEN_SETTING_PATHS,
 	TAB_SECTION_ORDER,
+	WEB_DEPENDENT_SETTINGS,
 	WEB_TRUE_CONDITIONS,
+	type SettingGate,
 } from "#lib/sdk-settings/settings-layout";
 import {
 	validateWebSettingValue,
@@ -490,6 +492,34 @@ function rowVisible(entry: SettingsDisplayEntry): boolean {
 	return entry.condition ? entry.condition() : true;
 }
 
+/**
+ * Whether a row has an effect under its WEB_DEPENDENT_SETTINGS gates: some gate's controller
+ * holds one of the gate's values and the controller's own gates hold in turn. A row without
+ * gates always does.
+ */
+function dependencyMet(path: string, scope: Settings): boolean {
+	const gates = WEB_DEPENDENT_SETTINGS[path];
+	return (
+		gates === undefined ||
+		gates.some(
+			(gate) => gateHolds(gate, lookup(gate.on)?.layered(scope)) && dependencyMet(gate.on, scope),
+		)
+	);
+}
+
+function gateHolds(gate: SettingGate, value: unknown): boolean {
+	const values: readonly unknown[] = gate.values;
+	if (!gate.anyEntry) return values.includes(value);
+	// Entries are hand-editable text the SDK trims and reads case-insensitively.
+	return (
+		value !== null &&
+		typeof value === "object" &&
+		Object.values(value).some((entry) =>
+			values.includes(typeof entry === "string" ? entry.trim().toLowerCase() : entry),
+		)
+	);
+}
+
 function buildGroups(
 	tab: SettingTab,
 	session: SettingsSession,
@@ -502,6 +532,7 @@ function buildGroups(
 	const defs = new Map<string, SettingDef>(
 		getAllSettingDefs(settingsHost.entries).map((def) => [def.path, def]),
 	);
+	const scope = options.settings ?? Settings.instance;
 	// Visible rows bucketed by section. SDK order is kept inside each section.
 	const buckets = new Map<string, SettingsItem[]>();
 	const bucket = (section: string): SettingsItem[] => {
@@ -512,7 +543,7 @@ function buildGroups(
 	for (const entry of settingsHost.entries) {
 		const ui = entry.ui;
 		if (!ui || ui.tab !== tab || HIDDEN_SETTING_PATHS[entry.path]) continue;
-		if (!rowVisible(entry)) continue;
+		if (!rowVisible(entry) || !dependencyMet(entry.path, scope)) continue;
 		const def = defs.get(entry.path);
 		const item = def
 			? defToItem(def, session, themes, providers, options, global, project)
@@ -521,7 +552,8 @@ function buildGroups(
 	}
 	// Web-owned rows for settings the SDK registers without `ui`, placed after their anchor.
 	for (const row of WEB_SETTING_ROWS) {
-		if (row.tab !== tab || HIDDEN_SETTING_PATHS[row.path]) continue;
+		if (row.tab !== tab || HIDDEN_SETTING_PATHS[row.path] || !dependencyMet(row.path, scope))
+			continue;
 		// The SDK's own metadata wins once it gives the path `ui`.
 		if (settingsHost.entries.some((entry) => entry.path === row.path && entry.ui !== undefined))
 			continue;

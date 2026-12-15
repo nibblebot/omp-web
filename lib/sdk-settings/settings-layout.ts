@@ -4,7 +4,7 @@
  * buildSettingsModel applies it over the SDK's own metadata; nothing here is read
  * from disk at runtime. Rows in HIDDEN_SETTING_PATHS never appear on the web; rows in
  * ADVANCED_SETTING_PATHS go to the Advanced group; every other host row shows in its SDK
- * tab when its gate holds.
+ * tab when its gate holds (the SDK's condition and any WEB_DEPENDENT_SETTINGS gates).
  */
 
 /** SDK tab id to section names, in the order the sheet shows them. */
@@ -259,4 +259,124 @@ export const ADVANCED_SETTING_PATHS: Readonly<Record<string, true>> = {
 export const WEB_TRUE_CONDITIONS: Readonly<Record<string, string>> = {
 	"terminal.showImages": "hasImageProtocol",
 	expandThinkingBlocks: "nativeRendering",
+};
+
+/**
+ * One condition under which a dependent row has an effect: the setting `on` holds one of
+ * `values`, or, with `anyEntry`, some entry of the record or list `on` does (a text entry
+ * trimmed and lowercased first, so `values` are written lowercase).
+ */
+export interface SettingGate {
+	on: string;
+	values: readonly (string | boolean)[];
+	anyEntry?: true;
+}
+
+const whenOn = (on: string): readonly SettingGate[] => [{ on, values: [true] }];
+
+/**
+ * Rows that have no effect at all unless another setting allows them, the way the SDK gates the
+ * `advisor.*` rows behind Enable Advisor: path -> the gates, any one of which shows the row. A
+ * gate holds only while its controller's own gates hold, so a chain hides together. The model
+ * leaves a row out while no gate holds, and the write that flips the controller pushes the new
+ * model. A row is listed only when it belongs to its controller's feature: with the controller
+ * off the SDK reads it nowhere but that feature's own manual command (`/prewalk` still reads the
+ * planning model and target), never from another feature, so hiding it never hides a setting
+ * that still matters elsewhere. A path the web also reads outside the sheet (its
+ * BOOT_SETTING_PATHS) loses its value there while hidden once the model loads, so such a reader
+ * checks the controller first, as the composer checks Magic Keywords before a keyword.
+ */
+export const WEB_DEPENDENT_SETTINGS: Readonly<Record<string, readonly SettingGate[]>> = {
+	// Model. Auto Prewalk stays: the SDK runs it independent of Enable Prewalk.
+	"prewalk.into": whenOn("prewalk.enabled"),
+	// Escalate plans on this model too.
+	"prewalk.from": [
+		{ on: "prewalk.enabled", values: [true] },
+		{ on: "prewalk.auto", values: ["escalate"] },
+	],
+	"prewalk.autoTarget": [
+		{ on: "prewalk.auto", values: ["on", "escalate"] },
+		// A per-subagent judge set to on (the SDK also reads "true") hands off to this target too.
+		{ on: "task.agentPrewalkAuto", values: ["on", "true"], anyEntry: true },
+	],
+	"prewalk.escalateTimeoutMs": [{ on: "prewalk.auto", values: ["escalate"] }],
+	"images.urls.backends": whenOn("images.urls.enabled"),
+	"images.urls.command": whenOn("images.urls.enabled"),
+	"images.urls.publicBaseUrl": whenOn("images.urls.enabled"),
+	"images.urls.ttlHours": whenOn("images.urls.enabled"),
+	"images.urls.bindHost": whenOn("images.urls.enabled"),
+	"images.urls.sshTarget": whenOn("images.urls.enabled"),
+	"images.urls.sshRemotePort": whenOn("images.urls.enabled"),
+	"model.loopGuard.checkAssistantContent": whenOn("model.loopGuard.enabled"),
+	"model.loopGuard.toolCallReminder": whenOn("model.loopGuard.enabled"),
+	"model.toolCallLoopGuard.threshold": whenOn("model.toolCallLoopGuard.enabled"),
+	"model.toolCallLoopGuard.exemptTools": whenOn("model.toolCallLoopGuard.enabled"),
+	// Interaction
+	"recap.idleSeconds": whenOn("recap.enabled"),
+	"magicKeywords.ultrathink": whenOn("magicKeywords.enabled"),
+	"magicKeywords.chillax": whenOn("magicKeywords.enabled"),
+	"magicKeywords.orchestrate": whenOn("magicKeywords.enabled"),
+	"magicKeywords.workflow": whenOn("magicKeywords.enabled"),
+	"magicKeywords.jevify": whenOn("magicKeywords.enabled"),
+	// Context. Manual /compact and idle compaction ignore Auto-Compact, so only these two follow it.
+	"compaction.midTurnEnabled": whenOn("compaction.enabled"),
+	"compaction.asyncEnabled": whenOn("compaction.enabled"),
+	"compaction.idleMethodOrder": whenOn("compaction.idleEnabled"),
+	"compaction.idleThresholdTokens": whenOn("compaction.idleEnabled"),
+	"compaction.idleTimeoutSeconds": whenOn("compaction.idleEnabled"),
+	// The judge and the rule lists also serve /omfg and the always-apply rules.
+	"ttsr.contextMode": whenOn("ttsr.enabled"),
+	"ttsr.interruptMode": whenOn("ttsr.enabled"),
+	"ttsr.repeatMode": whenOn("ttsr.enabled"),
+	"ttsr.repeatGap": whenOn("ttsr.enabled"),
+	// Memory. The SDK already gates autoContinue; the chain needs it here too.
+	"autolearn.autoContinue": whenOn("autolearn.enabled"),
+	"autolearn.maxTurns": whenOn("autolearn.autoContinue"),
+	"sharpshooter.model": [{ on: "memory.backend", values: ["sharpshooter"] }],
+	// Files
+	"read.summarize.prose": whenOn("read.summarize.enabled"),
+	"read.summarize.minBodyLines": whenOn("read.summarize.enabled"),
+	"read.summarize.minCommentLines": whenOn("read.summarize.enabled"),
+	"read.summarize.minTotalLines": whenOn("read.summarize.enabled"),
+	"read.summarize.unfoldUntil": whenOn("read.summarize.enabled"),
+	"read.summarize.unfoldLimit": whenOn("read.summarize.enabled"),
+	"lsp.lazy": whenOn("lsp.enabled"),
+	"lsp.shared": whenOn("lsp.enabled"),
+	"lsp.projectConfig": whenOn("lsp.enabled"),
+	"lsp.localBinaries": whenOn("lsp.enabled"),
+	"lsp.workspaceDiagnostics": whenOn("lsp.enabled"),
+	"lsp.formatOnWrite": whenOn("lsp.enabled"),
+	"lsp.diagnosticsOnWrite": whenOn("lsp.enabled"),
+	"lsp.diagnosticsOnEdit": whenOn("lsp.enabled"),
+	"lsp.diagnosticsDeduplicate": whenOn("lsp.enabled"),
+	"lsp.requestTimeout": whenOn("lsp.enabled"),
+	// Shell. The bash.* rows stay: eval's shell, user ! commands and edit.mode none still use them.
+	"shellMinimizer.sourceOutlineLevel": whenOn("shellMinimizer.enabled"),
+	// Tools. Grep context, the GitHub cache and Ask's rows serve other tools and URLs too.
+	"todo.reminders": whenOn("todo.enabled"),
+	"todo.remindersMax": whenOn("todo.reminders"),
+	"todo.midRunNudges": whenOn("todo.reminders"),
+	"todo.eager": whenOn("todo.enabled"),
+	"launch.ownerNotifications": whenOn("launch.enabled"),
+	"computer.display": whenOn("computer.enabled"),
+	"computer.takeover": whenOn("computer.enabled"),
+	"computer.maxWidth": whenOn("computer.enabled"),
+	"computer.maxHeight": whenOn("computer.enabled"),
+	"github.cache.softTtlSec": whenOn("github.cache.enabled"),
+	// Freeze and idle close also settle tabs a session opened before the browser was turned off.
+	"browser.cdpUrl": whenOn("browser.enabled"),
+	"browser.relay": whenOn("browser.enabled"),
+	"browser.relayUrl": whenOn("browser.enabled"),
+	"browser.headless": whenOn("browser.enabled"),
+	"browser.webkit": whenOn("browser.enabled"),
+	"browser.webkitPath": whenOn("browser.enabled"),
+	"browser.screenshotDir": whenOn("browser.enabled"),
+	// Tasks
+	"goal.continuationModes": whenOn("goal.enabled"),
+	"task.isolation.apply": whenOn("task.isolation.enabled"),
+	"task.isolation.merge": whenOn("task.isolation.enabled"),
+	"task.isolation.commits": whenOn("task.isolation.enabled"),
+	// Providers
+	"exa.searchMode": whenOn("exa.enabled"),
+	"exa.searchDelayMs": whenOn("exa.enabled"),
 };
