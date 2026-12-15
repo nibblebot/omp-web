@@ -169,6 +169,28 @@ describe("model role pin", () => {
 		expect(live.thinking).toBe("low");
 	});
 
+	test("a new conversation whose model switch fails keeps the previous model and level, with a warning", async () => {
+		const { a, b } = await twoSessions();
+		await applyPinnedModelPreset(a, fakeSession().session, "fast");
+		await a.flush();
+		await b.reloadFromDisk();
+		const { session, live } = fakeSession(MODELS, b);
+		live.model = MODELS[0];
+		live.thinking = "max";
+		const failing = Object.assign(Object.create(session), {
+			setModel: async () => {
+				throw new Error("metadata refresh failed");
+			},
+		}) as typeof session;
+
+		const warning = await startConversationFromConfig(failing);
+
+		expect(warning).toContain("metadata refresh failed");
+		expect(b.getModelRoles()).toEqual(FAST_ROLES);
+		expect(live.model?.id).toBe("one");
+		expect(live.thinking).toBe("max");
+	});
+
 	test("a preset saved with a retired speech model matches the loaded roles, and applying it keeps the successor", async () => {
 		const dir = tempDir("omp-model-pin-");
 		writeFileSync(

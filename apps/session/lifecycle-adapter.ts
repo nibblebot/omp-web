@@ -6,6 +6,7 @@ import { dropHeldQueue } from "./queue-hold";
 import { exitPlanMode } from "./review-plan";
 import type { SessionEntry } from "./session-entry";
 import { startConversationFromConfig } from "./model-role-pin";
+import { notifyEvent } from "./client-delivery";
 import { holdWebDefaults } from "./default-pins";
 import { clearSubagents } from "./subagent-mirror";
 
@@ -218,7 +219,8 @@ export function createLifecycleMethods(deps: LifecycleDeps) {
 					() => entry.session.newSession(parent ? { parentSession: parent } : undefined),
 				);
 				if (ok) {
-					await startConversationFromConfig(entry.session);
+					const warning = await startConversationFromConfig(entry.session);
+					if (warning) notifyEvent(entry, warning, "warning");
 					await changed(entry);
 				}
 				return { cancelled: !ok };
@@ -253,7 +255,8 @@ export function createLifecycleMethods(deps: LifecycleDeps) {
 					() => entry.session.newSession(),
 				);
 				if (!ok) return { cancelled: true, deleted: false, sessionId: target.sessionId };
-				await startConversationFromConfig(entry.session);
+				const warning = await startConversationFromConfig(entry.session);
+				if (warning) notifyEvent(entry, warning, "warning");
 				let localDeleted = false;
 				try {
 					const lease = tryAcquireSessionLease(target.sessionId);

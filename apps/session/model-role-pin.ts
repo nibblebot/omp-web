@@ -93,15 +93,18 @@ export function pinModelRoles(settings: Settings): void {
  * thinking level the SDK picks at startup (the role's own level, else the configured default).
  * The SDK's `newSession` keeps the previous conversation's model and level, which would leave
  * them out of step with the re-pinned roles and the preset they report.
+ *
+ * Runs after the new conversation exists, so it never throws: a model switch that fails leaves
+ * the previous model and level in place and resolves to the warning to show, else undefined.
  */
 export async function startConversationFromConfig(
 	session: Pick<
 		AgentSession,
 		"settings" | "model" | "modelRegistry" | "getAvailableModels" | "setModel" | "setThinkingLevel"
 	>,
-): Promise<void> {
+): Promise<string | undefined> {
 	const { settings } = session;
-	if (!pins.has(settings)) return;
+	if (!pins.has(settings)) return undefined;
 	pinModelRoles(settings);
 	const resolved = resolveRoleModelFull(
 		settings,
@@ -111,9 +114,14 @@ export async function startConversationFromConfig(
 	);
 	const model = resolved.model;
 	// Without credentials a new process would not start on it either: keep the current model.
-	if (!model || !session.modelRegistry.hasConfiguredAuth(model)) return;
+	if (!model || !session.modelRegistry.hasConfiguredAuth(model)) return undefined;
 	if (model.provider !== session.model?.provider || model.id !== session.model.id) {
-		await session.setModel(model, "default");
+		try {
+			await session.setModel(model, "default");
+		} catch (error) {
+			const reason = error instanceof Error ? error.message : String(error);
+			return `The new session kept the previous model: switching to ${model.provider}/${model.id} failed: ${reason}`;
+		}
 	}
 	const level = newSessionThinkingLevel(
 		model,
@@ -121,6 +129,7 @@ export async function startConversationFromConfig(
 		parseConfiguredThinkingLevel(cfgDefaultThinkingLevel.get(settings)),
 	);
 	if (level !== undefined) session.setThinkingLevel(level);
+	return undefined;
 }
 
 /** Record this session's own write to `role` (hub edit or clear) in the pin. The

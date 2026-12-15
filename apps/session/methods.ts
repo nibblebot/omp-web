@@ -126,7 +126,7 @@ import { createShellVizMethods } from "./shell-viz-methods";
 import { createPromptCacheMethods } from "./prompt-cache-methods";
 import { createMcpMethods } from "./mcp-methods";
 import { createSkillMethods } from "./skill-methods";
-import { broadcast, broadcastHistory, broadcastTo } from "./client-delivery";
+import { broadcast, broadcastHistory, broadcastTo, notifyEvent } from "./client-delivery";
 import { clearSubagents, readSubagentTranscript, subagentProgressFields } from "./subagent-mirror";
 import { readSubagentImage } from "./subagent-image";
 import {
@@ -447,7 +447,8 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 		if (kind === "newSession") {
 			const ok = await session.newSession(arg ? { parentSession: arg } : undefined);
 			if (ok) {
-				await startConversationFromConfig(session);
+				const warning = await startConversationFromConfig(session);
+				if (warning) notifyEvent(entry, warning, "warning");
 				clearSubagents(entry);
 				dropHeldQueue(entry);
 				await deps.broker.broadcastAvailableCommands(entry);
