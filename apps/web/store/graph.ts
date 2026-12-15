@@ -422,7 +422,8 @@ export async function runTurnAction(act: "edit" | "retry", turn: TurnRef): Promi
 		return;
 	}
 	const owner = attachedSession();
-	const result = (await call("rewindTurn", [turn])) as TurnRewindResult;
+	// The act lets the session warn after an Edit as the terminal does (not after a Retry).
+	const result = (await call("rewindTurn", [turn, { act }])) as TurnRewindResult;
 	if (result.cancelled || result.aborted) {
 		pushToast("Rewind cancelled");
 		return;

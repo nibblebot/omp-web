@@ -1,13 +1,16 @@
 /**
  * A session can land on a model preset with role edits never saved back: the SDK rebinds the
  * preset a resumed or forked file recorded, edits included. As the TUI does, the web rows that
- * move the session onto a transcript (resume, fork, a tree rewind) then warn once, as a notice.
+ * move the session onto a transcript (resume, fork, a tree rewind, a turn's Edit) then warn once,
+ * as a notice held until the call's history resync, which would otherwise drop it from every
+ * browser's transcript (the dispatch releases it: omp-session.test.ts checks the frame order).
  */
-import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { Settings } from "@oh-my-pi/pi-coding-agent";
 import type { SessionModelPreset } from "@oh-my-pi/pi-coding-agent/config/model-settings";
 import type { ServerFrame, SessionScopedFrame } from "#lib/wire/protocol";
-import { setOnFrameTap } from "../client-delivery";
+import { releaseHistoryNotices, setOnFrameTap } from "../client-delivery";
+import type { WebMethods } from "../methods";
 import { installPlanReviewHandler } from "../review-plan";
 import type { SessionEntry } from "../session-entry";
 
@@ -36,9 +39,6 @@ beforeAll(() => {
 		if (frame.type === "event" && frame.event.type === "notice")
 			notices.push({ level: frame.event.level, message: frame.event.message });
 	});
-});
-afterEach(() => {
-	notices = [];
 });
 afterAll(() => setOnFrameTap(null));
 
@@ -159,36 +159,75 @@ function methodsTable() {
 	}).methods;
 }
 
+type Methods = WebMethods["methods"];
+
+/**
+ * Run one call as the dispatch does: the notices that reach clients while it runs, then the
+ * ones released after its history resync.
+ */
+async function dispatch(entry: SessionEntry, call: (methods: Methods) => Promise<unknown>) {
+	notices = [];
+	await call(methodsTable());
+	const during = notices;
+	notices = [];
+	releaseHistoryNotices(entry);
+	return { during, after: notices };
+}
+
+/** A session-tree pick of `u1` (`undo`: the rewind toast's Undo, which never stops work). */
+async function treePick(methods: Methods, entry: SessionEntry, undo = false): Promise<void> {
+	const page = (await methods.getSessionGraph!(entry, [{ limit: 1 }])) as { revision: string };
+	await methods.navigateTree!(entry, [
+		"u1",
+		{ revision: page.revision, ...(undo ? { abortBusy: false } : {}) },
+	]);
+}
+
+const WARNED = { during: [], after: [{ level: "warning", message: WARNING }] };
+const SILENT = { during: [], after: [] };
+
 describe("unsaved model preset edits after a transcript change", () => {
-	test("resuming a session on unsaved edits to its preset warns once", async () => {
-		await methodsTable().switchSession!(stubEntry(EDITED), ["/tmp/s-new.jsonl"]);
-		expect(notices).toEqual([{ level: "warning", message: WARNING }]);
+	test("resuming a session on unsaved edits to its preset warns once, after the history resync", async () => {
+		const entry = stubEntry(EDITED);
+		expect(await dispatch(entry, (m) => m.switchSession!(entry, ["/tmp/s-new.jsonl"]))).toEqual(
+			WARNED,
+		);
 	});
 
 	test("resuming a session on its preset as saved, or on none, warns nothing", async () => {
-		await methodsTable().switchSession!(stubEntry({ preset: "fast" }), ["/tmp/s-new.jsonl"]);
-		await methodsTable().switchSession!(stubEntry(undefined), ["/tmp/s-new.jsonl"]);
-		expect(notices).toEqual([]);
+		const saved = stubEntry({ preset: "fast" });
+		const none = stubEntry(undefined);
+		expect(await dispatch(saved, (m) => m.switchSession!(saved, ["/tmp/s-new.jsonl"]))).toEqual(
+			SILENT,
+		);
+		expect(await dispatch(none, (m) => m.switchSession!(none, ["/tmp/s-new.jsonl"]))).toEqual(
+			SILENT,
+		);
 	});
 
-	test("a fork onto unsaved edits warns", async () => {
-		await methodsTable().fork!(stubEntry(EDITED), ["u1"]);
-		expect(notices).toEqual([{ level: "warning", message: WARNING }]);
+	test("a fork onto unsaved edits warns after the resync", async () => {
+		const entry = stubEntry(EDITED);
+		expect(await dispatch(entry, (m) => m.fork!(entry, ["u1"]))).toEqual(WARNED);
 	});
 
-	test("a session-tree rewind that lands warns; a cancelled one does not", async () => {
-		const methods = methodsTable();
-		const rewind = async (entry: SessionEntry) => {
-			const page = (await methods.getSessionGraph!(entry, [{ limit: 1 }])) as {
-				revision: string;
-			};
-			await methods.navigateTree!(entry, ["u1", { revision: page.revision }]);
-		};
-		await rewind(stubEntry(EDITED));
-		expect(notices).toEqual([{ level: "warning", message: WARNING }]);
+	test("a session-tree rewind that lands warns; a cancelled one and the rewind's Undo do not", async () => {
+		const landed = stubEntry(EDITED);
+		expect(await dispatch(landed, (m) => treePick(m, landed))).toEqual(WARNED);
+		const cancelled = stubEntry(EDITED, { startsOn: EDITED, cancelRewind: true });
+		expect(await dispatch(cancelled, (m) => treePick(m, cancelled))).toEqual(SILENT);
+		const undo = stubEntry(EDITED, { startsOn: EDITED });
+		expect(await dispatch(undo, (m) => treePick(m, undo, true))).toEqual(SILENT);
+	});
 
-		notices = [];
-		await rewind(stubEntry(EDITED, { startsOn: EDITED, cancelRewind: true }));
-		expect(notices).toEqual([]);
+	test("a turn's Edit & resend warns; a Retry, which resends at once, does not", async () => {
+		const turn = { role: "user", at: 1000 };
+		const edit = stubEntry(EDITED);
+		expect(await dispatch(edit, (m) => m.rewindTurn!(edit, [turn, { act: "edit" }]))).toEqual(
+			WARNED,
+		);
+		const retry = stubEntry(EDITED, { startsOn: EDITED });
+		expect(await dispatch(retry, (m) => m.rewindTurn!(retry, [turn, { act: "retry" }]))).toEqual(
+			SILENT,
+		);
 	});
 });

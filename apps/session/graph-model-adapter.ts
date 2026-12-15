@@ -246,6 +246,11 @@ export interface TurnRef {
 	at: number;
 }
 
+/** `rewindTurn` options: the turn action (additive; an older browser sends none). */
+export interface TurnRewindOptions {
+	act?: "edit" | "retry";
+}
+
 /** What `rewindTurn` answers: the navigation's answer plus what an Undo needs. */
 export interface TurnRewindAnswer extends GraphNavigateAnswer {
 	/** The prompt entry the rewind went past. */
@@ -294,8 +299,9 @@ export function graphRevision(
 export function createGraphModelHandlers(deps: {
 	/** Publish rebuilt history and await delivery scheduling before permitting ask resume. */
 	rebuildTranscript(entry: SessionEntry): Promise<void>;
-	/** Post a notice to the session's clients (the unsaved model preset warning after a rewind). */
-	notify(entry: SessionEntry, message: string, level: "warning"): void;
+	/** Post a notice about the call's transcript change, after its history resync (the unsaved
+	 * model preset warning after a rewind). */
+	notifyAfterHistory(entry: SessionEntry, message: string, level: "warning"): void;
 	/** The session's browser UI context: where the re-asked form is shown. */
 	uiContext(entry: SessionEntry): ExtensionUIContext;
 	/** Bracket a transcript change with the goal controller's session-change hooks. */
@@ -313,6 +319,15 @@ export function createGraphModelHandlers(deps: {
 			session.sessionManager.getLeafId(),
 			session.sessionManager.getEntries(),
 		);
+	/**
+	 * After a rewind that landed, as the TUI warns after one (never after an ask re-answer): the
+	 * session may be on unsaved edits to its model preset.
+	 */
+	const warnAfterRewind = (entry: SessionEntry, result: NavigateTreeResult): void => {
+		if (result.reopenAsk || result.cancelled || result.aborted || result.askReanswerCommitted)
+			return;
+		warnUnsavedModelPreset(entry, deps.notifyAfterHistory);
+	};
 	/** Rebuild the transcript after a landed navigation and answer in the wire shape. */
 	const settleNavigation = async (
 		entry: SessionEntry,
@@ -559,14 +574,8 @@ export function createGraphModelHandlers(deps: {
 						requireIdle: true,
 					});
 					const answer = await settleNavigation(entry, result);
-					// The TUI warns after a tree rewind that landed, not after an ask re-answer.
-					if (
-						!result.reopenAsk &&
-						!result.cancelled &&
-						!result.aborted &&
-						!result.askReanswerCommitted
-					)
-						warnUnsavedModelPreset(entry, deps.notify);
+					// An Undo goes back silently, as the TUI's does.
+					if (abortBusy) warnAfterRewind(entry, result);
 					if (result.reopenAsk)
 						pendingAnswers.set(session, {
 							targetId,
@@ -665,9 +674,14 @@ export function createGraphModelHandlers(deps: {
 		 * summary. Stops the running response and discards what was queued behind it first, as the
 		 * TUI does since SDK 19.2.0; the answer carries the prompt's draft (`editorText`,
 		 * `editorImages`) and what an Undo needs: the leaf before the rewind and how many user turns
-		 * it dropped.
+		 * it dropped. An Edit warns about unsaved model preset edits as the TUI's does; a Retry,
+		 * which sends the prompt again at once, does not.
 		 */
-		async rewindTurn(entry: SessionEntry, turn: TurnRef): Promise<TurnRewindAnswer> {
+		async rewindTurn(
+			entry: SessionEntry,
+			turn: TurnRef,
+			options: TurnRewindOptions = {},
+		): Promise<TurnRewindAnswer> {
 			const { session } = entry;
 			return deps.bracketChange(
 				entry,
@@ -694,8 +708,10 @@ export function createGraphModelHandlers(deps: {
 						summarize: false,
 						requireIdle: true,
 					});
+					const answer = await settleNavigation(entry, result);
+					if (options.act === "edit") warnAfterRewind(entry, result);
 					return {
-						...(await settleNavigation(entry, result)),
+						...answer,
 						entryId: prompt.id,
 						previousLeafId,
 						rewoundTurns,

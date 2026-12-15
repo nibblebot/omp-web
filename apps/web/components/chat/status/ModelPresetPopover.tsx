@@ -18,7 +18,7 @@ export const ModelPresetPopover: Component<{ anchor: HTMLElement; onClose: () =>
 	let listEl: HTMLDivElement | undefined;
 
 	const names = (): readonly string[] => state.modelPresets?.names ?? [];
-	// A session that predates `current` reports only `active`.
+	// A session that predates `current` reports only `active`, and cannot leave a preset.
 	const current = (): string | undefined =>
 		state.modelPresets?.current ?? state.modelPresets?.active;
 	const items = (): HTMLButtonElement[] =>
@@ -105,7 +105,7 @@ export const ModelPresetPopover: Component<{ anchor: HTMLElement; onClose: () =>
 						)}
 					</For>
 				</Show>
-				<Show when={current() !== undefined}>
+				<Show when={state.modelPresets?.current !== undefined}>
 					<button
 						type="button"
 						class="status-menu-item"

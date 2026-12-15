@@ -78,7 +78,7 @@ describe("turn actions", () => {
 	test("Edit & resend replaces the draft; Undo returns to the previous leaf and draft", async () => {
 		draft = { text: "half typed", images: [], files: [] };
 		const done = runTurnAction("edit", turn);
-		expect(await answer("rewindTurn", rewound)).toEqual([turn]);
+		expect(await answer("rewindTurn", rewound)).toEqual([turn, { act: "edit" }]);
 		await done;
 		expect(promptInsert()).toEqual({ text: "first question", replace: true });
 		const toast = state.toasts.at(-1);
@@ -113,7 +113,7 @@ describe("turn actions", () => {
 
 	test("Retry turn sends the prompt again at once, without an Undo", async () => {
 		const done = runTurnAction("retry", turn);
-		await answer("rewindTurn", rewound);
+		expect(await answer("rewindTurn", rewound)).toEqual([turn, { act: "retry" }]);
 		await done;
 		await flushMicrotasks();
 		// The posted command is JSON: an absent image list goes out as null.
@@ -133,7 +133,7 @@ describe("turn actions", () => {
 	test("Edit & resend while a response runs stops it instead of refusing", async () => {
 		setState({ streaming: true });
 		const done = runTurnAction("edit", turn);
-		expect(await answer("rewindTurn", rewound)).toEqual([turn]);
+		expect(await answer("rewindTurn", rewound)).toEqual([turn, { act: "edit" }]);
 		await done;
 		expect(promptInsert()).toEqual({ text: "first question", replace: true });
 		expect(state.toasts.at(-1)?.text).toBe("Rewound 2 turns");

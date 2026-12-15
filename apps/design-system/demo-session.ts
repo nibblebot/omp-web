@@ -158,13 +158,16 @@ function modelCalls(): CallHandlers {
 		);
 		const standing = state.modelPresets;
 		if (standing?.current === undefined || !("value" in patch)) return;
-		// On a preset the edit stays in this session until the preset is saved.
+		// On a preset the edit stays in this session until the preset is saved: it is no longer
+		// `active`. A top-level write replaces the object; a path write would merge `active` back in.
 		edits = { ...edits, [role]: patch.value ?? null };
-		setState("modelPresets", {
-			names: standing.names,
-			current: standing.current,
-			edited: true,
-			startup: standing.startup,
+		setState({
+			modelPresets: {
+				names: standing.names,
+				current: standing.current,
+				edited: true,
+				startup: standing.startup,
+			},
 		});
 	};
 	// The picker's level (second argument) lands with the model, as the real call does.
@@ -245,13 +248,16 @@ function modelCalls(): CallHandlers {
 		deleteModelPreset: (args) => {
 			const name = String(args[0]);
 			if (!presets.delete(name)) return { result: "missing" };
-			if (state.modelPresets?.current === name) publishPresets(undefined);
+			const standing = state.modelPresets;
+			if (standing?.current === name) publishPresets(undefined);
 			else
-				setState("modelPresets", (standing) => ({
-					...standing,
-					names: [...presets.keys()].sort(),
-					...(standing?.startup === name ? { startup: undefined } : {}),
-				}));
+				setState({
+					modelPresets: {
+						...standing,
+						names: [...presets.keys()].sort(),
+						startup: standing?.startup === name ? undefined : standing?.startup,
+					},
+				});
 			return { result: "deleted" };
 		},
 		setModelRole: (args) => {

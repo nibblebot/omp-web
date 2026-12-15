@@ -14,7 +14,7 @@
 
 import { afterAll, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { Subprocess } from "bun";
@@ -1868,6 +1868,89 @@ test("the session lock follows switchSession and newSession: the file left behin
 		await proc.cleanup();
 	}
 }, 90_000);
+
+/** A session journal whose branch ends on unsaved edits to model preset `fast`. */
+async function writeEditedPresetJournal(cwd: string, name: string): Promise<string> {
+	const file = await writeSessionJournal(cwd, name);
+	await appendFile(
+		file,
+		`${JSON.stringify({
+			type: "model_preset",
+			id: "p0",
+			parentId: "m0",
+			timestamp: new Date().toISOString(),
+			preset: "fast",
+			roles: { smol: "a/other" },
+		})}\n`,
+	);
+	return file;
+}
+
+/** Positions in `frames` of the last history frame, the unsaved model preset warning and `call_result` `id`. */
+function presetWarningOrder(frames: Frame[], id?: string) {
+	const isWarning = (frame: Frame): boolean => {
+		const event = frame.type === "event" ? frame.event : undefined;
+		return (
+			typeof event === "object" &&
+			event !== null &&
+			"type" in event &&
+			event.type === "notice" &&
+			"message" in event &&
+			typeof event.message === "string" &&
+			event.message.includes('unsaved edits to model preset "fast"')
+		);
+	};
+	return {
+		history: frames.findLastIndex((frame) => frame.type === "history"),
+		warnings: frames.flatMap((frame, index) => (isWarning(frame) ? [index] : [])),
+		result: frames.findIndex((frame) => frame.type === "call_result" && frame.id === id),
+	};
+}
+
+test("an unsaved model preset warning follows the history it describes, so a browser's history load keeps it", async () => {
+	const dir = tempDir("omp-session-preset-warning-");
+	const agentDir = tempDir("omp-session-agent-");
+	await writeFile(
+		path.join(agentDir, "config.yml"),
+		"modelPresets:\n  fast:\n    modelRoles:\n      smol: a/small\n",
+	);
+	const first = await writeEditedPresetJournal(dir, "first.jsonl");
+	const second = await writeEditedPresetJournal(dir, "second.jsonl");
+	const proc = await spawnSession({
+		args: ["--resume", first],
+		env: { OMP_SESSION_CWD: dir },
+		agentDir,
+	});
+	running.push(proc);
+	const socket = await openBrowserSocket(`http://127.0.0.1:${proc.port}`);
+	try {
+		await waitForFrame(socket.frames, "ready", 15_000, "ready");
+		// Boot --resume: the first priming sends the transcript, then the held warning.
+		const boot = await waitFor(
+			() => {
+				const order = presetWarningOrder(socket.frames);
+				return order.warnings.length > 0 ? order : null;
+			},
+			10_000,
+			"the boot warning",
+		);
+		expect(boot.warnings).toHaveLength(1);
+		expect(boot.warnings[0]).toBeGreaterThan(boot.history);
+
+		// A resume in the running session: the call's history resync, then the warning, then the answer.
+		const sent = socket.frames.length;
+		const switched = await callSession(socket, "switch-edited", "switchSession", [second]);
+		expect(switched.ok).toBe(true);
+		const resume = presetWarningOrder(socket.frames.slice(sent), "switch-edited");
+		expect(resume.history).toBeGreaterThanOrEqual(0);
+		expect(resume.warnings).toHaveLength(1);
+		expect(resume.warnings[0]).toBeGreaterThan(resume.history);
+		expect(resume.result).toBeGreaterThan(resume.warnings[0]!);
+	} finally {
+		socket.close();
+		await proc.cleanup();
+	}
+}, 60_000);
 
 test("a loopback dial from a foreign browser page closes 4403; loopback and header-less dials are accepted", async () => {
 	// Loopback is exempt from the token, and a WebSocket dial is not CORS-gated,

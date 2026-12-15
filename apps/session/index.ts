@@ -94,9 +94,11 @@ import {
 	broadcastHistory,
 	broadcastTo,
 	detachConsumer,
+	dropHistoryNotices,
 	notifyEvent,
 	pendingCodeInputs,
 	rejectOwnedCodeInputs,
+	releaseHistoryNotices,
 	ringAfter,
 	sendPaced,
 	sendTo,
@@ -741,9 +743,16 @@ async function handleCommand(cmd: ClientCommand): Promise<void> {
 							: method(entry, cmd.args ?? [], cmd.streamId);
 					// A transcript-replacing call may move the live session file; the
 					// locks follow it before the resync below.
-					const result = HISTORY_RELOAD[cmd.method]
-						? await sessionLocks.change(undefined, run)
-						: await run();
+					let result: unknown;
+					try {
+						result = HISTORY_RELOAD[cmd.method]
+							? await sessionLocks.change(undefined, run)
+							: await run();
+					} catch (err) {
+						// No resync follows a failed call: its notices about the change go with it.
+						dropHistoryNotices(entry);
+						throw err;
+					}
 					// Agent mesh peers read this session's agents from the transcript Main names.
 					if (replacesSession) followMainTranscript(entry);
 					// A settings write that changes the transcript (display.collapseCompacted) resyncs
@@ -762,6 +771,8 @@ async function handleCommand(cmd: ClientCommand): Promise<void> {
 							console.error("Post-mutation resync failed:", err);
 							broadcast({ type: "error", error: `resync failed: ${String(err)}` });
 						}
+						// Notices about the change follow the history load, which would drop them.
+						releaseHistoryNotices(entry);
 					};
 					if (reloadsHistory) {
 						// Resync BEFORE the call_result: picker success UI (notices,

@@ -133,7 +133,7 @@ function setup(
 		rebuildTranscript: async () => {
 			log.push("rebuild");
 		},
-		notify: () => {},
+		notifyAfterHistory: () => {},
 		uiContext: () => uiContext,
 		bracketChange: (_entry, _cancelled, change) => change(),
 	});

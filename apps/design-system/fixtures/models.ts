@@ -2,12 +2,13 @@ import type {
 	ModelBrowserEntry,
 	ModelPresetDetail,
 	ModelPresetEdits,
+	ModelPresetState,
 	ModelRoleCatalogEntry,
 } from "#lib/wire/protocol";
 import { setState, type ModelDialogTab } from "../../web/state";
 import { openModelDialog, seedRecentModels } from "../../web/store/models";
 import { splitRoleValue } from "../../web/usage/model-roles";
-import { answerCalls } from "../session";
+import { addCalls, answerCalls } from "../session";
 import { modelInfos, modelRoleCatalog } from "./overlays";
 
 /** Service-tier speeds each fixture provider's family realizes, matching what a session reports. */
@@ -84,6 +85,32 @@ export const heavyEdits: ModelPresetEdits = {
 	roles: { plan: "openai/gpt-5.2:high", slow: null },
 };
 
+/** What a session says when it leaves its preset for the configured roles. */
+const LEFT_PRESET = "Left model preset; on config roles (anthropic/claude-opus-5-5 · high)";
+
+/**
+ * Seed where the session stands on presets and answer the preset dropdown's picks as a session
+ * does: a switch puts it on the preset (and new sessions), leaving puts it on none.
+ */
+export function seedPresetStanding(standing: ModelPresetState): () => void {
+	return () => {
+		addCalls({
+			applyModelPreset: (args) => {
+				const name = String(args[0]);
+				setState({
+					modelPresets: { names: standing.names, active: name, current: name, startup: name },
+				});
+				return { applied: name, warnings: [] };
+			},
+			clearModelPreset: () => {
+				setState({ modelPresets: { names: standing.names } });
+				return { cleared: true, message: LEFT_PRESET };
+			},
+		});
+		setState({ modelPresets: structuredClone(standing) });
+	};
+}
+
 /** The fixture role catalog as the session reports it while it holds `edits` to its preset. */
 function catalogWith(edits: ModelPresetEdits | undefined): ModelRoleCatalogEntry[] {
 	return modelRoleCatalog.map((entry) => {
@@ -127,10 +154,7 @@ export function seedDialog({ tab, role, presets = [], active, edits }: DialogSee
 			getModelBrowser: () => browserEntries,
 			getModelPresets: () => ({ ...standing, presets, ...(edits ? { edits } : {}) }),
 			applyModelPreset: (args) => ({ applied: args[0], warnings: [] }),
-			clearModelPreset: () => ({
-				cleared: true,
-				message: "Left model preset; on config roles (anthropic/claude-opus-5-5 · high)",
-			}),
+			clearModelPreset: () => ({ cleared: true, message: LEFT_PRESET }),
 			saveModelPreset: (args) => ({ message: `Saved preset "${args[0]}".` }),
 			deleteModelPreset: () => ({ result: "deleted" }),
 		});

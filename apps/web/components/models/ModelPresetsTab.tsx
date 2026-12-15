@@ -70,7 +70,8 @@ export const ModelPresetsTab: Component<{
 	const presets = createMemo(() =>
 		[...(state.modelPresetDetails ?? [])].sort((a, b) => a.name.localeCompare(b.name)),
 	);
-	// The preset the session is on, edited or not; a session that predates `current` reports only `active`.
+	// The preset the session is on, edited or not; a session that predates `current` reports only
+	// `active`, and cannot leave a preset.
 	const active = (): string | undefined =>
 		state.modelPresets?.current ?? state.modelPresets?.active;
 	const edited = (): boolean => state.modelPresets?.edited === true;
@@ -397,7 +398,7 @@ export const ModelPresetsTab: Component<{
 											{isEdited() ? "Drop edits" : isActive() ? "Active" : "Activate"}
 										</button>
 									</Tip>
-									<Show when={isActive()}>
+									<Show when={isActive() && state.modelPresets?.current !== undefined}>
 										<button
 											type="button"
 											class="settings-control-btn"

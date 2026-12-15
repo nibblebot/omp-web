@@ -86,7 +86,7 @@ function setup(opts: { busy?: boolean } = {}) {
 		rebuildTranscript: async () => {
 			rebuilds.push("rebuild");
 		},
-		notify: () => {},
+		notifyAfterHistory: () => {},
 		uiContext: () => {
 			throw new Error("no ask in these tests");
 		},

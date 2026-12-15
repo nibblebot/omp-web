@@ -130,7 +130,7 @@ import { createShellVizMethods } from "./shell-viz-methods";
 import { createPromptCacheMethods } from "./prompt-cache-methods";
 import { createMcpMethods } from "./mcp-methods";
 import { createSkillMethods } from "./skill-methods";
-import { broadcast, broadcastHistory, broadcastTo, notifyEvent } from "./client-delivery";
+import { broadcast, broadcastHistory, broadcastTo, notifyAfterHistory } from "./client-delivery";
 import { clearSubagents, readSubagentTranscript, subagentProgressFields } from "./subagent-mirror";
 import { readSubagentImage } from "./subagent-image";
 import {
@@ -138,6 +138,7 @@ import {
 	type GraphNavigateOptions,
 	type GraphQuery,
 	type TurnRef,
+	type TurnRewindOptions,
 	warnUnsavedModelPreset,
 } from "./graph-model-adapter";
 import { transcriptHistoryFrames } from "./transcript-history";
@@ -453,7 +454,7 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 			const ok = await session.newSession(arg ? { parentSession: arg } : undefined);
 			if (ok) {
 				const warning = await startConversationFromConfig(session);
-				if (warning) notifyEvent(entry, warning, "warning");
+				if (warning) notifyAfterHistory(entry, warning, "warning");
 				clearSubagents(entry);
 				dropHeldQueue(entry);
 				await deps.broker.broadcastAvailableCommands(entry);
@@ -468,7 +469,7 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 				dropHeldQueue(entry);
 				await deps.broker.broadcastAvailableCommands(entry);
 				// The SDK rebinds the model preset the resumed file recorded, edits included.
-				warnUnsavedModelPreset(entry, notifyEvent);
+				warnUnsavedModelPreset(entry, notifyAfterHistory);
 			}
 			return { cancelled: !ok };
 		}
@@ -534,7 +535,7 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 	const graph = createGraphModelHandlers({
 		rebuildTranscript: (entry) =>
 			broadcastHistory(entry.handle, transcriptHistoryFrames(entry.session)),
-		notify: notifyEvent,
+		notifyAfterHistory,
 		uiContext: buildUiContext,
 		// A same-file rewind leaves the transcript id, so the goal change detaches no run; the
 		// bracket only holds a queued continuation until the navigation (and any abort) lands.
@@ -733,8 +734,10 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 		reanswerAsk: async (entry, a) =>
 			graph.reanswerAsk(entry, a[0] as string, (a[1] ?? {}) as { revision?: string }),
 		resumeAfterAskReanswer: async (entry) => graph.resumeAfterAskReanswer(entry),
-		// A transcript turn's Edit & resend / Retry (args `[{ role, at }]`): a same-file rewind past its prompt.
-		rewindTurn: async (entry, a) => graph.rewindTurn(entry, a[0] as TurnRef),
+		// A transcript turn's Edit & resend / Retry (args `[{ role, at }, { act? }]`): a same-file
+		// rewind past its prompt. `act` ("edit" | "retry", additive) names the turn action.
+		rewindTurn: async (entry, a) =>
+			graph.rewindTurn(entry, a[0] as TurnRef, (a[1] ?? {}) as TurnRewindOptions),
 		// Read-only (READ_ONLY_METHODS): the entry id a transcript turn (args `[{ role, at }]`) names on the branch.
 		findTurnEntry: async (entry, a) => graph.findTurnEntry(entry, a[0] as TurnRef),
 		retry: (entry) => entry.session.retry(),
@@ -762,7 +765,7 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 						clearSubagents(entry);
 						dropHeldQueue(entry);
 						await deps.broker.broadcastAvailableCommands(entry);
-						warnUnsavedModelPreset(entry, notifyEvent);
+						warnUnsavedModelPreset(entry, notifyAfterHistory);
 					}
 					return !ok;
 				},

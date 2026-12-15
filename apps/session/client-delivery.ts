@@ -1039,6 +1039,42 @@ export function notifyEvent(
 	});
 }
 
+/** Notices about the transcript change a running call makes, held until its history resync. */
+const historyNotices = new WeakMap<
+	SessionEntry,
+	Array<{ message: string; level: "info" | "warning" | "error" }>
+>();
+
+/**
+ * A notice about the transcript change the running call makes (a new, resumed, forked or rewound
+ * transcript). It reaches clients after the call's history resync, since loading history
+ * rebuilds a browser's transcript items and drops a notice sent before it: the call dispatch
+ * releases it with {@link releaseHistoryNotices}, or drops it with {@link dropHistoryNotices}
+ * when the call fails.
+ */
+export function notifyAfterHistory(
+	entry: SessionEntry,
+	message: string,
+	level: "info" | "warning" | "error" = "info",
+): void {
+	const held = historyNotices.get(entry);
+	if (held) held.push({ message, level });
+	else historyNotices.set(entry, [{ message, level }]);
+}
+
+/** Send the notices {@link notifyAfterHistory} held, in order, once the history resync went out. */
+export function releaseHistoryNotices(entry: SessionEntry): void {
+	const held = historyNotices.get(entry);
+	if (!held) return;
+	historyNotices.delete(entry);
+	for (const { message, level } of held) notifyEvent(entry, message, level);
+}
+
+/** Forget the held notices of a call that failed: no resync follows, and its change may not have landed. */
+export function dropHistoryNotices(entry: SessionEntry): void {
+	historyNotices.delete(entry);
+}
+
 // Keepalive and stall sweep, every CLIENT_KEEPALIVE_MS while sockets are live.
 //
 // Keepalive: a `{"ping":ms}` message (pingMessage, deliberately unsequenced,
