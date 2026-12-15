@@ -8,6 +8,7 @@ import { buildSystemPrompt } from "@oh-my-pi/pi-coding-agent/system-prompt";
 import { claimPromptSources } from "@oh-my-pi/pi-coding-agent/session/context-usage";
 import { cleanupTempDirs, tempDir } from "#lib/testkit/temp-dir.testkit";
 import { loadBlockGuidance, withBlockGuidance } from "../block-guidance";
+import { sdkPromptTemplate } from "../prompt-template";
 
 afterAll(cleanupTempDirs);
 
@@ -23,10 +24,17 @@ function guidance(): string {
 	return text;
 }
 
-/** The SDK's own prompt for an empty project, with or without its rich block section. */
+/**
+ * The SDK's own prompt for an empty project, with or without its rich block section. The bundled
+ * template is passed explicitly: left out, the SDK would take a developer's own `SYSTEM.md` or
+ * `SYSTEM_TEMPLATE.md` (agent dir or project) instead.
+ */
 async function sdkPrompt(renderBlocks: boolean): Promise<string[]> {
+	const template = sdkPromptTemplate();
+	if (template === null) throw new Error("the SDK system prompt template could not be read");
 	const cwd = tempDir("omp-block-guidance-");
 	const built = await buildSystemPrompt({
+		systemPromptTemplate: template,
 		cwd,
 		renderBlocks,
 		contextFiles: [],

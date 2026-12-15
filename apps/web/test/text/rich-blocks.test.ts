@@ -78,6 +78,8 @@ const CORPUS = [
 	"- a\n  :::note\n  x\n  :::\n",
 	"> q\n:::note\nx\n:::",
 	"| a | b |\n|---|---|\n| 1 | 2 |\n:::note\nx\n:::",
+	// Blank-free text: each list, quote and table ends at its own opener, wherever the next one is.
+	"- a\n# h\n> q\nlazy\n- b\n:::note\nx\n:::\n> c\n:::tip\ny\n:::\n| a |\n|---|\n| 1 |\n:::caution\nz\n:::\n- d\n  :::warning\n  in item\n  :::\n- e",
 	// Alerts.
 	"> [!WARNING] Careful\n> body\nlazy\n\npara",
 	"> [!tip]\n> short",

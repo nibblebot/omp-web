@@ -842,36 +842,36 @@ function diffSectionHtml(section: DiffSection): string {
 }
 
 /**
- * Lines that open a directive and would otherwise continue the construct `src` starts with as a lazy
- * line: the source up to the first such line, or undefined when none does before the construct ends.
- * `maxIndent` is the deepest indent such a line may have (deeper belongs to a list item);
- * `blankEnds` stops at the first blank line (a quote or table), else at a blank line followed by an
- * unindented line that is not a list item (a list).
+ * A list, quote or table as the SDK's lexer reads it: marked's own rule finds the block, and
+ * when a line after its first opens a directive (`:::note`), which marked took as a lazy
+ * continuation line and the SDK's lexer as the start of a block, the rule reads the source again
+ * up to that line, dropping the inline work the first read queued. A list's opener must sit no
+ * deeper than its first marker (deeper belongs to an item); only the block's own lines are
+ * scanned, so a document costs one pass per block.
  */
-function beforeLazyOpener(src: string, maxIndent: number, blankEnds: boolean): string | undefined {
-	let pos = nextLine(src, lineEnd(src, 0));
-	let afterBlank = false;
-	while (pos < src.length) {
-		const end = lineEnd(src, pos);
-		const line = src.slice(pos, end);
-		if (line.trim() === "") {
-			if (blankEnds) return undefined;
-			afterBlank = true;
-		} else {
-			const indent = /^ */.exec(line)?.[0].length ?? 0;
-			if (indent <= maxIndent) {
-				const opener = OPENER.exec(line);
-				if (opener && directiveName(opener[2])) return src.slice(0, pos);
-				if (afterBlank && !/^ {0,3}(?:[*+-]|\d{1,9}[.)])(?:[ \t]|$)/.test(line)) return undefined;
-			}
-			afterBlank = false;
+function readBlock<T extends { raw: string }>(
+	tokenizer: Tokenizer,
+	src: string,
+	rule: (this: Tokenizer, src: string) => T | undefined,
+	list: boolean,
+): T | undefined {
+	const queued = tokenizer.lexer.inlineQueue.length;
+	const token = rule.call(tokenizer, src);
+	if (token === undefined || !token.raw.includes(":::")) return token;
+	const { raw } = token;
+	const maxIndent = list ? (/^ */.exec(raw)?.[0].length ?? 0) : 3;
+	for (let pos = nextLine(raw, lineEnd(raw, 0)); pos < raw.length;) {
+		const end = lineEnd(raw, pos);
+		const line = raw.slice(pos, end);
+		const opener = OPENER.exec(line);
+		if (opener && directiveName(opener[2]) && line.length - line.trimStart().length <= maxIndent) {
+			tokenizer.lexer.inlineQueue.length = queued;
+			return rule.call(tokenizer, raw.slice(0, pos));
 		}
-		pos = nextLine(src, end);
+		pos = nextLine(raw, end);
 	}
-	return undefined;
+	return token;
 }
-
-const LIST_START = /^( {0,3})(?:[*+-]|\d{1,9}[.)])(?:[ \t]|$)/;
 
 /** The web's markdown extension for rich blocks: `use` it on a `Marked` instance. */
 export const richBlocks: MarkedExtension = {
@@ -884,20 +884,13 @@ export const richBlocks: MarkedExtension = {
 	],
 	tokenizer: {
 		list(src) {
-			const start = LIST_START.exec(src);
-			if (start === null) return false;
-			const cut = beforeLazyOpener(src, start[1].length, false);
-			return cut === undefined ? false : Tokenizer.prototype.list.call(this, cut);
+			return readBlock(this, src, Tokenizer.prototype.list, true);
 		},
 		blockquote(src) {
-			if (!/^ {0,3}>/.test(src)) return false;
-			const cut = beforeLazyOpener(src, 3, true);
-			return cut === undefined ? false : Tokenizer.prototype.blockquote.call(this, cut);
+			return readBlock(this, src, Tokenizer.prototype.blockquote, false);
 		},
 		table(src) {
-			if (!src.slice(0, lineEnd(src, 0)).includes("|")) return false;
-			const cut = beforeLazyOpener(src, 3, true);
-			return cut === undefined ? false : Tokenizer.prototype.table.call(this, cut);
+			return readBlock(this, src, Tokenizer.prototype.table, false);
 		},
 	},
 	renderer: {

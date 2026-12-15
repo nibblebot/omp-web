@@ -14,7 +14,7 @@ const IF_TAG = /\{%-?\s*(if|endif)\b.*?-?%\}/g;
 let template: string | null | undefined;
 
 /** The SDK's bundled system prompt template, read once; null when it cannot be read. */
-function promptTemplate(): string | null {
+export function sdkPromptTemplate(): string | null {
 	if (template !== undefined) return template;
 	try {
 		const entry = Bun.resolveSync("@oh-my-pi/pi-coding-agent", import.meta.dir);
@@ -30,7 +30,7 @@ function promptTemplate(): string | null {
  * when the template has no such block (or it is never closed).
  */
 export function promptTemplateSection(open: string): string | null {
-	const source = promptTemplate();
+	const source = sdkPromptTemplate();
 	const start = source?.indexOf(open) ?? -1;
 	if (source == null || start < 0) return null;
 	let depth = 0;
