@@ -32,14 +32,7 @@ import {
 } from "#lib/wire/protocol";
 import { sameGithubWatch, slimGithubWatch } from "#lib/wire/github-watch";
 import { ReplayRing } from "#lib/wire/replay-ring";
-import {
-	sameAsyncFrame,
-	sameReplies,
-	sameToolLive,
-	slimAsyncFrame,
-	toolLiveOf,
-	toolReplies,
-} from "#lib/wire/tool-live";
+import { sameAsyncFrame, sameToolLive, slimAsyncFrame, toolLiveOf } from "#lib/wire/tool-live";
 import { extractText, scanImages } from "#lib/wire/tool-result";
 import { isRecord } from "#lib/wire/type-guards";
 import type { SessionEntry } from "./session-entry";
@@ -681,8 +674,6 @@ interface ToolProgress {
 	live: WireToolLive | undefined;
 	/** Last job frame sent (a backgrounded call's `details.async`); a partial without one keeps it. */
 	async: WireAsyncFrame | undefined;
-	/** Last `out://` reply list sent (bash and eval calls); a partial without one keeps it. */
-	replies: string[] | undefined;
 	/** Last Actions run watch sent (a `github` `run_watch` partial's `details.watch`); a partial without one keeps it. */
 	watch: WireGithubWatch | undefined;
 	/** Latest `details.trace` of a bash partial (the SDK's own snapshot object, never sent): the source of the shell visualization of a call still running. */
@@ -736,7 +727,6 @@ export function streamingPrimeFrames(
 			progress.images.length === 0 &&
 			progress.live === undefined &&
 			progress.async === undefined &&
-			progress.replies === undefined &&
 			progress.watch === undefined
 		)
 			continue;
@@ -751,7 +741,6 @@ export function streamingPrimeFrames(
 				...(progress.images.length > 0 ? { images: progress.images } : {}),
 				...(progress.live !== undefined ? { live: progress.live } : {}),
 				...(progress.async !== undefined ? { async: progress.async } : {}),
-				...(progress.replies !== undefined ? { replies: progress.replies } : {}),
 				...(progress.watch !== undefined ? { watch: progress.watch } : {}),
 			},
 		});
@@ -772,8 +761,7 @@ function sameImages(a: readonly ImageArg[], b: readonly ImageArg[]): boolean {
  * other way, nothing (null) when it changes nothing the card shows. An eval or
  * wait partial's live status (see `toolLiveOf`) rides along when it changed,
  * and so does the job frame of a backgrounded call (see `slimAsyncFrame`) and
- * the `out://` replies of a bash or eval call (see `toolReplies`) and the Actions
- * run watch of a `github` call (see `slimGithubWatch`);
+ * the Actions run watch of a `github` call (see `slimGithubWatch`);
  * an update with no other news then carries an empty append. A call returns
  * while its background job keeps reporting, so these updates arrive after
  * `tool_execution_end`; a job's terminal frame is its last, and ends its entry.
@@ -796,10 +784,6 @@ function toolUpdateFrame(
 	const job = slimAsyncFrame(event.partialResult?.details);
 	const asyncChanged =
 		job !== undefined && (sent?.resync === true || !sameAsyncFrame(job, sent?.async));
-	const partialReplies = toolReplies(event.partialResult?.details);
-	const repliesChanged =
-		partialReplies !== undefined &&
-		(sent?.resync === true || !sameReplies(partialReplies, sent?.replies));
 	const watch = slimGithubWatch(event.toolName, event.partialResult?.details);
 	const watchChanged =
 		watch !== undefined && (sent?.resync === true || !sameGithubWatch(watch, sent?.watch));
@@ -815,21 +799,13 @@ function toolUpdateFrame(
 			resync: false,
 			live: live ?? sent?.live,
 			async: job ?? sent?.async,
-			replies: partialReplies ?? sent?.replies,
 			watch: watch ?? sent?.watch,
 			trace:
 				event.toolName === "bash"
 					? (partialTrace(event.partialResult?.details) ?? sent?.trace)
 					: undefined,
 		});
-	if (
-		output === previous &&
-		images === undefined &&
-		!liveChanged &&
-		!asyncChanged &&
-		!repliesChanged &&
-		!watchChanged
-	)
+	if (output === previous && images === undefined && !liveChanged && !asyncChanged && !watchChanged)
 		return null;
 	const metaOnly = output === previous && images === undefined;
 	const appended =
@@ -848,7 +824,6 @@ function toolUpdateFrame(
 		...(images !== undefined ? { images } : {}),
 		...(liveChanged ? { live } : {}),
 		...(asyncChanged ? { async: job } : {}),
-		...(repliesChanged ? { replies: partialReplies } : {}),
 		...(watchChanged ? { watch } : {}),
 	};
 }
@@ -866,9 +841,8 @@ function toolUpdateFrame(
  * - `tool_execution_update` is the appended output (WireToolExecutionUpdate);
  *   the SDK repeats the whole output and args in each. An eval or wait partial's
  *   `details` never ship whole: only their slim `live` status (lib/wire/tool-live.ts),
- *   and only when it changed; a bash or eval call's `details.replies` ride along whole when they
- *   changed, and a `github` run watch's `details.watch` rides along bounded (lib/wire/github-watch.ts)
- *   when it changed. A backgrounded bash, eval or task call keeps sending
+ *   and only when it changed, and a `github` run watch's `details.watch` rides along bounded
+ *   (lib/wire/github-watch.ts) when it changed. A backgrounded bash, eval or task call keeps sending
  *   updates after `tool_execution_end`; each carries the job's `async` frame
  *   (state, exit code) when that changed, the last one ending the call's entry.
  * - Tool-result `message_start`/`message_end` are dropped: `tool_execution_end`
@@ -877,7 +851,7 @@ function toolUpdateFrame(
  *   shell execution trace (up to MBs, read on demand through `getShellVisualization`),
  *   and gains the marker `details.shellTrace: true` in its place (only when a trace
  *   was there; history frames and subagent pages carry it the same way); the other
- *   details (exit code, replies, async frame) stay. A bash or eval result's nested
+ *   details (exit code, async frame) stay. A bash or eval result's nested
  *   `details.toolCommands` and `details.changes` are bounded per dispatch (see
  *   `withoutNestedToolDetails`): each inner keeps what its card renders, a github
  *   run watch takes the `slimGithubWatch` cut, and the list follows the history

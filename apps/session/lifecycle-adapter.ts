@@ -5,7 +5,7 @@ import { bracketSessionChange } from "./autonomy-adapter";
 import { dropHeldQueue } from "./queue-hold";
 import { exitPlanMode } from "./review-plan";
 import type { SessionEntry } from "./session-entry";
-import { startConversationFromConfig } from "./model-role-pin";
+import { startConversationFromConfig } from "./conversation-start";
 import { notifyEvent } from "./client-delivery";
 import { holdWebDefaults } from "./default-pins";
 import { clearSubagents } from "./subagent-mirror";

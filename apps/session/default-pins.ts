@@ -3,15 +3,11 @@ import { DEFAULT_PINNED_SETTINGS } from "#lib/sdk-settings/settings-model";
 
 /**
  * Rows the SDK turns on only in its interactive TUI while no layer sets them, which the web draws
- * like the TUI does, so a session process holds their registry defaults (both `true`) as soft pins:
- * - `out.enabled`: unset, `out://` replies follow the `tuiTranscript` session option
- *   (`outRepliesActive`, internal-urls/out-protocol.ts). `tuiTranscript` stays off on purpose: it
- *   would also turn on the Mermaid, SVG and graph prompt hints. Subagents read the same pin through
- *   their settings overlay, but the SDK still refuses their `out://` writes (`taskDepth > 0`), so
- *   their replies stay with their result.
- * - `tools.intentTracing`: unset, tool-call intents follow `isInteractiveHost()`
- *   (`intentTracingActive`, sdk.ts), which is false in omp-session; the web shows intents in the
- *   working label and tool cards, and a subagent inherits the pin through its settings overlay.
+ * like the TUI does, so a session process holds their registry defaults (`true`) as soft pins
+ * (`DEFAULT_PINNED_SETTINGS`): `tools.intentTracing`. Unset, tool-call intents follow
+ * `isInteractiveHost()` (`intentTracingActive`, sdk.ts), which is false in omp-session; the web shows
+ * intents in the working label and tool cards, and a subagent inherits the pin through its settings
+ * overlay.
  *
  * A soft pin is a runtime override of the registry default that holds only while no layer configures
  * the row. It never writes config.yml; a global write or unset of the row and a disk reload that

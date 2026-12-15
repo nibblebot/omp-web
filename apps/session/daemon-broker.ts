@@ -5,7 +5,10 @@ import {
 	getKnownRoleIds,
 	getRoleInfo,
 } from "@oh-my-pi/pi-coding-agent/config/model-roles";
-import { getModelPresetNames } from "@oh-my-pi/pi-coding-agent/config/model-presets";
+import {
+	findActiveModelPreset,
+	getModelPresetNames,
+} from "@oh-my-pi/pi-coding-agent/config/model-presets";
 import { resolveModelRoleValue } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
 import { cfgModelRoleStorage } from "@oh-my-pi/pi-coding-agent/config/model-settings";
 import {
@@ -40,7 +43,6 @@ import { planReviewWaiting } from "./review-plan";
 import { buildSamplingState } from "./sampling";
 import type { SessionEntry } from "./session-entry";
 import { webSessionStats } from "./session-stats";
-import { activeModelPreset } from "./model-role-pin";
 import { broadcast, broadcastTo } from "./client-delivery";
 import { openDialogIds } from "./ui-context";
 
@@ -266,7 +268,7 @@ export function createDaemonBroker(deps: DaemonBrokerDeps): DaemonBroker {
 			thinkingSelectors: session.getAvailableEffortSelectors(),
 			modelPresets:
 				presetNames.length > 0
-					? { names: presetNames, active: activeModelPreset(session.settings) }
+					? { names: presetNames, active: findActiveModelPreset(session.settings) }
 					: undefined,
 			taskModel: taskModel || undefined,
 			isStreaming: session.isStreaming,

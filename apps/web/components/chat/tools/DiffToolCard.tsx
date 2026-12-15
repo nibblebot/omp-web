@@ -3,8 +3,9 @@ import type { DiffRow } from "../../../text/diff";
 import {
 	capDiffSections,
 	cheapEditStats,
-	editInputPaths,
+	editMove,
 	editPreview,
+	editTarget,
 	highlightDiffRows,
 	magicEditSections,
 	type DiffFile,
@@ -49,8 +50,11 @@ const DiffFileRows: Component<{ file: DiffFile }> = (props) => {
 	);
 };
 
-/** The diff, capped like every other tool body: `toolRowCap()` rows (across files) until Ctrl+O. */
-const DiffBody: Component<{ item: ToolItem; preview: EditPreview }> = (props) => {
+/**
+ * The diff, capped like every other tool body: `toolRowCap()` rows (across files) until Ctrl+O.
+ * A move without a diff renamed the file and kept its content.
+ */
+const DiffBody: Component<{ item: ToolItem; preview: EditPreview; moved: boolean }> = (props) => {
 	const limit = () => (toolExpanded(props.item) ? Number.POSITIVE_INFINITY : toolRowCap());
 	const sections = createMemo(() => capDiffSections(props.preview.sections, limit()));
 	const hidden = () =>
@@ -58,7 +62,9 @@ const DiffBody: Component<{ item: ToolItem; preview: EditPreview }> = (props) =>
 	return (
 		<Show
 			when={props.preview.rows.length > 0}
-			fallback={<div class="diff-pending">no changes</div>}
+			fallback={
+				<div class="diff-pending">{props.moved ? "moved, content unchanged" : "no changes"}</div>
+			}
 		>
 			<div class="diff-view">
 				<For each={sections()}>{(file) => <DiffFileRows file={file} />}</For>
@@ -93,11 +99,13 @@ const MagicBody: Component<{ sections: MagicEditSection[] }> = (props) => (
 /**
  * The card's body, mounted only once the card opens, so a closed card never runs the line diff.
  * `headerPreview` is the preview the header already computed when it could not use cheap stats
- * (undefined when it did not), so the diff is never computed twice.
+ * (undefined when it did not), so the diff is never computed twice. `moved`: the call moved or
+ * renamed its file.
  */
 const DiffCardBody: Component<{
 	item: ToolItem;
 	headerPreview: () => EditPreview | null | undefined;
+	moved: boolean;
 }> = (props) => {
 	const preview = createMemo(() => {
 		const shared = props.headerPreview();
@@ -114,7 +122,9 @@ const DiffCardBody: Component<{
 			<Match when={props.item.status === "error"}>
 				<CollapsibleOutput item={props.item} output={props.item.output} />
 			</Match>
-			<Match when={preview()}>{(p) => <DiffBody item={props.item} preview={p()} />}</Match>
+			<Match when={preview()}>
+				{(p) => <DiffBody item={props.item} preview={p()} moved={props.moved} />}
+			</Match>
 			<Match when={magic().length > 0}>
 				<MagicBody sections={magic()} />
 			</Match>
@@ -129,6 +139,8 @@ const DiffCardBody: Component<{
  * edit, write, apply_patch, patch, hashline: a `+n −m path` summary that
  * expands to the diff. Never raw args: with no renderable diff yet it shows a
  * neutral placeholder (streaming) or the tool's text output (settled, errors).
+ * A moved or renamed file reads `from → to`, as the TUI heads it; a plain move
+ * (a bash or eval run's `mv`) has no line counts.
  */
 export const DiffToolCard: Component<{ item: ToolItem }> = (props) => {
 	// The header gets its numbers from `cheapEditStats` and falls back to the full
@@ -143,23 +155,21 @@ export const DiffToolCard: Component<{ item: ToolItem }> = (props) => {
 			: undefined,
 	);
 	const stats = () => cheap() ?? headerPreview();
-	const target = () => {
+	const move = createMemo(() => editMove(props.item.args, props.item.details));
+	const counts = () => {
 		const p = stats();
-		if (p) return p.files > 1 ? `${p.files} files` : (p.path ?? undefined);
-		// Nothing to diff yet (a sloppy or apply_patch call still running): the files its payload opens.
-		const paths = editInputPaths(props.item.args);
-		return paths.length > 1 ? `${paths.length} files` : paths[0];
+		return p && move() && p.added === 0 && p.removed === 0 ? undefined : p;
 	};
 	return (
 		<ToolCardShell
 			item={props.item}
 			name={props.item.name}
-			arg={target()}
+			arg={editTarget(props.item.args, stats(), move())}
 			status={props.item.status}
 			class="diff-tool"
 			collapsible
 			meta={
-				<Show when={stats()}>
+				<Show when={counts()}>
 					{(p) => (
 						<span class="diff-stats">
 							<span class="diff-add">+{p().added}</span>{" "}
@@ -169,7 +179,7 @@ export const DiffToolCard: Component<{ item: ToolItem }> = (props) => {
 				</Show>
 			}
 		>
-			<DiffCardBody item={props.item} headerPreview={headerPreview} />
+			<DiffCardBody item={props.item} headerPreview={headerPreview} moved={move() !== undefined} />
 		</ToolCardShell>
 	);
 };

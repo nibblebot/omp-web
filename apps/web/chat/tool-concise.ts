@@ -2,7 +2,7 @@
  * `display.toolActivity: concise`: the TUI's one status row per tool call, which
  * unfolds into the call's full card. The row is the Agent Hub's recent-activity
  * format (`toolCallSummary` in modes/view-model/overlays/agent-activity.ts and
- * `conciseActivityLine` in ui/transcript/tool-block.tsx, SDK 19.6.0): when the
+ * `conciseActivityLine` in ui/transcript/tool-block.tsx, SDK 19.6.1): when the
  * call was made, its status, the tool and its intent (else a short argument
  * summary), then how long it ran. Pure, so the rules test without a DOM.
  */

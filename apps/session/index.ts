@@ -130,7 +130,8 @@ import { settingWriteReloadsHistory, transcriptHistoryFrames } from "./transcrip
 import { startScheduledPrompts } from "./schedule-secrets-methods";
 import { initSdkTuiGlobals } from "./sdk-tui-globals";
 import { initSettings } from "./settings-boot";
-import { pinModelRoles } from "./model-role-pin";
+import { registerBootSettings } from "./conversation-start";
+import { holdRetiredSpeechSuccessors } from "./retired-speech-roles";
 import { pinWebDefaults } from "./default-pins";
 
 // omp-session owns its process, like the omp CLI: since pi-utils 18.15.0 an embedding host
@@ -176,9 +177,11 @@ const authStorage = await discoverAuthStorage(agentDir);
 // Settings come first: the registry reads `disabledProviders` while it loads.
 const settings = await initSettings({ cwd: config.cwd, agentDir });
 const modelRegistry = new ModelRegistry(authStorage, undefined, { settings });
-// This session keeps the model roles it starts with when another session writes config.yml.
-pinModelRoles(settings);
-// The web draws out:// replies and tool-call intents, so both stay on until config.yml says otherwise.
+// A new conversation in this process starts on config's preset, model and thinking, like a new process.
+registerBootSettings(settings);
+// Presets saved before the SDK renamed its local speech models keep the successors (SDK 19.6.1 gap).
+holdRetiredSpeechSuccessors(settings);
+// The web draws tool-call intents, so they stay on until config.yml says otherwise.
 pinWebDefaults(settings);
 
 /** Set once the boot session's provider/model/auth resolution completes (R8). */

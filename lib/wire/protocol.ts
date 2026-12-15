@@ -58,16 +58,17 @@ export interface ModelPresetDetail {
 	name: string;
 	/** Layer owning the effective preset; only "global" can be deleted or overwritten from the web. */
 	source: ModelPresetSource;
-	/** role -> "provider/id" or "provider/id:level"; {} when invalid. */
+	/** role -> "provider/id" or "provider/id:level", leaving out roles the preset unsets; {} when invalid. */
 	modelRoles: Record<string, string>;
 	defaultThinkingLevel?: string;
 	/** Parse error for a malformed hand-edited preset; absent when valid. */
 	invalid?: string;
 }
 
-/** `getModelPresets` answer: sorted names, the active (matching) preset, and per-preset details. */
+/** `getModelPresets` answer: sorted names, the active preset, and per-preset details. */
 export interface ModelPresetsAnswer {
 	names: string[];
+	/** Preset the session is on; absent when it is on none, holds unsaved edits to it, or it is gone. */
 	active?: string;
 	presets: ModelPresetDetail[];
 }
@@ -92,7 +93,7 @@ export interface ModelRoleCatalogEntry {
 	id?: string;
 	/** Explicit thinking selector baked into the role value (`provider/model:level`); absent = inherit. */
 	thinkingLevel?: string;
-	/** Role value exactly as configured (what a preset stores and matches against); present
+	/** Role value exactly as configured (what a preset stores); present
 	 * whenever the role is configured, even when it resolves to no available model. */
 	value?: string;
 	/** Persisted layer owning the effective assignment. */
@@ -129,7 +130,7 @@ export interface WebSessionState {
 	autoThinking?: boolean;
 	/** `session.getAvailableEffortSelectors()` for the active model, in SDK order. Empty or absent = no thinking dial. */
 	thinkingSelectors?: string[];
-	/** Saved model presets; absent when none exist. `active` names the preset matching the live roles. */
+	/** Saved model presets; absent when none exist. `active` as in `ModelPresetsAnswer`. */
 	modelPresets?: { names: string[]; active?: string };
 	/** Effective Task subagent model `provider/id`; absent when Task inherits the session model. */
 	taskModel?: string;
@@ -1773,13 +1774,6 @@ export interface WireToolExecutionUpdate {
 	 * the job's state carries `output: ""` with `append`. A late joiner is primed with the last one sent.
 	 */
 	async?: WireAsyncFrame;
-	/**
-	 * The `out://` replies of a bash or eval call so far (`details.replies`, oldest first):
-	 * text the call wrote to the user, shown as prose after its card. Always the whole list,
-	 * replacing the card's; omitted while unchanged. An update whose only news is a new reply
-	 * carries `output: ""` with `append`. A late joiner is primed with the last one sent.
-	 */
-	replies?: string[];
 	/**
 	 * The Actions run watch of a `github` call so far (`details.watch` of a `run_watch` partial,
 	 * see `WireGithubWatch`): the run's jobs and their steps. Always the whole snapshot, replacing

@@ -9,6 +9,10 @@ import type { ConfiguredThinkingLevel } from "@oh-my-pi/pi-coding-agent/utils/re
 import { getAvailableThemesWithPaths, type Settings } from "@oh-my-pi/pi-coding-agent";
 import { MODEL_ROLE_IDS } from "@oh-my-pi/pi-coding-agent/config/model-roles";
 import { cfgModelRoleStorage, cfgModelTags } from "@oh-my-pi/pi-coding-agent/config/model-settings";
+import {
+	editSessionModelRole,
+	sessionModelPresetInEffect,
+} from "@oh-my-pi/pi-coding-agent/config/model-presets";
 import { supportedModelSpeeds } from "@oh-my-pi/pi-coding-agent/config/service-tier";
 import {
 	disabledProviderIds,
@@ -46,7 +50,7 @@ import type { CollabSession, Images } from "./collab-session";
 import { hasQueuedCompaction, removeQueuedCommand } from "./command-queue";
 import { holdsFollowUps, queuedCompactionCommand } from "./queued-compaction";
 import type { DaemonBroker } from "./daemon-broker";
-import { repinModelRole, startConversationFromConfig } from "./model-role-pin";
+import { startConversationFromConfig } from "./conversation-start";
 import { listLoginProviders, signOutLogins } from "./login";
 import { parseSwitchLevel } from "./model-switch-levels";
 import { holdWebDefaults } from "./default-pins";
@@ -862,8 +866,10 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 		// Model-roles picker (TUI model-hub parity). All three are mutations:
 		// none sit in READ_ONLY_METHODS (the post-mutation broadcast refreshes state,
 		// incl. the catalog) and, like setModel, none are readiness-gated or
-		// transcript reloads. Persistence scope follows `modelRoleStorage`;
-		// a changed role applies live only when it is the session's active role.
+		// transcript reloads. Persistence scope follows `modelRoleStorage`, except
+		// that a session on a model preset keeps role edits to itself until the
+		// preset is saved, as in the TUI model hub. A changed role applies live
+		// only when it is the session's active role.
 		setModelRole: async (entry, a) => {
 			const { session } = entry;
 			const role = String(a[0] ?? "");
@@ -903,29 +909,31 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 			if (!model) throw new Error(`Model not found: ${provider}/${modelId}`);
 			const settings = session.settings;
 			const targetScope = cfgModelRoleStorage.get(settings) === "project" ? "project" : "global";
-			const selector = `${model.provider}/${model.id}`;
+			const modelRoleValue = formatModelSelectorValue(`${model.provider}/${model.id}`, level);
 			if (role === "default") {
+				const onPreset = sessionModelPresetInEffect(settings) !== undefined;
 				const { switched } = await session.setModel(model, "default", {
 					thinkingLevel: level,
-					persist: targetScope === "global",
+					persist: !onPreset && targetScope === "global",
 				});
 				if (!switched) return { role, provider: model.provider, id: model.id };
-				if (targetScope === "project") {
-					settings.setProjectModelRole("default", formatModelSelectorValue(selector, level));
+				if (onPreset) {
+					editSessionModelRole(settings, session, role, modelRoleValue);
+				} else if (targetScope === "project") {
+					settings.setProjectModelRole("default", modelRoleValue);
 				}
-				repinModelRole(settings, role);
 				// setModel bakes `level` into the persisted role value but keeps the
 				// live effort; apply it like the TUI model hub's onAssign does.
 				if (level !== undefined) session.setThinkingLevel(level);
 				return { role, provider: model.provider, id: model.id };
 			}
-			const modelRoleValue = formatModelSelectorValue(selector, level);
-			if (targetScope === "project") {
-				settings.setProjectModelRole(role, modelRoleValue);
-			} else {
-				settings.setModelRole(role, modelRoleValue);
+			if (!editSessionModelRole(settings, session, role, modelRoleValue)) {
+				if (targetScope === "project") {
+					settings.setProjectModelRole(role, modelRoleValue);
+				} else {
+					settings.setModelRole(role, modelRoleValue);
+				}
 			}
-			repinModelRole(settings, role);
 			// Apply live when the changed role is the session's active role.
 			if (activeRoleOf(session) === role) {
 				const resolved = resolveRoleModelFull(
@@ -954,15 +962,17 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 			// Capture the active role before clearing, since an unassigned role drops
 			// out of the cycle entirely, so the post-clear cycle can't name it.
 			const wasActive = activeRoleOf(session) === role;
-			if (targetScope === "project") {
-				settings.clearProjectModelRole(role);
-			} else {
-				settings.setModelRole(role, undefined);
+			// On a model preset the role is unset for this session alone.
+			if (!editSessionModelRole(settings, session, role, undefined)) {
+				if (targetScope === "project") {
+					settings.clearProjectModelRole(role);
+				} else {
+					settings.setModelRole(role, undefined);
+				}
 			}
-			repinModelRole(settings, role);
 			if (!wasActive) return { role };
-			// The cleared role re-resolves from the newly exposed persisted
-			// layer; apply the effective value live when one resolves.
+			// The cleared role re-resolves from the newly exposed persisted layer
+			// (on a preset it stays unset); apply the effective value live when one resolves.
 			// applyRoleModel switches without persisting and then applies the
 			// role's explicit thinking, which a bare setModel never does live.
 			const resolved = resolveRoleModelFull(

@@ -1,11 +1,13 @@
 /**
  * The diff card through the real `ToolCard` dispatch, rendered with solid's SSR runtime: an
  * `edit.mode: magic` call shows its described changes as Markdown through the sanitized renderer
- * while the apply model writes the patches, and the result's diff takes over once it arrives.
+ * while the apply model writes the patches, and the result's diff takes over once it arrives. A
+ * renamed file's card reads `from → to`.
  */
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
+import { renameEditToolItem } from "../../../design-system/fixtures/tools";
 import { ToolCard } from "../../components/chat/tools/ToolCard";
 import { Markdown } from "../../components/ui/Markdown";
 import { setState, state, type ToolItem } from "../../state";
@@ -117,5 +119,16 @@ describe("DiffToolCard magic edit", () => {
 		);
 		expect(html).toContain("not applied: no match");
 		expect(html).not.toContain("magic-view");
+	});
+});
+
+describe("DiffToolCard move", () => {
+	test("an edit that renamed its file heads the card from → to and shows its diff", () => {
+		const html = render(renameEditToolItem);
+		expect(html).toContain("apps/web/store/toasts.ts → apps/web/store/notices.ts");
+		expect(html).toContain("diff-stats");
+		// The diff lines may be syntax-highlighted (once hljs has loaded): compare their text.
+		expect(html.replace(/<[^>]+>/g, "")).toContain("export const NOTICE_DISMISS_MS = 4000;");
+		expect(html).not.toContain("content unchanged");
 	});
 });

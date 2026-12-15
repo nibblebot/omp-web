@@ -6,8 +6,10 @@ import {
 	hashlineEditToolItem,
 	longWriteToolItem,
 	malformedEditToolItem,
+	moveEditToolItem,
 	multiEditToolItem,
 	multiFilePatchToolItem,
+	renameEditToolItem,
 	runningEditToolItem,
 	runningMagicEditToolItem,
 	runningSloppyEditToolItem,
@@ -68,5 +70,15 @@ export default defineStory({
 			render: () => <DiffToolCard item={multiFilePatchToolItem} />,
 		},
 		{ name: "Write, 60 lines", render: () => <DiffToolCard item={longWriteToolItem} /> },
+		{
+			name: "Move from a bash or eval run (from → to, content unchanged)",
+			seed: { toolsExpanded: true },
+			render: () => <DiffToolCard item={moveEditToolItem} />,
+		},
+		{
+			name: "Rename with changes (apply_patch Move to)",
+			seed: { toolsExpanded: true },
+			render: () => <DiffToolCard item={renameEditToolItem} />,
+		},
 	],
 });

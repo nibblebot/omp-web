@@ -24,7 +24,7 @@ import { resolveRoleModelFull } from "@oh-my-pi/pi-coding-agent/session/role-mod
  *
  * Pure domain helpers + thin SDK execution wrappers. No wire imports: this
  * module never touches lib/wire, apps/session/methods.ts, or client delivery.
- * It reuses the installed SDK 19.6.0 behavior (the compaction registry's
+ * It reuses the installed SDK 19.6.1 behavior (the compaction registry's
  * `/compact` mode grammar, CompactOptions, shake types, the completed-method
  * presentation, wire-vision gate) instead of reimplementing it.
  */

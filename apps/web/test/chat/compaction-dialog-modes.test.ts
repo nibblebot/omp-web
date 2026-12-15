@@ -1,5 +1,5 @@
 /**
- * SDK 19.4.x-19.6.0 `/compact` modes: the Compact dialog lists all seven, keeps
+ * SDK 19.4.x-19.6.1 `/compact` modes: the Compact dialog lists all seven, keeps
  * focus text only for modes whose grammar accepts it (spotlight and smolscan
  * use it as a query; snapcompact and shake reject it), and says that spotlight
  * and shake trim in place without writing a compaction marker. The session's

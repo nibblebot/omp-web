@@ -115,7 +115,7 @@ describe("bounded worker transcript pages", () => {
 		const trace = { id: "run", events: "t".repeat(1024 * 1024) };
 		const path = await transcript([
 			message("first", "before"),
-			bashResult("bash", "huge", { exitCode: 0, replies: ["out://1"], trace }),
+			bashResult("bash", "huge", { exitCode: 0, trace }),
 			message("last", "after"),
 			"",
 		]);
@@ -127,9 +127,7 @@ describe("bounded worker transcript pages", () => {
 		expect(second.fromByte).toBe(first.nextByte);
 		expect(second.nextByte).toBeGreaterThan(first.nextByte + 1024 * 1024);
 		expect(second.hasMore).toBe(true);
-		expect(second.messages.map(detailsOf)).toEqual([
-			{ exitCode: 0, replies: ["out://1"], shellTrace: true },
-		]);
+		expect(second.messages.map(detailsOf)).toEqual([{ exitCode: 0, shellTrace: true }]);
 		expect(JSON.stringify(second.entries)).not.toContain("tttt");
 		const third = await readSubagentTranscript(path, second.nextByte, 256 * 1024);
 		expect(third.entries.map((entry) => entry.id)).toEqual(["last"]);

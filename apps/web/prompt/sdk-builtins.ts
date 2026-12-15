@@ -158,8 +158,8 @@ export const SDK_BUILTINS: readonly SdkBuiltin[] = [
 	{
 		name: "modelpreset",
 		description: "Manage model presets",
-		hint: "[list|save|switch|delete] [name]",
-		subcommands: ["list", "save", "switch", "delete"],
+		hint: "[list|save|switch|clear|delete] [name]",
+		subcommands: ["list", "save", "switch", "clear", "delete"],
 		sdkHandled: true,
 	},
 	{

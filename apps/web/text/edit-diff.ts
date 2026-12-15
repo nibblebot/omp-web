@@ -96,6 +96,48 @@ function editPath(r: Record_ | null, d: Record_ | null): string | null {
 	return editInputPaths(r)[0] ?? null;
 }
 
+function stringOf(value: unknown): string | undefined {
+	return typeof value === "string" ? value : undefined;
+}
+
+/** A file an edit call moved or renamed. */
+export interface EditMove {
+	from: string;
+	to: string;
+}
+
+/**
+ * The file an edit call moved or renamed, read the way the TUI's edit card reads it: the
+ * destination from the `rename` arg (a bash or eval run's move card, a patch-mode entry), else the
+ * result's `move`; the source from the result's `sourcePath`, else the `path` arg. Undefined for a
+ * call that leaves its file where it was.
+ */
+export function editMove(args: unknown, details?: unknown): EditMove | undefined {
+	const r = asRecord(args);
+	const d = asRecord(details);
+	const edits = r?.edits;
+	const entry = Array.isArray(edits) ? asRecord(edits[0]) : null;
+	const to = stringOf(r?.rename) ?? stringOf(entry?.rename) ?? stringOf(d?.move);
+	const from = stringOf(d?.sourcePath) ?? stringOf(r?.path);
+	return to !== undefined && from !== undefined ? { from, to } : undefined;
+}
+
+/**
+ * The diff card's header target: `from → to` (the TUI's arrow) for a moved or renamed file,
+ * `N files` for a change spanning several, else its file. With no stats yet (a sloppy or
+ * apply_patch call still streaming), the files its payload opens.
+ */
+export function editTarget(
+	args: unknown,
+	stats: EditStats | null | undefined,
+	move: EditMove | undefined,
+): string | undefined {
+	if (move) return `${move.from} → ${move.to}`;
+	if (stats) return stats.files > 1 ? `${stats.files} files` : (stats.path ?? undefined);
+	const paths = editInputPaths(args);
+	return paths.length > 1 ? `${paths.length} files` : paths[0];
+}
+
 /** Compact hashline/patch diff rows: `+12|text`, `-12|text`, ` 12|text`; elisions are skipped. */
 const COMPACT_LINE = /^([+ -])\s*\d+\|(.*)$/;
 

@@ -102,7 +102,7 @@ sequenceDiagram
   E->>S: command on browser/connId
   S->>M: prompt
   M-->>S: streamed tokens, tool calls
-  S->>E: event frames (message_update deltas, a bash call's command head or an ask call's html head while the model writes it, tool_execution_update appends, live eval/wait status, `out://` replies, GitHub Actions watch snapshots, advisor catch-up start/end markers and background-job state), job_widgets snapshots (at most 1/s while a job runs), and for a /btw side question `btw_record` (its saved record when it opens, settles or has its steering prompt sent) with `ephemeral_delta` text that names the record, so every tab follows the transcript note
+  S->>E: event frames (message_update deltas, a bash call's command head or an ask call's html head while the model writes it, tool_execution_update appends, live eval/wait status, GitHub Actions watch snapshots, advisor catch-up start/end markers and background-job state), job_widgets snapshots (at most 1/s while a job runs), and for a /btw side question `btw_record` (its saved record when it opens, settles or has its steering prompt sent) with `ephemeral_delta` text that names the record, so every tab follows the transcript note
 
   E-->>B: seq-numbered frames (ringed for after resume)
   S->>E: call_result (id)

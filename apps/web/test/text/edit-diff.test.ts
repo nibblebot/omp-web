@@ -3,7 +3,9 @@ import {
 	capDiffSections,
 	cheapEditStats,
 	editInputPaths,
+	editMove,
 	editPreview,
+	editTarget,
 	highlightDiffRows,
 	magicEditSections,
 } from "../../text/edit-diff";
@@ -205,6 +207,66 @@ describe("editInputPaths", () => {
 		expect(editPreview("edit", { input }, { diff: "+1|new", path: "src/renamed.ts" })?.path).toBe(
 			"src/renamed.ts",
 		);
+	});
+});
+
+describe("editMove and editTarget", () => {
+	test("a bash or eval run's move card reads from → to, with no rows to diff", () => {
+		// The SDK's `moveCard` (tools/file-changes.ts): an edit dispatch that renamed the file unchanged.
+		const args = { path: "/repo/a.ts", rename: "/repo/lib/a.ts" };
+		const details = {
+			diff: "",
+			path: "/repo/lib/a.ts",
+			sourcePath: "/repo/a.ts",
+			move: "/repo/lib/a.ts",
+		};
+		const move = editMove(args, details);
+		expect(move).toEqual({ from: "/repo/a.ts", to: "/repo/lib/a.ts" });
+		expect(editTarget(args, cheapEditStats("edit", args, details), move)).toBe(
+			"/repo/a.ts → /repo/lib/a.ts",
+		);
+		expect(editPreview("edit", args, details)?.rows).toEqual([]);
+	});
+
+	test("the edit tool's own rename reads its source from the result, not the payload's files", () => {
+		const input = [
+			"*** Begin Patch",
+			"*** Update File: src/a.ts",
+			"*** Move to: src/b.ts",
+			"@@",
+			"-old",
+			"+new",
+			"*** End Patch",
+		].join("\n");
+		const details = {
+			diff: "-1|old\n+1|new",
+			path: "src/b.ts",
+			sourcePath: "src/a.ts",
+			move: "src/b.ts",
+		};
+		const move = editMove({ input }, details);
+		expect(move).toEqual({ from: "src/a.ts", to: "src/b.ts" });
+		expect(editTarget({ input }, cheapEditStats("edit", { input }, details), move)).toBe(
+			"src/a.ts → src/b.ts",
+		);
+	});
+
+	test("a patch-mode entry's rename names the destination before the result arrives", () => {
+		const args = { path: "src/a.ts", edits: [{ op: "update", rename: "src/b.ts" }] };
+		const move = editMove(args);
+		expect(move).toEqual({ from: "src/a.ts", to: "src/b.ts" });
+		expect(editTarget(args, undefined, move)).toBe("src/a.ts → src/b.ts");
+	});
+
+	test("a call that keeps its file heads the card with its file, its file count, or its payload's files", () => {
+		const args = { path: "a.ts", old_string: "x", new_string: "y" };
+		expect(editMove(args, { diff: "-1|x\n+1|y", path: "a.ts" })).toBeUndefined();
+		const stats = { path: "a.ts", files: 1, added: 1, removed: 1 };
+		expect(editTarget(args, stats, undefined)).toBe("a.ts");
+		expect(editTarget(args, { ...stats, files: 3 }, undefined)).toBe("3 files");
+		const sloppy = "@@:open a.ts\n@@:find\nx\n@@:rep\ny\n@@:open b.ts\n@@:find\nx\n@@:rep\ny";
+		expect(editTarget({ input: sloppy }, undefined, undefined)).toBe("2 files");
+		expect(editTarget({ input: "@@:open a.ts" }, undefined, undefined)).toBe("a.ts");
 	});
 });
 

@@ -9,6 +9,10 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Settings } from "@oh-my-pi/pi-coding-agent";
 import { cfgModelRoleStorage, cfgModelTags } from "@oh-my-pi/pi-coding-agent/config/model-settings";
+import {
+	defaultSessionModelPreset,
+	findActiveModelPreset,
+} from "@oh-my-pi/pi-coding-agent/config/model-presets";
 import { conversationRows } from "@oh-my-pi/pi-coding-agent/modes/view-model/overlays/conversation-rows";
 import { setCompactionPresentation } from "@oh-my-pi/pi-coding-agent/session/compaction/presentation";
 import { sessionConversationTree } from "@oh-my-pi/pi-coding-agent/session/conversation-tree";
@@ -659,6 +663,109 @@ modelPresets:
 		expect(answer.presets).toEqual([
 			{ name: "live", source: "runtime", modelRoles: { default: "r/one" } },
 		]);
+	});
+});
+
+const PRESET_CONFIG = `defaultThinkingLevel: high
+modelRoles:
+  default: a/one
+  smol: a/small
+  slow: a/slow
+modelPresets:
+  fast:
+    modelRoles:
+      default: b/two
+      smol: b/small
+    defaultThinkingLevel: low
+`;
+const CONFIG_ROLES = { default: "a/one", smol: "a/small", slow: "a/slow" };
+const PRESET_MODELS = ["a/one", "a/small", "a/slow", "b/two", "b/small"].map((selector) => {
+	const [provider, id] = selector.split("/");
+	return { provider, id, name: id };
+});
+
+/** Two session processes sharing one config.yml. */
+async function presetProcesses() {
+	const dir = tempDir("omp-presets-live-");
+	writeFileSync(join(dir, "config.yml"), PRESET_CONFIG);
+	const load = () => Settings.loadIsolated({ agentDir: dir, cwd: dir });
+	return { settings: await load(), other: await load(), load };
+}
+
+/** A session on `settings` holding the preset switch and role-edit contracts it is driven through. */
+function presetEntry(settings: Settings) {
+	const live: { model?: StubModel; thinking?: string; persisted: unknown[] } = { persisted: [] };
+	const session = {
+		settings,
+		get model() {
+			return live.model;
+		},
+		scopedModels: [],
+		scopedModelsFromSettings: false,
+		getAvailableModels: () => PRESET_MODELS,
+		getRoleModelCycle: () => undefined,
+		modelRegistry: { hasConfiguredAuth: () => true, hasConcreteAuth: () => true },
+		setModelPreset: (preset: Settings["sessionModelPreset"]) =>
+			settings.setSessionModelPreset(preset),
+		setModel: async (model: StubModel, _role: string, options?: { persist?: boolean }) => {
+			live.model = model;
+			live.persisted.push(options?.persist);
+			return { switched: true };
+		},
+		setThinkingLevel: (level: string) => {
+			live.thinking = level;
+		},
+	};
+	return { entry: { session } as unknown as SessionEntry, live };
+}
+
+describe("model presets on a running session", () => {
+	test("applying a preset switches this session and new sessions, never another running one", async () => {
+		const { settings, other } = await presetProcesses();
+		const { entry, live } = presetEntry(settings);
+
+		expect(await methodsTable().applyModelPreset!(entry, ["fast"])).toEqual({
+			applied: "fast",
+			warnings: [],
+		});
+		expect(live.model?.id).toBe("two");
+		expect(live.thinking).toBe("low");
+		expect(settings.getModelRoles()).toEqual({
+			...CONFIG_ROLES,
+			default: "b/two",
+			smol: "b/small",
+		});
+		expect(findActiveModelPreset(settings)).toBe("fast");
+
+		await settings.flush();
+		await other.reloadFromDisk();
+		expect(other.getModelRoles()).toEqual(CONFIG_ROLES);
+		expect(findActiveModelPreset(other)).toBeUndefined();
+		expect(defaultSessionModelPreset(other)).toEqual({ preset: "fast" });
+	});
+
+	test("role edits on a preset stay in this session until it is saved", async () => {
+		const { settings, load } = await presetProcesses();
+		const { entry, live } = presetEntry(settings);
+		await methodsTable().applyModelPreset!(entry, ["fast"]);
+
+		await methodsTable().setModelRole!(entry, ["default", "a", "one", "high"]);
+		await methodsTable().setModelRole!(entry, ["smol", "a", "small", "inherit"]);
+		await methodsTable().clearModelRole!(entry, ["slow"]);
+
+		expect(live.model?.id).toBe("one");
+		expect(live.persisted).toEqual([false, false]);
+		expect(settings.getModelRoles()).toEqual({ default: "a/one:high", smol: "a/small" });
+		expect(findActiveModelPreset(settings)).toBeUndefined();
+		await settings.flush();
+		expect((await load()).getModelRoles()).toEqual(CONFIG_ROLES);
+
+		await methodsTable().saveModelPreset!(entry, ["fast"]);
+		expect(findActiveModelPreset(settings)).toBe("fast");
+		await settings.flush();
+		const fresh = await load();
+		fresh.setSessionModelPreset({ preset: "fast" });
+		expect(fresh.getModelRoles()).toEqual({ default: "a/one:high", smol: "a/small" });
 	});
 });
 

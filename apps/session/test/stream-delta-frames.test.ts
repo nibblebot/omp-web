@@ -347,78 +347,7 @@ describe("backgrounded tool calls", () => {
 	});
 });
 
-/** A bash or eval call whose commands wrote to out://: every frame of its card repeats the replies so far. */
-describe("out:// replies", () => {
-	const frame = (toolName: string, text: string, details: unknown) =>
-		({
-			type: "tool_execution_update",
-			toolCallId: "c1",
-			toolName,
-			args: {},
-			partialResult: { content: [{ type: "text", text }], details },
-		}) as unknown as AgentSessionEvent;
-
-	test("an update carries the whole list when it changed, and nothing while it did not", () => {
-		const handle = "replies-forward";
-		expect(toWireEvent(handle, frame("bash", "tests\n", { replies: ["one"] }))).toEqual({
-			type: "tool_execution_update",
-			toolCallId: "c1",
-			toolName: "bash",
-			output: "tests\n",
-			replies: ["one"],
-		});
-		// More output, same replies: the list does not ride again.
-		expect(toWireEvent(handle, frame("bash", "tests\nmore\n", { replies: ["one"] }))).toEqual({
-			type: "tool_execution_update",
-			toolCallId: "c1",
-			toolName: "bash",
-			output: "more\n",
-			append: true,
-		});
-		// A new reply alone is an empty append with the whole list.
-		expect(
-			toWireEvent(handle, frame("bash", "tests\nmore\n", { replies: ["one", "two"] })),
-		).toEqual({
-			type: "tool_execution_update",
-			toolCallId: "c1",
-			toolName: "bash",
-			output: "",
-			append: true,
-			replies: ["one", "two"],
-		});
-		expect(
-			toWireEvent(handle, frame("bash", "tests\nmore\n", { replies: ["one", "two"] })),
-		).toBeNull();
-		// A partial without replies keeps what the browsers hold.
-		expect(toWireEvent(handle, frame("bash", "tests\nmore\n", {}))).toBeNull();
-	});
-
-	test("an eval cell's replies ride the same way, and blank ones are not replies", () => {
-		const handle = "replies-eval";
-		expect(
-			toWireEvent(handle, frame("eval", "", { cells: [], replies: ["", "from a cell"] })),
-		).toEqual({
-			type: "tool_execution_update",
-			toolCallId: "c1",
-			toolName: "eval",
-			output: "",
-			append: true,
-			replies: ["from a cell"],
-		});
-		expect(toWireEvent("replies-blank", frame("bash", "", { replies: ["  "] }))).toBeNull();
-	});
-
-	test("the settled result keeps its details, replies included", () => {
-		const handle = "replies-end";
-		const ended = {
-			type: "tool_execution_end",
-			toolCallId: "c1",
-			toolName: "bash",
-			result: { content: [{ type: "text", text: "ok" }], details: { replies: ["one"] } },
-		} as unknown as AgentSessionEvent;
-		expect(toWireEvent(handle, ended) as unknown).toBe(ended);
-	});
-
+describe("minimizer meta", () => {
 	test("the settled result keeps the minimizer meta, in a live frame and in a shrunk history frame", () => {
 		const minimized = { filter: "git", inputBytes: 123_300, outputBytes: 3_277, artifactId: "7" };
 		const ended = {
@@ -443,49 +372,6 @@ describe("out:// replies", () => {
 		const sent = frames.flatMap((f) => f.messages)[0] as unknown as typeof message;
 		expect(JSON.stringify(sent).length).toBeLessThan(1024 * 1024);
 		expect(sent.details).toEqual({ meta: { minimized } });
-	});
-
-	test("a late joiner is primed with the replies, and a resync resends them", async () => {
-		const entry = { handle: "replies-prime" } as SessionEntry;
-		toWireEvent(entry.handle, frame("bash", "so far", { replies: ["one"] }));
-		expect(streamingPrimeFrames(entry)).toEqual([
-			{
-				type: "event",
-				event: {
-					type: "tool_execution_update",
-					toolCallId: "c1",
-					toolName: "bash",
-					output: "so far",
-					replies: ["one"],
-				},
-			},
-		]);
-		await broadcastHistory(entry.handle, []);
-		expect(toWireEvent(entry.handle, frame("bash", "so far", { replies: ["one"] }))).toEqual({
-			type: "tool_execution_update",
-			toolCallId: "c1",
-			toolName: "bash",
-			output: "so far",
-			replies: ["one"],
-		});
-	});
-
-	test("a call that only replied is primed as an empty append", () => {
-		const entry = { handle: "replies-prime-empty" } as SessionEntry;
-		toWireEvent(entry.handle, frame("eval", "", { replies: ["early"] }));
-		expect(streamingPrimeFrames(entry)).toEqual([
-			{
-				type: "event",
-				event: {
-					type: "tool_execution_update",
-					toolCallId: "c1",
-					toolName: "eval",
-					output: "",
-					append: true,
-					replies: ["early"],
-				},
-			},
-		]);
 	});
 });
 
@@ -609,7 +495,7 @@ describe("bash shell trace", () => {
 	});
 
 	test("tool_execution_end of a bash call swaps the trace for the shellTrace marker and keeps the other details", () => {
-		const details = { exitCode: 3, replies: ["one"], async: { state: "completed" }, trace };
+		const details = { exitCode: 3, async: { state: "completed" }, trace };
 		const event = ended("bash", details);
 		const wire = toWireEvent("trace-end", event);
 		expect(wire).toEqual({
@@ -618,7 +504,7 @@ describe("bash shell trace", () => {
 			toolName: "bash",
 			result: {
 				content: [{ type: "text", text: "ok" }],
-				details: { exitCode: 3, replies: ["one"], async: { state: "completed" }, shellTrace: true },
+				details: { exitCode: 3, async: { state: "completed" }, shellTrace: true },
 			},
 		});
 		// The session's live objects are never mutated.

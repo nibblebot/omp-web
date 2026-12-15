@@ -10,6 +10,7 @@ import {
 	bashFileChangesTool,
 	bashToolCommandsTool,
 	evalFileChangesTool,
+	moveEditToolItem,
 } from "../../../design-system/fixtures/tools";
 import { BashToolCard } from "../../components/chat/tools/BashToolCard";
 import { EvalToolCard } from "../../components/chat/tools/EvalToolCard";
@@ -106,6 +107,29 @@ describe("BashToolCard and EvalToolCard file changes", () => {
 		expect(html).toContain("Shell access");
 		expect(html).toContain("+2 more files changed");
 		expect(html).toContain('data-access="write"');
+	});
+
+	test("a moved file draws as one edit card headed from → to, its content unchanged", () => {
+		const html = bash({
+			...bashFileChangesTool,
+			args: { command: "mv apps/web/store/toasts.ts apps/web/store/notices.ts" },
+			details: {
+				access: "write",
+				changes: [
+					{
+						tool: "edit",
+						mode: "execute",
+						exitCode: 0,
+						args: moveEditToolItem.args,
+						inner: moveEditToolItem.details,
+					},
+				],
+			},
+		});
+		expect(html).toContain("apps/web/store/toasts.ts → apps/web/store/notices.ts");
+		expect(html).toContain("moved, content unchanged");
+		expect(html).not.toContain("no changes");
+		expect(html).not.toContain("diff-stats");
 	});
 
 	test("an eval cell's changes draw inside the eval card", () => {

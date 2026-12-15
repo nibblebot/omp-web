@@ -7,9 +7,9 @@ import { dirname, join } from "node:path";
 /**
  * The SDK tells a model it may reply with `<img>` and `<iframe>` lines only when its
  * `renderEmbeds` prompt input is on, and derives that input from `tuiTranscript`, which
- * the web never passes (it also switches on the Mermaid, SVG and graph hints and the TUI's
- * `out://` behavior). The web draws those lines itself, so a session advertises them through
- * the `systemPrompt` callback of `createAgentSession`: the SDK's own template text for the
+ * the web never passes (it also switches on the Mermaid, SVG and graph hints). The web draws
+ * those lines itself, so a session advertises them through the `systemPrompt` callback
+ * of `createAgentSession`: the SDK's own template text for the
  * visuals section, rendered with only `renderEmbeds` on, as a block of its own. The callback runs on every prompt build, and `tui.renderEmbeds` is one of the SDK's
  * prompt inputs, so toggling the row rebuilds the prompt and adds or drops the guidance live.
  * Subagents build their own prompt without this callback, as the TUI's `tuiTranscript` only

@@ -2,7 +2,7 @@ import { lookup } from "@oh-my-pi/pi-coding-agent/config/registry";
 import { loadBundledAgents } from "@oh-my-pi/pi-coding-agent/task/agents";
 import { createSettingsHost } from "@oh-my-pi/pi-coding-agent/config/settings-ui";
 import { Settings, type RawSettings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { cfgOutEnabled, cfgToolsIntentTracing } from "@oh-my-pi/pi-coding-agent/tools/settings";
+import { cfgToolsIntentTracing } from "@oh-my-pi/pi-coding-agent/tools/settings";
 import {
 	getAllSettingDefs,
 	SETTING_TABS,
@@ -236,44 +236,44 @@ function layerValue(layer: unknown, path: string): unknown {
  * `live`: a running session picks the edit up through a settings listener, a tool-gate
  * reconcile, or a read at use time (lib/sdk-settings/test/live-setting-trace.ts holds the
  * per-row evidence; the exhaustiveness test keeps both lists complete). Evidence paths
- * are relative to @oh-my-pi/pi-coding-agent 19.6.0 `src/`.
+ * are relative to @oh-my-pi/pi-coding-agent 19.6.1 `src/`.
  */
 export const NEXT_SESSION_PATHS: Readonly<Record<string, true>> = {
-	// Seeds a new session's level (sdk.ts:2625 pickInitialThinkingLevel, agent-session.ts:17002
-	// on session switch); agent-session.ts:3993-3996 states it is deliberately not listened to.
+	// Seeds a new session's level (sdk.ts:2662 pickInitialThinkingLevel, agent-session.ts:17198
+	// on session switch); agent-session.ts:4007-4010 states it is deliberately not listened to.
 	defaultThinkingLevel: true,
-	// Read once into mcpDiscoverOptions (sdk.ts:3289) at construction; no listener, and
+	// Read once into mcpDiscoverOptions (sdk.ts:3326) at construction; no listener, and
 	// MCP reconnects reuse that captured option (mcp/manager.ts:936,1035).
 	"mcp.startupTimeoutMs": true,
-	// Read once at construction (sdk.ts:3263) and handed to the session's MCPManager
-	// (sdk.ts:3303,3359); no listener.
+	// Read once at construction (sdk.ts:3300) and handed to the session's MCPManager
+	// (sdk.ts:3340,3396); no listener.
 	"mcp.idleStopMinutes": true,
-	// Read once into mcpDiscoverOptions (sdk.ts:3299) at construction and kept by the
+	// Read once into mcpDiscoverOptions (sdk.ts:3336) at construction and kept by the
 	// session's MCPManager for reloads (mcp/manager.ts:922,1009,1046); no listener.
 	"mcp.allowedServers": true,
 	// Read by startup/new-session discovery only (discovery/custom-context-files.ts:36); the
 	// SDK's own description says "Start a new session to load them" (session/context-settings.ts:60).
 	"contextFiles.extra": true,
 	// Entering plan mode on startup is decided at launch and after /new
-	// (modes/interactive-mode.ts:743, main.ts:2394); no listener.
+	// (modes/interactive-mode.ts:743, main.ts:2410); no listener.
 	"plan.defaultOnStartup": true,
 	// Auto-start of a collab room runs at startup and on session change or guest restore
 	// (collab/controller.ts:122,366; modes/interactive-mode.ts:2654).
 	"collab.autoStart": true,
-	// Telemetry export is initialised once at process startup (main.ts:2257); no listener.
+	// Telemetry export is initialised once at process startup (main.ts:2273); no listener.
 	"telemetry.otlpExportEnabled": true,
-	// The Spotlight experiment starts once while the session is built (sdk.ts:3127-3131,
+	// The Spotlight experiment starts once while the session is built (sdk.ts:3164-3168,
 	// spotlight/session.ts:208); no listener.
 	"spotlight.experiment.enabled": true,
 };
 
 /**
- * Rows a session process holds at their default as a soft runtime pin (apps/session/default-pins.ts).
- * Unset, the SDK turns each on only in its interactive TUI; the web draws them like the TUI does.
- * The pin is the default, not an override: a global edit replaces it, so the row reports the
- * `default` source instead of a `runtime` layer that "overrides global edits".
+ * Rows a session process holds at their default as a soft runtime pin (apps/session/default-pins.ts):
+ * tool-call intents. Unset, the SDK turns the row on only in its interactive TUI; the web draws intents
+ * like the TUI does. The pin is the default, not an override: a global edit replaces it, so the row
+ * reports the `default` source instead of a `runtime` layer that "overrides global edits".
  */
-export const DEFAULT_PINNED_SETTINGS = [cfgOutEnabled, cfgToolsIntentTracing] as const;
+export const DEFAULT_PINNED_SETTINGS = [cfgToolsIntentTracing] as const;
 
 const DEFAULT_PINNED_PATHS: ReadonlySet<string> = new Set(
 	DEFAULT_PINNED_SETTINGS.map((setting) => setting.id),

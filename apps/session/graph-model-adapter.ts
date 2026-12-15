@@ -15,18 +15,18 @@ import { sessionConversationTree } from "@oh-my-pi/pi-coding-agent/session/conve
 import type { SessionEntry as SdkEntry } from "@oh-my-pi/pi-coding-agent/session/session-entries";
 import { formatModelStringWithRouting } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
 import {
+	applyModelPreset,
 	deleteModelPreset,
-	describeShadowedRoles,
+	findActiveModelPreset,
 	formatModelPresetSwitch,
 	getModelPreset,
 	getModelPresetNames,
-	modelPresetSaveOutcome,
-	saveModelPreset,
+	saveSessionModelPreset,
 } from "@oh-my-pi/pi-coding-agent/config/model-presets";
 import type { Settings } from "@oh-my-pi/pi-coding-agent";
 import type { ModelPresetDetail, ModelPresetsAnswer } from "#lib/wire/protocol";
-import { activeModelPreset, applyPinnedModelPreset, loadedPresetRoles } from "./model-role-pin";
 import { dropHeldQueue } from "./queue-hold";
+import { loadedPresetRoles } from "./retired-speech-roles";
 import type { SessionEntry } from "./session-entry";
 
 function presetDetail(settings: Settings, name: string): ModelPresetDetail {
@@ -36,6 +36,8 @@ function presetDetail(settings: Settings, name: string): ModelPresetDetail {
 	const lookup = getModelPreset(settings, name);
 	switch (lookup.kind) {
 		case "found":
+			// A `null` role unsets it for sessions on the preset; only assigned roles are listed,
+			// each as the session runs it (retired speech models under their successors).
 			return {
 				name,
 				source: owned.source,
@@ -635,21 +637,28 @@ export function createGraphModelHandlers(deps: {
 			const names = getModelPresetNames(settings);
 			return {
 				names,
-				active: activeModelPreset(settings),
+				active: findActiveModelPreset(settings),
 				presets: names.map((name) => presetDetail(settings, name)),
 			};
 		},
+		// Saves the session's roles and puts it on the saved preset, like `/modelpreset save`.
 		saveModelPreset(entry: SessionEntry, name: string) {
-			saveModelPreset(entry.session.settings, name);
-			return { message: modelPresetSaveOutcome(entry.session.settings, name).message };
-		},
-		async applyModelPreset(entry: SessionEntry, name: string) {
-			const result = await applyPinnedModelPreset(entry.session.settings, entry.session, name);
-			if (result.kind !== "switched") throw new Error(formatModelPresetSwitch(name, result));
 			return {
-				applied: name,
-				warnings: describeShadowedRoles(result.shadowed, result.shadowedThinking),
+				message: saveSessionModelPreset(entry.session.settings, entry.session, name).message,
 			};
+		},
+		// Puts the session on the preset and makes it the one new sessions start on.
+		async applyModelPreset(entry: SessionEntry, name: string) {
+			const result = await applyModelPreset(entry.session.settings, entry.session, name);
+			switch (result.kind) {
+				case "switched":
+					return { applied: name, warnings: [] };
+				// The session is on the preset, but the live model was not switched.
+				case "failed":
+					return { applied: name, warnings: [formatModelPresetSwitch(name, result)] };
+				default:
+					throw new Error(formatModelPresetSwitch(name, result));
+			}
 		},
 		deleteModelPreset(entry: SessionEntry, name: string) {
 			return { result: deleteModelPreset(entry.session.settings, name) };
