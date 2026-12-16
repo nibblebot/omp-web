@@ -239,6 +239,27 @@
 .tool-concise-elapsed {
 	margin-left: auto;
 }
+/* An extension presenter's rows under its compact row (chat/presentation.ts): one line each, the
+   header wraps to put them below the row. */
+.card-header:has(> .presented-rows) {
+	flex-wrap: wrap;
+	row-gap: var(--space-1);
+}
+.presented-rows {
+	display: flex;
+	flex-direction: column;
+	flex-basis: 100%;
+	min-width: 0;
+	padding-left: var(--space-6);
+	font-family: var(--font-mono);
+	font-size: var(--fs-sm);
+	color: var(--muted);
+}
+.presented-row {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: pre;
+}
 /* Badge of a call whose job runs in the background: label and clock, tinted by the job's state. */
 .tool-background {
 	display: inline-flex;

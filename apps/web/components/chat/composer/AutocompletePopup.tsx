@@ -1,4 +1,5 @@
 import { createEffect, For, type Component } from "solid-js";
+import type { ExtensionCompletionEdit } from "#lib/wire/protocol";
 
 export interface AcItem {
 	label: string;
@@ -8,6 +9,8 @@ export interface AcItem {
 	/** Current value of a setting-like command (model id, plan on/off), shown at the row end. */
 	live?: string;
 	apply: string;
+	/** Replaces `apply`: the edit an extension provider computed for the whole draft (`extensionCompletions`). */
+	edit?: ExtensionCompletionEdit;
 }
 
 /** Popup list above the textarea; PromptBox owns selection state and keys. */

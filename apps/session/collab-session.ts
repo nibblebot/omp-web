@@ -61,14 +61,21 @@ import {
 	broadcastHistory,
 	broadcastTo,
 	notifyEvent,
+	streamingToolCall,
 	toWireEvent,
 	trackStreamingAssistant,
 } from "./client-delivery";
+import {
+	presentedWireEvent,
+	recordedCallArgs,
+	watchTranscriptPresenters,
+} from "./transcript-presenters";
 import { cancelEntryUiRequests } from "./ui-context";
 import { handleSubagentLifecycle, handleSubagentProgress } from "./subagent-mirror";
 import { wireJobWidgets } from "./job-widgets";
 import { buildUiContext } from "./ui-context";
 import { scopeWidgetsToConversation } from "./browser-ui";
+import { watchExtensionAutocomplete } from "./extension-autocomplete";
 import { refreshKnownPlugins } from "./plugin-attribution";
 import { watchSkills } from "./skill-methods";
 import { ensureWorkerReviver } from "./worker-lifecycle";
@@ -357,10 +364,18 @@ export function createCollabSession(deps: CollabSessionDeps): CollabSession {
 		const { session, eventBus } = entry;
 		// session.subscribe covers the entire AgentSessionEvent union, the same
 		// frames the RPC child emitted onSessionEvent.
+		// A tool call's end event names no arguments: a presenter reads them from the call itself.
+		const callArgs = (toolCallId: string): unknown =>
+			streamingToolCall(entry, toolCallId)?.arguments ??
+			recordedCallArgs(session.messages, toolCallId);
 		session.subscribe((event) => {
 			trackStreamingAssistant(entry, event);
 			const wire = toWireEvent(entry.handle, event);
-			if (wire !== null) broadcastTo(entry.handle, { type: "event", event: wire });
+			if (wire !== null)
+				broadcastTo(entry.handle, {
+					type: "event",
+					event: presentedWireEvent(session, event, wire, callArgs),
+				});
 			// Tokens/cost/context/queue counts all change when a model loop stops, whether
 			// the run goes on (`agent_pause`) or ends (`agent_end`). A queued slash command
 			// only waits for the session to stop streaming, so it drains at either.
@@ -390,6 +405,14 @@ export function createCollabSession(deps: CollabSessionDeps): CollabSession {
 		});
 		// Running background jobs' widget glances ride `job_widgets` frames while a client is attached.
 		wireJobWidgets(entry);
+		// Attached transcripts redraw with the new answers whenever the extension transcript
+		// presenters change (the setting flips, an extension registers, disposes or is suspended).
+		entry.presentersUnlisten?.();
+		entry.presentersUnlisten = watchTranscriptPresenters(session, () => {
+			void broadcastHistory(entry.handle, transcriptHistoryFrames(session)).catch((err) => {
+				console.error("Transcript presenter resync failed:", err);
+			});
+		});
 	}
 
 	/** Boot warnings (the SDK's start-up model fallback first), held until a client first attaches. */
@@ -459,6 +482,9 @@ export function createCollabSession(deps: CollabSessionDeps): CollabSession {
 		const uiContext = buildUiContext(entry);
 		// Its widgets belong to one conversation, as in the SDK's terminal host (browser-ui.ts).
 		scopeWidgetsToConversation(entry);
+		// A provider an extension adds (at session_start or later) reaches attached composers
+		// through the state frame's `extensionAutocomplete` field.
+		watchExtensionAutocomplete(entry, () => void deps.broker.broadcastState(entry).catch(() => {}));
 		// Feeds the tool UI context; without hasUI the ask tool never registers.
 		result.setToolUIContext(uiContext, true);
 		// LSP follows the CLI default (main.ts: sessionOptions.enableLsp ?? true); omp-session sessions set no override.

@@ -10,6 +10,7 @@ import * as solid from "solid-js";
 import * as solidStore from "solid-js/store";
 import type { ChatItem, ToolItem } from "../../state";
 import { hiddenWhileActivitiesOpen } from "../../chat/activity-cards";
+import { presentedHidden } from "../../chat/presentation";
 import { indexToolRuns } from "../../chat/tool-runs";
 import { buildTurnMeta, showsTurnUsage } from "../../chat/turn-usage";
 import { buildWaitRuns, type WaitRun } from "../../chat/wait-runs";
@@ -98,12 +99,14 @@ const OPTIONS: Options = {
 };
 
 /** What a from-scratch build of the list says each tool, wait and assistant item is. */
-function expected(items: readonly ChatItem[], options: Options) {
-	const meta = buildTurnMeta(items, {
+function expected(all: readonly ChatItem[], options: Options) {
+	const meta = buildTurnMeta(all, {
 		turnTime: options.usageItems.has("request.delta"),
 		cacheMiss: options.cacheMiss,
 		turnUsage: showsTurnUsage(options.usageItems),
 	});
+	// What an extension presenter hid takes part in nothing.
+	const items = all.filter((item) => !presentedHidden(item));
 	const waits: ReadonlyMap<number, WaitRun> = options.toolActivityHidden
 		? new Map()
 		: buildWaitRuns(items, {
@@ -144,7 +147,7 @@ function expectMatches(
 		}
 		if (item.kind !== "tool") continue;
 		expect(index.hidden(item.id)).toBe(
-			options.hideActivityCards && hiddenWhileActivitiesOpen(item),
+			presentedHidden(item) || (options.hideActivityCards && hiddenWhileActivitiesOpen(item)),
 		);
 		const run = want.runs.runOf.get(item.id);
 		const slot = index.toolSlot(item.id);
@@ -301,6 +304,34 @@ describe("createTranscriptIndex", () => {
 			setOptions((was) => ({ ...was, hideActivityCards: false, consolidated: true }));
 			expectMatches(index, state.items, options());
 			expect(index.waitSlot(woke.id)).toEqual({ lead: first.id });
+			dispose();
+		});
+	});
+
+	test("a call an extension presenter hides at its end leaves its run and draws nothing", () => {
+		clientSolid.createRoot((dispose) => {
+			const [state, setState] = clientStore.createStore<{ items: ChatItem[] }>({ items: [] });
+			const index = createTranscriptIndex(
+				() => state.items,
+				() => OPTIONS,
+			);
+			const set = setState as (...path: unknown[]) => void;
+			const calls = [tool("read"), tool("bash"), tool("edit", { presentation: "compact" })];
+			for (const item of [user(), ...calls]) setState("items", state.items.length, item);
+			expect(index.toolSlot(calls[1]!.id)).toEqual({ lead: calls[0]!.id });
+			// The presenters' answer at the call's end replaces the one given at its start.
+			set("items", 2, "presentation", "hidden");
+			expect(index.hidden(calls[1]!.id)).toBe(true);
+			expectMatches(index, state.items, OPTIONS);
+			const lead = index.toolSlot(calls[0]!.id);
+			expect(lead !== undefined && !isRunMember(lead) && lead.tools.map((t) => t.id)).toEqual([
+				calls[0]!.id,
+				calls[2]!.id,
+			]);
+			// A later answer that draws it again restores it.
+			set("items", 2, "presentation", undefined);
+			expect(index.hidden(calls[1]!.id)).toBe(false);
+			expectMatches(index, state.items, OPTIONS);
 			dispose();
 		});
 	});

@@ -144,12 +144,8 @@ export const HIDDEN_SETTING_PATHS: Readonly<Record<string, true>> = {
 	"tui.maxFps": true,
 	"tui.motion": true,
 	"update.auto": true,
-	"extensionRenderers.transcriptPresenters": true,
 	// omp-session declares no worker host entry, so the SDK never moves subagents to worker threads.
 	"task.workerThreads": true,
-	// The backend choices come from the live session's extension runner (the TUI fills them in,
-	// modes/controllers/selector-controller.ts:867) and a change is pushed to it there (:530).
-	"todo.backend": true,
 	// The TUI's event controller writes the captions (modes/controllers/event-controller.ts:2451);
 	// the web transcript draws none.
 	"display.stepSummaries": true,

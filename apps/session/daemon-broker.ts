@@ -43,6 +43,7 @@ import type { SessionEntry } from "./session-entry";
 import { webSessionStats } from "./session-stats";
 import { broadcast, broadcastTo } from "./client-delivery";
 import { openDialogIds } from "./ui-context";
+import { extensionAutocompleteAdvert } from "./extension-autocomplete";
 
 // ---------------------------------------------------------------------------
 // Session state snapshots + the daemons roster polling/control client over the
@@ -300,6 +301,8 @@ export function createDaemonBroker(deps: DaemonBrokerDeps): DaemonBroker {
 			// session-scoped `computer.enabled` setting; there is no longer a
 			// top-level `computer` tool to query.
 			computerToolEnabled: cfgComputerEnabled.get(session.settings),
+			// Absent while no extension registered a provider: the composer then never asks.
+			extensionAutocomplete: extensionAutocompleteAdvert(entry),
 		};
 	}
 

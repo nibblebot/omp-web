@@ -67,6 +67,8 @@ export interface SessionEntry {
 	onSubagentsChange: (() => void) | null;
 	/** Unsubscribes the `disabledExtensions` listener (skill-methods `watchSkills`); undefined until wired. */
 	skillsUnlisten?: () => void;
+	/** Unsubscribes the transcript presenter watch (`watchTranscriptPresenters`); undefined until wired. */
+	presentersUnlisten?: () => void;
 }
 
 /** The single boot session's constant handle: an opaque attachment token, sent as `attached.scope`. */

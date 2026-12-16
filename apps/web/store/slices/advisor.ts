@@ -3,13 +3,19 @@
 // never import the advisor UI or actions.
 
 import type { AdvisorNote } from "@oh-my-pi/pi-coding-agent/session/transcript/messages";
-import type { WireSessionEvent } from "#lib/wire/protocol";
+import type { WireSessionEvent, WireTranscriptPresentation } from "#lib/wire/protocol";
 
 /** `customType` of the advisor's card message. */
 export const ADVISOR_TYPE = "advisor";
 
 /** Advisor notes injected into the primary session (`custom` message, customType "advisor"). */
-export type AdvisorItem = { kind: "advisor"; id: number; notes: AdvisorNote[] };
+export type AdvisorItem = {
+	kind: "advisor";
+	id: number;
+	notes: AdvisorNote[];
+	/** How an extension transcript presenter draws the card (`chat/presentation.ts`); absent = in full. */
+	presentation?: WireTranscriptPresentation;
+};
 
 /**
  * Notes of an advisor card message (`role: "custom"`, `customType: "advisor"`,

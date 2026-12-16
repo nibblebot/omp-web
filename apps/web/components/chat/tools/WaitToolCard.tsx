@@ -116,6 +116,8 @@ export const WaitToolCard: Component<{
 	/** The calls that output landed after (`WaitRun.woken`): the ones it cut short read so in the marks. */
 	woken?: readonly number[];
 	originOf?: (jobId: string) => ToolItem | undefined;
+	/** Whether the transcript draws an origin card (an extension presenter or the Activities panel may take it away); a jump is offered only to a drawn card. */
+	drawn?: (card: ToolItem) => boolean;
 }> = (props) => {
 	const view = createMemo(() => mergeWaitRun(props.calls, props.woken));
 	const reports = createMemo(() => mergeNoticeReports(props.notices ?? []));
@@ -147,7 +149,7 @@ export const WaitToolCard: Component<{
 		const found = new Map<string, string>();
 		for (const id of shown()) {
 			const card = props.originOf?.(id);
-			if (card) found.set(id, card.toolCallId);
+			if (card && (props.drawn?.(card) ?? true)) found.set(id, card.toolCallId);
 		}
 		return found;
 	});
@@ -214,6 +216,7 @@ export const WaitToolCard: Component<{
 									dropped={report().dropped}
 									keep="tail"
 									originOf={props.originOf}
+									drawn={props.drawn}
 								/>
 							)}
 						</Index>

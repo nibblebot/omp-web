@@ -1,11 +1,25 @@
 import { describe, expect, test } from "bun:test";
+import { Settings } from "@oh-my-pi/pi-coding-agent";
+import type { TodoPhase } from "@oh-my-pi/pi-coding-agent/tools/details/todo";
 import { applySettingSideEffects } from "../settings-effects";
 
-function fakeSession() {
+const PHASES: TodoPhase[] = [{ name: "Work", tasks: [{ content: "Ship it", status: "pending" }] }];
+
+function fakeSession(backend?: string) {
 	const calls: string[] = [];
+	const synced: Array<{ backend: string; phases: TodoPhase[] }> = [];
+	const settings = Settings.isolated(backend === undefined ? {} : { todo: { backend } });
 	return {
 		calls,
+		synced,
 		session: {
+			settings,
+			getTodoPhases: () => PHASES,
+			extensionRunner: {
+				syncTodoBackend: (name: string, phases: TodoPhase[]) => {
+					synced.push({ backend: name, phases });
+				},
+			},
 			settleMemoryBackend: async () => {
 				calls.push("settleMemoryBackend");
 			},
@@ -27,8 +41,21 @@ describe("applySettingSideEffects", () => {
 	});
 
 	test("an unrelated edit has no side effect", async () => {
-		const { calls, session } = fakeSession();
+		const { calls, synced, session } = fakeSession("kata");
 		await applySettingSideEffects(session, "steeringMode");
 		expect(calls).toEqual([]);
+		expect(synced).toEqual([]);
+	});
+
+	test("selecting an extension todo backend hands it the current list at once", async () => {
+		const { synced, session } = fakeSession("kata");
+		await applySettingSideEffects(session, "todo.backend");
+		expect(synced).toEqual([{ backend: "kata", phases: PHASES }]);
+	});
+
+	test("going back to the native todo list sends nothing", async () => {
+		const { synced, session } = fakeSession("native");
+		await applySettingSideEffects(session, "todo.backend");
+		expect(synced).toEqual([]);
 	});
 });

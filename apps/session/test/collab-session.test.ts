@@ -28,6 +28,8 @@ function fakeSession(): {
 	return {
 		session: {
 			sessionManager,
+			// The transcript presenter watch reads the session's settings.
+			settings: Settings.isolated(),
 			subscribe: (listener: Listener) => {
 				listeners.push(listener);
 				return () => {

@@ -33,6 +33,7 @@ import {
 	type WaitSlot,
 } from "../../../chat/transcript-index";
 import type { Run } from "../../../chat/tool-runs";
+import { presentable } from "../../../chat/presentation";
 import type { WaitRun } from "../../../chat/wait-runs";
 import { createTranscriptWindow, revealDownTo } from "../../../chat/transcript-window";
 import { registerToolReveal } from "../../../chat/tool-jump";
@@ -61,6 +62,14 @@ import { lazyComponent } from "../../ui/lazy";
 
 // Side-question notes are rare and not on the first paint: their card and its thread view load on first use.
 const BtwNoteCard = lazyComponent(() => import("./cards/BtwNoteCard").then((m) => m.BtwNoteCard));
+// Extension presenters answer only with `extensionRenderers.transcriptPresenters` on, and a todo
+// reminder comes only at a stop with open todos: both cards load on first use.
+const PresentedCard = lazyComponent(() =>
+	import("./cards/PresentedCard").then((m) => m.PresentedCard),
+);
+const TodoReminderCard = lazyComponent(() =>
+	import("./cards/TodoReminderCard").then((m) => m.TodoReminderCard),
+);
 
 /** How many viewports of mounted content the reader keeps above the top of the screen before older items mount. */
 const LOAD_AHEAD_SCREENS = 2;
@@ -267,7 +276,7 @@ export const TranscriptStream: Component<{
 					<For each={win.items()}>
 						{(item) => (
 							<Switch>
-								<Match when={item.kind === "tool" && index.hidden(item.id)}>{null}</Match>
+								<Match when={presentable(item) && index.hidden(item.id)}>{null}</Match>
 								<Match when={item.kind === "user" && item}>
 									{(user) => (
 										<UserCard
@@ -313,6 +322,7 @@ export const TranscriptStream: Component<{
 													notices={run().notices}
 													woken={run().woken}
 													originOf={index.originOf}
+													drawn={(card) => !index.hidden(card.id)}
 												/>
 											)}
 										</Show>
@@ -322,13 +332,31 @@ export const TranscriptStream: Component<{
 									{(tool) => <ToolCard item={tool()} />}
 								</Match>
 								<Match when={item.kind === "bash" && item}>
-									{(bash) => <UserCommandCard item={bash()} />}
+									{(bash) => (
+										<Show
+											when={bash().presentation !== undefined}
+											fallback={<UserCommandCard item={bash()} />}
+										>
+											<PresentedCard item={bash()}>
+												<UserCommandCard item={bash()} />
+											</PresentedCard>
+										</Show>
+									)}
 								</Match>
 								<Match when={item.kind === "compaction" && item}>
 									{(c) => <CompactionCard item={c()} />}
 								</Match>
 								<Match when={item.kind === "advisor" && item}>
-									{(a) => <AdvisorCard item={a()} />}
+									{(a) => (
+										<Show
+											when={a().presentation !== undefined}
+											fallback={<AdvisorCard item={a()} />}
+										>
+											<PresentedCard item={a()}>
+												<AdvisorCard item={a()} />
+											</PresentedCard>
+										</Show>
+									)}
 								</Match>
 								<Match when={item.kind === "btw" && item}>
 									{(note) => <BtwNoteCard item={note()} />}
@@ -343,13 +371,23 @@ export const TranscriptStream: Component<{
 								<Match when={item.kind === "jobNotify" && index.waitSlot(item.id)}>{null}</Match>
 								{/* Notify output is tool activity, as in the TUI: hidden with it. */}
 								<Match when={item.kind === "jobNotify" && !toolActivityHidden() && item}>
-									{(notify) => (
-										<JobNotifyCard
-											item={notify()}
-											originOf={index.originOf}
-											drawn={(card) => !index.hidden(card.id)}
-										/>
-									)}
+									{(notify) => {
+										const card = () => (
+											<JobNotifyCard
+												item={notify()}
+												originOf={index.originOf}
+												drawn={(card) => !index.hidden(card.id)}
+											/>
+										);
+										return (
+											<Show when={notify().presentation !== undefined} fallback={card()}>
+												<PresentedCard item={notify()}>{card()}</PresentedCard>
+											</Show>
+										);
+									}}
+								</Match>
+								<Match when={item.kind === "todoReminder" && item}>
+									{(reminder) => <TodoReminderCard item={reminder()} />}
 								</Match>
 								<Match when={item.kind === "customMessage" && item}>
 									{(message) => <CustomMessageCard item={message()} />}

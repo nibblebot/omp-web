@@ -124,6 +124,7 @@ import {
 	taskBackgroundRunningTool,
 } from "../../../fixtures/background-tools";
 import { bashNotifyTool } from "../../../fixtures/custom-messages";
+import { presentedCompactTool, presentedLabelledTool } from "../../../fixtures/presented";
 import { agentSettingsModel } from "../../../fixtures/subagents";
 import {
 	shellVizAnswers,
@@ -184,6 +185,38 @@ const stories: Story[] = [
 						collapsible
 					>
 						<pre>{'[{ "id": "OMP-412", "assignee": "joshua" }]'}</pre>
+					</ToolCardShell>
+				),
+			},
+			{
+				name: "Presenter: compact",
+				description:
+					"An extension transcript presenter answered `compact` for the call: the concise row (clock, status, intent, elapsed) whatever `display.toolActivity` says, unfolding into the card.",
+				render: () => (
+					<ToolCardShell
+						name="bash"
+						item={presentedCompactTool}
+						arg="git status --short"
+						status="done"
+						class="bash-tool"
+					>
+						<pre>{presentedCompactTool.output}</pre>
+					</ToolCardShell>
+				),
+			},
+			{
+				name: "Presenter: label and rows",
+				description:
+					"`{ compact: { label, rows } }`: the presenter's label replaces the row's summary and its rows draw below the row; a click unfolds the card.",
+				render: () => (
+					<ToolCardShell
+						name="bash"
+						item={presentedLabelledTool}
+						arg="kata show OMP-412"
+						status="done"
+						class="bash-tool"
+					>
+						<pre>{presentedLabelledTool.output}</pre>
 					</ToolCardShell>
 				),
 			},

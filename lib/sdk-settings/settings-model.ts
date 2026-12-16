@@ -2,7 +2,10 @@ import { lookup } from "@oh-my-pi/pi-coding-agent/config/registry";
 import { loadBundledAgents } from "@oh-my-pi/pi-coding-agent/task/agents";
 import { createSettingsHost } from "@oh-my-pi/pi-coding-agent/config/settings-ui";
 import { Settings, type RawSettings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { cfgToolsIntentTracing } from "@oh-my-pi/pi-coding-agent/tools/settings";
+import {
+	cfgToolsIntentTracing,
+	NATIVE_TODO_BACKEND,
+} from "@oh-my-pi/pi-coding-agent/tools/settings";
 import {
 	getAllSettingDefs,
 	SETTING_TABS,
@@ -113,6 +116,13 @@ export function coerceSettingValue(
 	if (webRow) return validateWebSettingValue(webRow, value);
 	const schemaType = setting.type;
 
+	// The SDK's id rule for registered todo backends (extensibility/extensions/loader.ts:74).
+	if (
+		path === "todo.backend" &&
+		(typeof value !== "string" || !TODO_BACKEND_ID_PATTERN.test(value))
+	)
+		throw new Error(`Invalid todo backend id for ${path}`);
+
 	// "default" resets the threshold to the schema default (-1) regardless of type.
 	if (path === "compaction.thresholdPercent" && value === "default") return -1;
 	if (path === "compaction.thresholdTokens" && value === "default") return -1;
@@ -170,18 +180,52 @@ export function coerceSettingValue(
 	throw new Error(`Unsupported setting type for ${path}`);
 }
 
+/** `todo.backend` ids, as the SDK accepts them from `registerTodoBackend`. */
+const TODO_BACKEND_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/**
+ * `todo.backend` choices, as the TUI lists them (modes/controllers/selector-controller.ts:870):
+ * Native, then every backend an enabled extension of the session registered. A configured id no
+ * loaded extension registers (the fleet's model has no session at all) stays listed, so the
+ * select shows the value the session will look for.
+ */
+function todoBackendOptions(session: SettingsSession, value: unknown): SettingsOption[] {
+	const options: SettingsOption[] = [
+		{
+			value: NATIVE_TODO_BACKEND,
+			label: "Native",
+			description: "Keep the todo list in the session only",
+		},
+	];
+	for (const [id, { definition }] of session.extensionRunner?.getTodoBackends() ?? []) {
+		options.push({
+			value: id,
+			label: Bun.stripANSI(definition.label ?? id),
+			...(definition.description === undefined
+				? {}
+				: { description: plainDescription(Bun.stripANSI(definition.description)) }),
+		});
+	}
+	if (typeof value === "string" && !options.some((option) => option.value === value))
+		options.push({ value, label: value, description: "Not registered by a loaded extension" });
+	return options;
+}
+
 /**
  * Runtime-injected option lists (mirrors the TUI's #createSubmenu):
  * - defaultThinkingLevel: the session's live thinking levels when a session is
  *   attached (merged with the schema's labels); otherwise the schema's declared
  *   options (auto, minimal ... max). "auto" is always first.
  * - theme.dark / theme.light: the themes installed on this machine.
+ * - todo.backend: Native plus the session's registered todo backends (todoBackendOptions).
  */
 function submenuOptions(
 	def: SettingDef & { type: "submenu" },
 	session: SettingsSession,
 	themes: string[],
+	value: unknown,
 ): SettingsOption[] {
+	if (def.path === "todo.backend") return todoBackendOptions(session, value);
 	if (def.path === "defaultThinkingLevel") {
 		const levels = session.getAvailableThinkingLevels();
 		if (levels.length === 0)
@@ -213,6 +257,13 @@ function submenuOptions(
 export type SettingsSession = {
 	getAvailableThinkingLevels(): readonly string[];
 	getAvailableModels(): ReadonlyArray<{ provider: string }>;
+	/** The session's extension runner; absent without a live session (the fleet's model). */
+	readonly extensionRunner?: {
+		getTodoBackends(): ReadonlyMap<
+			string,
+			{ definition: { label?: string; description?: string } }
+		>;
+	};
 };
 
 export interface SettingsModelOptions {
@@ -370,7 +421,11 @@ function defToItem(
 		case "enum":
 			return { ...base, type: "enum", values: [...def.values] };
 		case "submenu":
-			return { ...base, type: "submenu", options: submenuOptions(def, session, themes) };
+			return {
+				...base,
+				type: "submenu",
+				options: submenuOptions(def, session, themes, value),
+			};
 		case "text":
 			return { ...base, type: "text", secret: def.secret };
 		case "multiselect":

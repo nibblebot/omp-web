@@ -671,6 +671,8 @@ async function closeSession(entry: SessionEntry, reason: string): Promise<void> 
 	if (adapter) await adapter.stop(reason).catch(() => {});
 	getAutonomyAdapter(entry).dispose();
 	unwatchSkills(entry);
+	entry.presentersUnlisten?.();
+	entry.presentersUnlisten = undefined;
 	entry.session.beginDispose();
 	await entry.session.dispose().catch(() => {});
 	rejectEntryUiRequests(entry, reason);

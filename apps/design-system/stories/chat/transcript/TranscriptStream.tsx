@@ -11,6 +11,7 @@ import {
 	embedStreamingBlocks,
 } from "../../../fixtures/embeds";
 import { notifyTranscriptItems } from "../../../fixtures/custom-messages";
+import { presentedTranscriptItems } from "../../../fixtures/presented";
 import { screenItems, screenSessionSeed } from "../../../fixtures/screen";
 import { subagentTranscriptItems } from "../../../fixtures/subagents";
 import {
@@ -188,6 +189,22 @@ export default defineStory({
 			description:
 				"`variant` session over the main transcript: branch-from-here on user cards, nothing folded, and the live turn and working shimmer when streaming.",
 			seed: { ...screenSessionSeed, items: screenItems, live: idleLive, streaming: false },
+			render: () => (
+				<div class="ds-frame ds-frame-tall ds-frame-column">
+					<TranscriptStream items={state.items} variant="session" />
+				</div>
+			),
+		},
+		{
+			name: "Session: extension presenters",
+			description:
+				"Blocks extension transcript presenters draw other than in full: a `compact` call as its concise row, a `hidden` call not at all, a labelled call with its rows, and the kata plugin's todo reminder as `Kata plan <ref>` with one row per open task. Each row unfolds into the full card.",
+			seed: {
+				...screenSessionSeed,
+				items: presentedTranscriptItems,
+				live: idleLive,
+				streaming: false,
+			},
 			render: () => (
 				<div class="ds-frame ds-frame-tall ds-frame-column">
 					<TranscriptStream items={state.items} variant="session" />

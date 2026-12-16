@@ -6,6 +6,7 @@ import {
 	jobResults,
 } from "@oh-my-pi/pi-coding-agent/session/transcript/tool-execution";
 import { type HistoryFrame, historyFrames, messageWithoutShellTrace } from "./client-delivery";
+import { historyPresentations, sessionPresenters } from "./transcript-presenters";
 
 /** Settings whose write changes the transcript a fresh attach primes. */
 const HISTORY_SETTINGS: Record<string, true> = { "display.collapseCompacted": true };
@@ -60,19 +61,25 @@ function withJobResults(messages: AgentMessage[], entries: RecordedEntries): Age
  * the current run's in-flight tool calls are kept, as the TUI keeps them; calls
  * an earlier run left unpaired are stripped (session-provider-boundary.ts).
  * Background jobs that settled after their calls returned ride the same frames
- * as their final tool results (`withJobResults`).
+ * as their final tool results (`withJobResults`). While an extension transcript presenter is
+ * registered, each frame carries the presenters' answers for its messages (`presentations`).
  */
 export function transcriptHistoryFrames(
 	session: Pick<
 		AgentSession,
-		"settings" | "isStreaming" | "buildTranscriptSessionContext" | "sessionManager"
+		| "settings"
+		| "isStreaming"
+		| "buildTranscriptSessionContext"
+		| "sessionManager"
+		| "extensionRunner"
 	>,
 ): HistoryFrame[] {
 	const context = session.buildTranscriptSessionContext({
 		collapseCompactedHistory: cfgDisplayCollapseCompacted.get(session.settings),
 		keepInFlightToolCalls: session.isStreaming,
 	});
-	return historyFrames(withJobResults(context.messages, session.sessionManager.getEntries()));
+	const messages = withJobResults(context.messages, session.sessionManager.getEntries());
+	return historyFrames(messages, historyPresentations(sessionPresenters(session), messages));
 }
 
 /**

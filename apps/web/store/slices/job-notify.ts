@@ -3,6 +3,7 @@
 // the message parser that core event handlers and the history builder call, so
 // state.ts and chat.ts never import the card.
 
+import type { WireTranscriptPresentation } from "#lib/wire/protocol";
 import { isRecord } from "#lib/wire/type-guards";
 
 /** `customType` of the notice (pi-tui `ASYNC_NOTIFY_MESSAGE_TYPE`). */
@@ -27,7 +28,13 @@ export interface JobNotifyReport {
 }
 
 /** The output lines background jobs and daemons reported while they ran, one notice. */
-export type JobNotifyItem = { kind: "jobNotify"; id: number; reports: JobNotifyReport[] };
+export type JobNotifyItem = {
+	kind: "jobNotify";
+	id: number;
+	reports: JobNotifyReport[];
+	/** How an extension transcript presenter draws the notice (`chat/presentation.ts`); absent = in full. */
+	presentation?: WireTranscriptPresentation;
+};
 
 function reportOf(raw: unknown): JobNotifyReport | null {
 	if (!isRecord(raw) || typeof raw.id !== "string" || raw.id === "") return null;

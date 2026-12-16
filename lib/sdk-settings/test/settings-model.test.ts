@@ -26,6 +26,7 @@ afterEach(() => {
 		"providers.maxInFlightRequests",
 		"memory.backend",
 		"hindsight.apiToken",
+		"todo.backend",
 	]) {
 		lookup(path)!.unset(Settings.instance);
 	}
@@ -237,6 +238,43 @@ describe("buildSettingsModel", () => {
 		expect(values[0]).toBe("auto");
 		expect(values).toContain("minimal");
 		expect(values).toContain("max");
+	});
+
+	test("todo.backend offers Native, then the session's registered backends", () => {
+		const session: SettingsSession = {
+			...fakeSession,
+			extensionRunner: {
+				getTodoBackends: () =>
+					new Map([["kata", { definition: { label: "Kata", description: "Kata plans" } }]]),
+			},
+		};
+		const item = itemsOf("tools", buildSettingsModel(session, [])).find(
+			(item) => item.path === "todo.backend",
+		);
+		expect(item?.type).toBe("submenu");
+		expect(item?.options).toEqual([
+			{ value: "native", label: "Native", description: "Keep the todo list in the session only" },
+			{ value: "kata", label: "Kata", description: "Kata plans" },
+		]);
+	});
+
+	test("todo.backend keeps a configured backend no loaded extension registers", () => {
+		lookup("todo.backend")!.set(Settings.instance, "kata");
+		const item = itemsOf("tools", buildSettingsModel(fakeSession, [])).find(
+			(item) => item.path === "todo.backend",
+		);
+		expect(item?.value).toBe("kata");
+		expect(item?.options?.map((option) => option.value)).toEqual(["native", "kata"]);
+	});
+
+	test("todo.backend writes take only the SDK's backend ids", () => {
+		expect(coerceSettingValue("todo.backend", "kata")).toBe("kata");
+		expect(coerceSettingValue("todo.backend", "native")).toBe("native");
+		for (const bad of ["", "-kata", "ka ta", 3]) {
+			expect(() => coerceSettingValue("todo.backend", bad)).toThrow(
+				"Invalid todo backend id for todo.backend",
+			);
+		}
 	});
 
 	test("providerLimits providers are sorted and de-duplicated", () => {

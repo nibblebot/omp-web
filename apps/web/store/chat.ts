@@ -11,6 +11,7 @@ import type {
 	WireAsyncFrame,
 	WireGithubWatch,
 	WireToolLive,
+	WireTranscriptPresentation,
 } from "#lib/wire/protocol";
 import { extractText, scanImages } from "#lib/wire/tool-result";
 import {
@@ -24,6 +25,7 @@ import {
 import { answeringModel, promptTimestamp } from "../chat/turn-usage";
 import { abortedTools, toolResultStatus } from "../chat/tool-interrupt";
 import { noteCallElapsed } from "../chat/tool-concise";
+import { samePresentation, withPresentation } from "../chat/presentation";
 import {
 	applyAsyncResults,
 	asyncResultJobsOf,
@@ -39,6 +41,7 @@ import type { UsageLike } from "../usage/usage";
 import {
 	setState,
 	state,
+	type BashItem,
 	type BashResultLike,
 	type Block,
 	type ChatItem,
@@ -305,6 +308,33 @@ function pushAgentMessage(message: unknown): void {
 }
 
 const bashIndex = (id: number): number => indexWhere((it) => it.kind === "bash" && it.id === id);
+
+/**
+ * A `!`/`$` run's `message_end` carries how an extension presenter draws it: the latest card of
+ * that command takes the answer. A bash item is never patched for it (the transcript index reads
+ * it untracked): a changed answer replaces the item with a copy, same id.
+ */
+function presentRun(
+	lang: BashItem["lang"],
+	command: string,
+	presentation: WireTranscriptPresentation | undefined,
+): void {
+	const items = unwrap(state.items);
+	const index = items.findLastIndex(
+		(it) => it.kind === "bash" && it.lang === lang && it.command === command,
+	);
+	const item = items[index];
+	if (item?.kind !== "bash" || samePresentation(item.presentation, presentation)) return;
+	const next: BashItem = { ...item };
+	if (presentation === undefined) delete next.presentation;
+	else next.presentation = presentation;
+	setState(
+		"items",
+		produce((list) => {
+			list[index] = next;
+		}),
+	);
+}
 
 /** Live chunk from the server relay: append to the in-flight item's output. */
 export function appendBashChunk(id: number, text: string): void {
@@ -901,19 +931,30 @@ export function applyEvent(e: WireSessionEvent): void {
 				});
 				settleLiveCalls(msg);
 				setState("live", "active", false);
+			} else if (msg.role === "bashExecution") {
+				presentRun("bash", msg.command, e.presentation);
+			} else if (msg.role === "pythonExecution") {
+				presentRun("python", msg.code, e.presentation);
 			} else {
 				// A background job settled after its call returned: finish the cards parked on it.
 				const delivered = asyncResultJobsOf(msg);
 				if (delivered.length > 0) settleDeliveredJobs(delivered);
 				// Advisor cards (steered or preserved) settle as custom messages.
 				const notes = advisorNotesOf(msg);
-				if (notes !== null) pushItem({ kind: "advisor", id: nextId++, notes });
+				if (notes !== null)
+					pushItem({ kind: "advisor", id: nextId++, notes, ...withPresentation(e.presentation) });
 				const guest = guestPromptOf(msg);
 				if (guest !== null) pushItem({ kind: "guestPrompt", id: nextId++, ...guest });
 				pushAgentMessage(msg);
 				// Output a background job or daemon reported while it runs (bash `notify`).
 				const reports = jobNotifyReportsOf(msg);
-				if (reports !== null) pushItem({ kind: "jobNotify", id: nextId++, reports });
+				if (reports !== null)
+					pushItem({
+						kind: "jobNotify",
+						id: nextId++,
+						reports,
+						...withPresentation(e.presentation),
+					});
 				// Any other displayable custom message: an extension's, or the session's own notice.
 				const custom = customMessageOf(msg);
 				if (custom !== null) pushItem({ kind: "customMessage", id: nextId++, ...custom });
@@ -935,6 +976,7 @@ export function applyEvent(e: WireSessionEvent): void {
 						item.args = e.args ?? null;
 						item.pending = undefined;
 						if (startedAt !== undefined) item.startedAt = startedAt;
+						if (e.presentation !== undefined) item.presentation = e.presentation;
 					}),
 				);
 			} else {
@@ -952,6 +994,7 @@ export function applyEvent(e: WireSessionEvent): void {
 					status: "running",
 					...callStartedAt(),
 					output: "",
+					...withPresentation(e.presentation),
 				});
 			}
 			// TUI parity (event-controller #updateWorkingMessageFromIntent): the
@@ -1057,6 +1100,9 @@ export function applyEvent(e: WireSessionEvent): void {
 							if (images.length > 0) item.images = images;
 							if (details !== undefined) item.details = details;
 							item.live = undefined;
+							// The presenters' answer for the settled call replaces the one given at start.
+							if (!samePresentation(item.presentation, e.presentation))
+								item.presentation = e.presentation;
 							// A call that returned while its job runs stays parked on the job (its later frames fill the card).
 							const parked = backgroundOf(e.toolName, details, Date.now());
 							if (parked !== undefined) item.background = parked;
@@ -1209,8 +1255,20 @@ export function applyEvent(e: WireSessionEvent): void {
 			// Another agent's message, as it is delivered (see pushAgentMessage).
 			pushAgentMessage(e.message);
 			break;
+		case "todo_reminder":
+			// The agent stopped with open todos. Live only: the session keeps no entry, so a history
+			// load drops the card, as the TUI's reminder.
+			pushItem({
+				kind: "todoReminder",
+				id: nextId++,
+				todos: e.todos.map((todo) => ({ content: todo.content, status: todo.status })),
+				attempt: e.attempt,
+				maxAttempts: e.maxAttempts,
+				...withPresentation(e.presentation),
+			});
+			break;
 		default:
-			// turn_start/turn_end, ttsr_triggered, todo_*: ignored.
+			// turn_start/turn_end, ttsr_triggered, todo_auto_clear: ignored.
 			break;
 	}
 }

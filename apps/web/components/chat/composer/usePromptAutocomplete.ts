@@ -13,7 +13,15 @@ import {
 	ensureEmojiTable,
 	extractTrigger as extractEmojiTrigger,
 } from "../../../prompt/emoji";
-import { listFiles, state } from "../../../state";
+import {
+	applyExtensionEdit,
+	extensionQueryWindow,
+	extensionRows,
+	extensionToken,
+	type ExtensionRow,
+} from "../../../prompt/extension-completions";
+import { call, listFiles, state } from "../../../state";
+import { createDebouncer } from "../../../store/search-debounce";
 import { settingValue } from "../../../store/settings";
 import { commandLiveState, rankCommands } from "../../../prompt/command-registry";
 import { modelMentionRows } from "../../../prompt/model-mention";
@@ -73,6 +81,12 @@ export function usePromptAutocomplete(
 	const [selected, setSelected] = createSignal(0);
 	const [files, setFiles] = createSignal<string[]>([]);
 	const [emojiReady, setEmojiReady] = createSignal(false);
+	/** The latest extension answer, for the token and session it was asked for. */
+	const [extension, setExtension] = createSignal<{
+		sessionId: string;
+		token: AcToken;
+		rows: ExtensionRow[];
+	} | null>(null);
 	let debounceTimer: number | undefined;
 
 	// settingValue is reactive: memoized lists and handlers follow live changes.
@@ -104,8 +118,48 @@ export function usePromptAutocomplete(
 		const ta = getTextarea();
 		const text = message();
 		const caret = ta?.selectionStart ?? text.length;
-		setToken(currentToken(text, caret) ?? emojiToken(text, caret));
+		setToken(
+			currentToken(text, caret) ??
+				emojiToken(text, caret) ??
+				extensionToken(text, caret, state.extensionAutocomplete),
+		);
 	};
+
+	// Extension completions (`ctx.ui.addAutocompleteProvider` in the session): one call per
+	// typing pause, only while the session advertises a provider whose trigger the token holds
+	// (extensionToken). Latest wins; an answer for another session, token or draft is dropped.
+	// A failed call (an older session, a timeout) only shows no rows: it never toasts or logs.
+	const extensionAsk = createDebouncer(150);
+	let extensionSeq = 0;
+	const dropExtension = () => {
+		extensionSeq++;
+		extensionAsk.cancel();
+		setExtension(null);
+	};
+	createEffect(() => {
+		const t = token();
+		if (t?.mode !== "extension") {
+			dropExtension();
+			return;
+		}
+		extensionAsk.schedule(() => {
+			const seq = ++extensionSeq;
+			const sessionId = state.sessionId;
+			const text = message();
+			const { args, offset } = extensionQueryWindow(text, t.end);
+			call("extensionCompletions", args, 10_000).then(
+				(reply) => {
+					if (seq !== extensionSeq || state.sessionId !== sessionId || message() !== text) return;
+					setExtension({ sessionId, token: t, rows: extensionRows(reply, offset, args[0].length) });
+				},
+				() => {
+					if (seq === extensionSeq) setExtension(null);
+				},
+			);
+		});
+	});
+	// A session switch drops the answer and any pending ask.
+	createEffect(on(() => state.sessionId, dropExtension, { defer: true }));
 
 	// @-file completions: debounced server-side walk, latest-wins. An `@int:`
 	// token lists integrations only, so it never walks the project.
@@ -177,6 +231,16 @@ export function usePromptAutocomplete(
 				})),
 			];
 		}
+		if (t.mode === "extension") {
+			const answer = extension();
+			if (!answer || answer.sessionId !== state.sessionId || !sameToken(answer.token, t)) return [];
+			return answer.rows.map((row) => ({
+				label: row.label,
+				detail: row.description,
+				apply: row.edit.insert,
+				edit: row.edit,
+			}));
+		}
 		if (t.mode === "model") {
 			return modelMentionRows(t.query, state.modelBrowser ?? [], recentModels()).map((row) => ({
 				label: `^${row.value}`,
@@ -202,15 +266,20 @@ export function usePromptAutocomplete(
 	const apply = (item: AcItem) => {
 		const t = token();
 		if (!t) return;
-		setMessage(message().slice(0, t.start) + item.apply + message().slice(t.end));
+		let pos: number;
+		if (item.edit) {
+			const next = applyExtensionEdit(message(), item.edit);
+			setMessage(next.text);
+			pos = next.caret;
+		} else {
+			setMessage(message().slice(0, t.start) + item.apply + message().slice(t.end));
+			pos = t.start + item.apply.length;
+		}
 		setToken(null);
 		const ta = getTextarea();
 		requestAnimationFrame(() => {
 			ta?.focus();
-			if (ta) {
-				const pos = t.start + item.apply.length;
-				ta.setSelectionRange(pos, pos);
-			}
+			ta?.setSelectionRange(pos, pos);
 			autoGrow();
 		});
 	};

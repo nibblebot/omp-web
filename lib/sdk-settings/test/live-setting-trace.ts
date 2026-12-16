@@ -298,6 +298,10 @@ export const LIVE_SETTING_TRACE: Readonly<Record<string, string>> = {
 	"todo.remindersMax": "session/todo-tracker.ts:276",
 	"todo.eager": "session/todo-tracker.ts:189",
 	"todo.midRunNudges": "session/todo-tracker.ts:355",
+	// The web settings write pushes the current list to the new backend at once, as the TUI does
+	// (modes/controllers/selector-controller.ts:530): omp-web apps/session/settings-effects.ts.
+	"todo.backend":
+		"session/agent-session.ts:13866 (#todoBackend, read at each list mirror and todo call)",
 	"tasks.todoClearDelay": "modes/interactive-mode.ts:4387",
 	"glob.enabled": "tools/settings.ts:1557; sdk.ts:6236",
 	"grep.enabled": "tools/settings.ts:1558; sdk.ts:6236",
@@ -357,6 +361,10 @@ export const LIVE_SETTING_TRACE: Readonly<Record<string, string>> = {
 	"dev.autoqaPush.endpoint": "tools/report-tool-issue.ts:520",
 	"dev.perfSampling": "perf/sampler.ts:186 (effect)",
 	"extensionHandlers.toolCallTimeoutMs": "extensibility/extensions/runner.ts:2806",
+	// omp-web asks the presenters per block as it ships it, and resyncs the transcript when the row
+	// changes (apps/session/transcript-presenters.ts:285, cfgExtensionTranscriptPresenters.listen).
+	"extensionRenderers.transcriptPresenters":
+		"extensibility/extensions/runner.ts:1757 (getTranscriptPresenters reads it per call)",
 	"browser.enabled": "session/agent-session.ts:3838",
 	"browser.cdpUrl": "tools/browser/select-kind.ts:108",
 	"browser.relay": "tools/browser/select-kind.ts:105",

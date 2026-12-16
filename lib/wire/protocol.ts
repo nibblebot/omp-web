@@ -239,7 +239,47 @@ export interface WebSessionState {
 	sampling?: SamplingState;
 	/** Whether computer use is enabled for the session (settings.get("computer.enabled")). */
 	computerToolEnabled: boolean;
+	/**
+	 * Additive: extension autocomplete providers (`ctx.ui.addAutocompleteProvider`) are registered,
+	 * so the composer may ask `extensionCompletions`. Absent when none is (and on older sessions):
+	 * the composer never asks.
+	 */
+	extensionAutocomplete?: ExtensionAutocompleteAdvert;
 }
+
+/**
+ * What the session's stacked extension autocomplete provider answers for. `triggers` holds the
+ * provider's `triggerCharacters` (pi convention; kata sets `["#"]`): the composer asks only for a
+ * token at the caret that contains one. Without `triggers`, any word token at the caret may trigger.
+ */
+export interface ExtensionAutocompleteAdvert {
+	triggers?: string[];
+}
+
+/**
+ * One precomputed edit of `extensionCompletions`, against the `[text, cursor]` the call sent:
+ * replace UTF-16 `[start, end)` with `insert`, then put the caret at `caret` (an offset in the
+ * edited text).
+ */
+export interface ExtensionCompletionEdit {
+	start: number;
+	end: number;
+	insert: string;
+	caret: number;
+}
+
+/** One `extensionCompletions` row: plain-text label and description, and the edit picking it makes. */
+export interface ExtensionCompletionItem {
+	label: string;
+	description?: string;
+	edit: ExtensionCompletionEdit;
+}
+
+/**
+ * `extensionCompletions` answer: the stacked provider's rows for the token at the cursor (`prefix`
+ * is the text it matched before the cursor), or null when it has none or a newer call superseded it.
+ */
+export type ExtensionCompletionsReply = { prefix: string; items: ExtensionCompletionItem[] } | null;
 
 /** One tool of the live session as `getToolSchemas` answers it (never part of `state`). */
 export interface ToolSchemaInfo {
@@ -1062,6 +1102,9 @@ export type WebMethodName =
 	| "restoreComposerPrediction"
 	| "predictionShown"
 	| "predictionAccepted"
+	// Extension autocomplete (`ctx.ui.addAutocompleteProvider`): `[text, cursor]`, answers an
+	// ExtensionCompletionsReply. Asked only while the state frame carries `extensionAutocomplete`.
+	| "extensionCompletions"
 	| "getSessionStats"
 	// Settings panel (TUI /settings parity)
 	| "getSettings"
@@ -1293,6 +1336,9 @@ export const READ_ONLY_METHODS: Readonly<Partial<Record<WebMethodName, true>>> =
 	// or a new `predictNextMessage` asks.
 	predictionShown: true,
 	predictionAccepted: true,
+	// Runs the extensions' autocomplete providers over the composer text; the answer carries each
+	// row's edit precomputed, and `onApplied` never runs, so nothing in the session changes.
+	extensionCompletions: true,
 	// The two `/schedule` and `/secrets` lists: reads answer the session's pending prompts and secret
 	// references, so a parked one re-posts against the attached session.
 	getScheduledPrompts: true,
@@ -1911,7 +1957,7 @@ export interface WireNotice {
  * (`tool_execution_end` carries the result); `notice` is the wire's own shape
  * above.
  */
-export type WireSessionEvent =
+export type WireSessionEvent = (
 	| Exclude<
 			AgentSessionEvent,
 			{
@@ -1932,7 +1978,38 @@ export type WireSessionEvent =
 	| WireAgentEnd
 	| WireAdvisorCatchupStart
 	| WireAdvisorCatchupEnd
-	| WireNotice;
+	| WireNotice
+) &
+	WirePresented;
+
+/**
+ * How an extension transcript presenter (the SDK's `registerTranscriptPresenter`, gated by
+ * `extensionRenderers.transcriptPresenters`) asked one transcript block to be drawn. Absent means
+ * in full (omp's own card). `hidden` draws nothing; `compact` is one row from the web's own
+ * summary; `{ compact }` replaces that row's text with `label` and adds one row per `rows` entry.
+ * The SDK's TspText label and rows arrive as plain text. A block the user unfolds is drawn in full.
+ */
+export type WireTranscriptPresentation =
+	| "hidden"
+	| "compact"
+	| { compact: { label?: string; rows?: string[] } };
+
+/**
+ * The additive `presentation` a session sets on the events of a presented block:
+ * `tool_execution_start` and `tool_execution_end` (a tool call), `message_end` of a presented
+ * session message (custom messages of the SDK's presented custom types, `!`/`$` runs) and
+ * `todo_reminder`. Absent on every other event and whenever no presenter answered.
+ */
+export interface WirePresented {
+	presentation?: WireTranscriptPresentation;
+}
+
+/** Key of a block in a history frame's `presentations`: a tool call by id, a message by its `timestamp`. */
+export function presentationKey(
+	block: { type: "toolCall"; toolCallId: string } | { type: "message"; timestamp: number },
+): string {
+	return block.type === "toolCall" ? `tool:${block.toolCallId}` : `msg:${block.timestamp}`;
+}
 
 /** One remembered-approval choice of an `approve` ui_request (mirrors the SDK's ExtensionApprovalGrant). */
 export interface UiApprovalGrant {
@@ -2008,7 +2085,14 @@ export type SessionScopedFrame =
 	// original shape); a transcript over the client backpressure cap ships as
 	// byte-bounded sequential frames (`final: false` … `final: true`) that the
 	// client accumulates until the `final` chunk completes the series.
-	| { type: "history"; messages: AgentMessage[]; final?: boolean }
+	// `presentations` (additive) covers the blocks of this frame's messages that an extension
+	// transcript presenter draws other than in full, keyed by `presentationKey`.
+	| {
+			type: "history";
+			messages: AgentMessage[];
+			final?: boolean;
+			presentations?: Record<string, WireTranscriptPresentation>;
+	  }
 	| { type: "state"; state: WebSessionState; stats?: WebSessionStats }
 	| { type: "event"; event: WireSessionEvent }
 	// Live output of an in-flight bash/python call (streamId = the client's

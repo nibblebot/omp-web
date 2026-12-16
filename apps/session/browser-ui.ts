@@ -29,6 +29,7 @@ import { broadcastTo, streams, type ClientConsumer } from "./client-delivery";
 import type { ServerFrame } from "#lib/wire/protocol";
 import { hasBrowserUiClient, webUiRequest } from "./ui-context";
 import { callerPlugin } from "./plugin-attribution";
+import { addExtensionAutocompleteProvider } from "./extension-autocomplete";
 import {
 	BROWSER_UI_METHOD,
 	BROWSER_UI_PLUGIN_OWNER_PREFIX,
@@ -357,8 +358,10 @@ function logEnded(kind: BrowserUiCapability, id: string, err: unknown): void {
  *   {@link browserUiPrimeFrames}) and goes out at once to any attached browser; passing
  *   `undefined` clears it; an invalid payload or a later transport failure logs to stderr,
  *   never stdout;
+ * - autocomplete providers stack per entry and run in the session for the browser composer,
+ *   which receives plain rows with precomputed edits (see extension-autocomplete.ts);
  * - a widget's component factory, custom footers and headers, the window title, writing to
- *   the composer, autocomplete providers and theme switching are no-ops, so no executable
+ *   the composer and theme switching are no-ops, so no executable
  *   code reaches the browser; there are no composer hooks (`composer` is absent, as on
  *   those hosts);
  * - `custom` resolves `undefined` and `onTerminalInput` returns a no-op unsubscribe;
@@ -491,7 +494,7 @@ export function wrapTerminalHooks(
 		setEditorText: () => {},
 		pasteToEditor: () => {},
 		getEditorText: () => "",
-		addAutocompleteProvider: () => {},
+		addAutocompleteProvider: (factory) => addExtensionAutocompleteProvider(entry, factory),
 		// Browser theming is a user setting, not an extension channel.
 		getAllThemes: async () => [],
 		getTheme: async () => undefined,

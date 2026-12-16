@@ -1372,6 +1372,46 @@ pre.terminal.job-notify-lines {
 	}
 }
 
+/* --- Presented blocks (an extension transcript presenter drew the card as one compact row) --- */
+
+.presented-card {
+	align-self: stretch;
+	min-width: 0;
+	background: transparent;
+	border-color: transparent;
+}
+.presented-card > summary.card-header {
+	padding: var(--space-2) var(--space-5);
+	border-radius: var(--r-lg);
+}
+.presented-card > summary.card-header:hover {
+	background: var(--hover);
+}
+.presented-body {
+	padding-top: var(--space-2);
+}
+
+/* --- Todo reminder (the agent stopped with open todos) --- */
+
+.todo-reminder-card {
+	align-self: stretch;
+	min-width: 0;
+	border-color: var(--warning-border);
+}
+.todo-reminder-card > .card-header {
+	align-items: center;
+	gap: var(--space-3);
+	color: var(--warning);
+	font-size: var(--fs-sm);
+}
+.todo-reminder-icon {
+	flex: none;
+}
+.todo-reminder-title {
+	min-width: 0;
+	font-weight: 600;
+}
+
 /* --- Custom messages (an extension's displayable message, or the session's own notice) --- */
 
 .custom-message-card {

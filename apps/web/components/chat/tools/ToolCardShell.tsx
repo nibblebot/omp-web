@@ -16,6 +16,7 @@ import { Dynamic } from "solid-js/web";
 import { effectiveStatus, type BackgroundJob } from "../../../chat/background-job";
 import { toolActivity } from "../../../chat/display-prefs";
 import { callElapsedMs, conciseRow } from "../../../chat/tool-concise";
+import { compactSpec } from "../../../chat/presentation";
 import { toolKind, type ToolIconKey } from "../../../chat/tool-kinds";
 import { capRows, toolRowLimit } from "../../../chat/tool-rows";
 import { createVisibleInterval } from "../../../page-visibility";
@@ -97,7 +98,7 @@ export const RunMemberContext = createContext(false);
 interface ToolShellProps {
 	/** Tool name: the header label, also the key for the category color and icon (chat/tool-kinds.ts). */
 	name: string;
-	/** The call this card renders: the concise row's clock, intent and elapsed (`display.toolActivity: concise`). */
+	/** The call this card renders: the concise row's clock, intent and elapsed (`display.toolActivity: concise`), and an extension presenter's `presentation` of it. */
 	item?: ToolItem;
 	/** One-line argument shown after the name, in the monospace arg slot (command, path, pattern...). */
 	arg?: JSX.Element;
@@ -159,7 +160,10 @@ export const ToolCardShell: Component<ToolShellProps> = (props) => {
 	// opened by a click or the tool-output toggle) instead of the full header. A
 	// consolidated run's cards and Collapsed mode draw header-only: a <details>
 	// closed until clicked (or running, or Ctrl+O), whatever the card's body.
-	const concise = () => toolActivity() === "concise";
+	// An extension presenter's compact answer draws the same row whatever the mode,
+	// its `label` in place of the summary and its `rows` below (`chat/presentation.ts`).
+	const presented = createMemo(() => compactSpec(item?.presentation));
+	const concise = () => presented() !== undefined || toolActivity() === "concise";
 	const inRun = useContext(RunMemberContext);
 	const headerOnly = () => inRun || state.display.toolCards === "collapsed";
 	const collapsible = () => props.collapsible || headerOnly() || concise();
@@ -191,6 +195,7 @@ export const ToolCardShell: Component<ToolShellProps> = (props) => {
 		(was: boolean) => was || !collapsible() || isOpen() || lazy.opened(),
 		false,
 	);
+	const presenterRows = () => (row() === undefined ? undefined : presented()?.rows);
 	return (
 		<Card
 			class={cardClass()}
@@ -208,79 +213,88 @@ export const ToolCardShell: Component<ToolShellProps> = (props) => {
 				else if (e.currentTarget.open !== defaultOpen()) setUserOpen(e.currentTarget.open);
 			}}
 			header={
-				<Show
-					when={row()}
-					fallback={
-						<>
-							<Show
-								when={props.title}
-								fallback={
-									<>
-										<span class="tool-kind" data-kind={kind().category}>
-											<Dynamic component={TOOL_ICONS[kind().icon]} />
-											<span class="tool-name">{props.name}</span>
-										</span>
-										<Show when={props.arg}>
-											<span class="tool-arg">{props.arg}</span>
-										</Show>
-									</>
-								}
-							>
-								{(title) => title()}
-							</Show>
-							{props.meta}
-							<Show when={props.background}>{(job) => <BackgroundBadge job={job()} />}</Show>
-							<Show when={props.status}>
-								<span class="tool-state" data-status={props.status} title={props.status}>
+				<>
+					<Show
+						when={row()}
+						fallback={
+							<>
+								<Show
+									when={props.title}
+									fallback={
+										<>
+											<span class="tool-kind" data-kind={kind().category}>
+												<Dynamic component={TOOL_ICONS[kind().icon]} />
+												<span class="tool-name">{props.name}</span>
+											</span>
+											<Show when={props.arg}>
+												<span class="tool-arg">{props.arg}</span>
+											</Show>
+										</>
+									}
+								>
+									{(title) => title()}
+								</Show>
+								{props.meta}
+								<Show when={props.background}>{(job) => <BackgroundBadge job={job()} />}</Show>
+								<Show when={props.status}>
+									<span class="tool-state" data-status={props.status} title={props.status}>
+										<Switch>
+											<Match when={props.status === "running"}>
+												<LoaderIcon class="tool-spin" />
+											</Match>
+											<Match when={props.status === "error"}>
+												<WarningIcon />
+											</Match>
+											<Match when={props.status === "interrupted"}>
+												<StopIcon />
+											</Match>
+										</Switch>
+										<span class="visually-hidden">{props.status}</span>
+									</span>
+								</Show>
+							</>
+						}
+					>
+						{(line) => (
+							<span class="tool-concise-row">
+								<Show when={line().clock}>
+									{(clock) => <span class="tool-concise-clock">{clock()}</span>}
+								</Show>
+								<span class="tool-concise-state" data-status={line().status} title={props.status}>
 									<Switch>
-										<Match when={props.status === "running"}>
+										<Match when={line().status === "pending"}>
 											<LoaderIcon class="tool-spin" />
 										</Match>
-										<Match when={props.status === "error"}>
+										<Match when={line().status === "success"}>
+											<CheckIcon />
+										</Match>
+										<Match when={line().status === "error"}>
 											<WarningIcon />
 										</Match>
-										<Match when={props.status === "interrupted"}>
+										<Match when={line().status === "aborted"}>
 											<StopIcon />
 										</Match>
 									</Switch>
-									<span class="visually-hidden">{props.status}</span>
+									<span class="visually-hidden">{line().status}</span>
 								</span>
-							</Show>
-						</>
-					}
-				>
-					{(line) => (
-						<span class="tool-concise-row">
-							<Show when={line().clock}>
-								{(clock) => <span class="tool-concise-clock">{clock()}</span>}
-							</Show>
-							<span class="tool-concise-state" data-status={line().status} title={props.status}>
-								<Switch>
-									<Match when={line().status === "pending"}>
-										<LoaderIcon class="tool-spin" />
-									</Match>
-									<Match when={line().status === "success"}>
-										<CheckIcon />
-									</Match>
-									<Match when={line().status === "error"}>
-										<WarningIcon />
-									</Match>
-									<Match when={line().status === "aborted"}>
-										<StopIcon />
-									</Match>
-								</Switch>
-								<span class="visually-hidden">{line().status}</span>
+								<span class="tool-concise-name">{line().name}</span>
+								<span class="tool-concise-summary" title={presented()?.label ?? line().summary}>
+									{presented()?.label ?? line().summary}
+								</span>
+								<Show when={line().elapsed}>
+									{(elapsed) => <span class="tool-concise-elapsed">{elapsed()}</span>}
+								</Show>
 							</span>
-							<span class="tool-concise-name">{line().name}</span>
-							<span class="tool-concise-summary" title={line().summary}>
-								{line().summary}
-							</span>
-							<Show when={line().elapsed}>
-								{(elapsed) => <span class="tool-concise-elapsed">{elapsed()}</span>}
-							</Show>
+						)}
+					</Show>
+					<Show when={presenterRows()?.length}>
+						<span class="presented-rows">
+							<For each={presenterRows()}>
+								{(text) => <span class="presented-row">{text}</span>}
+							</For>
 						</span>
-					)}
-				</Show>
+					</Show>
+				</>
 			}
 		>
 			<Show when={bodyMounted()}>{props.children}</Show>

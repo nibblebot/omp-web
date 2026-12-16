@@ -8,8 +8,9 @@
  *
  * The derivation itself is the pure builders over the raw (unwrapped) item
  * list. It runs untracked except for what can change after an item was pushed:
- * the list's structure and, per tool item, `status`, `details` and
- * `background`. Every other field of every item kind is written once, when the
+ * the list's structure and, per tool item, `status`, `details`, `background`
+ * and `presentation` (an extension presenter's answer, which can hide the call
+ * at its end). Every other field of every item kind is written once, when the
  * item is pushed (an assistant item is never patched), so it is read without a
  * subscription: the transcript holds a handful of signals per tool item instead
  * of one per field of every item. A change recomputes the maps (a raw pass, no
@@ -34,6 +35,7 @@ import type { UsageItem } from "@oh-my-pi/pi-coding-agent/modes/view-model/overl
 import { unwrap } from "solid-js/store";
 import type { ChatItem, ToolItem } from "../state";
 import { hiddenWhileActivitiesOpen } from "./activity-cards";
+import { presentedHidden } from "./presentation";
 import { originJobIds } from "./background-job";
 import { indexToolRuns, type Run } from "./tool-runs";
 import { sameTranscript } from "./transcript-window";
@@ -82,7 +84,7 @@ export interface TranscriptIndex {
 	/** Whether a tool run consumed the assistant message: its thinking draws in the run row. */
 	consumed(id: number): boolean;
 	turnMeta(id: number): TurnMeta | undefined;
-	/** Whether the open Activities panel hides this card. */
+	/** Whether the item draws nothing: an extension presenter hid it, or the open Activities panel shows it instead. */
 	hidden(id: number): boolean;
 	/** Counts up whenever the set of hidden cards changes, so the stream can keep an unpinned viewport in place. */
 	hiddenRev(): number;
@@ -213,6 +215,7 @@ function trackTool(tool: ToolItem): void {
 	void tool.status;
 	void tool.details;
 	void tool.background?.state;
+	void tool.presentation;
 }
 
 export function createTranscriptIndex(
@@ -307,12 +310,21 @@ export function createTranscriptIndex(
 			usageItems: opts.usageItems,
 			turnMeta: meta,
 		};
-		const waitFull = opts.toolActivityHidden ? NO_WAIT : buildWaitRuns(raw, fold);
-
+		// Items an extension presenter hid draw nothing anywhere: no run or wait run takes them.
 		const hiddenIds = new Map<number, true>();
-		let drawn = raw;
+		let visible = raw;
+		if (raw.some(presentedHidden)) {
+			visible = raw.filter((item) => {
+				if (!presentedHidden(item)) return true;
+				hiddenIds.set(item.id, true);
+				return false;
+			});
+		}
+		const waitFull = opts.toolActivityHidden ? NO_WAIT : buildWaitRuns(visible, fold);
+
+		let drawn = visible;
 		if (opts.hideActivityCards) {
-			drawn = raw.filter((item) => {
+			drawn = visible.filter((item) => {
 				if (!hiddenWhileActivitiesOpen(item)) return true;
 				hiddenIds.set(item.id, true);
 				return false;

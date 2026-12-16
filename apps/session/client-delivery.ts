@@ -29,6 +29,7 @@ import {
 	type WireNoticeDownload,
 	type WireSessionEvent,
 	type WireToolLive,
+	type WireTranscriptPresentation,
 } from "#lib/wire/protocol";
 import { sameGithubWatch, slimGithubWatch } from "#lib/wire/github-watch";
 import { ReplayRing } from "#lib/wire/replay-ring";
@@ -36,6 +37,7 @@ import { sameAsyncFrame, sameToolLive, slimAsyncFrame, toolLiveOf } from "#lib/w
 import { extractText, scanImages } from "#lib/wire/tool-result";
 import { isRecord } from "#lib/wire/type-guards";
 import type { SessionEntry } from "./session-entry";
+import type { MessagePresentations } from "./transcript-presenters";
 
 // ---------------------------------------------------------------------------
 // Browser-socket delivery. Live deltas carry session-global seqs
@@ -468,23 +470,42 @@ export type HistoryFrame = Extract<SessionScopedFrame, { type: "history" }>;
  * oversized frame: image blocks are stripped, then long strings and array
  * tails are clipped, so the stream survives regardless. A message between the
  * frame budget and that ceiling stays verbatim in a paced frame of its own.
+ *
+ * `present` (only while an extension transcript presenter is registered) gives each message's
+ * `presentations` entries; a frame carries the entries of its own messages, and their bytes count
+ * toward its budget. No frame carries the field when no entry exists.
  */
-export function historyFrames(sessionMessages: AgentMessage[]): HistoryFrame[] {
+export function historyFrames(
+	sessionMessages: AgentMessage[],
+	present?: MessagePresentations,
+): HistoryFrame[] {
 	// Strip first: a trace can be most of a message's bytes, and the size checks
 	// below must see what ships (a message over the ceiling only because of its
 	// trace would otherwise be clipped, output text included).
 	const messages = sessionMessages.map(messageWithoutShellTrace);
-	const whole = JSON.stringify({ type: "history", messages });
-	if (utf8Bytes(whole) <= HISTORY_CHUNK_BYTES) return [{ type: "history", messages }];
+	const entries = present === undefined ? undefined : messages.map(present);
+	let all: Record<string, WireTranscriptPresentation> | undefined;
+	for (const own of entries ?? []) if (own !== undefined) all = Object.assign(all ?? {}, own);
+	const single: HistoryFrame =
+		all === undefined
+			? { type: "history", messages }
+			: { type: "history", messages, presentations: all };
+	if (utf8Bytes(JSON.stringify(single)) <= HISTORY_CHUNK_BYTES) return [single];
 	const frames: HistoryFrame[] = [];
 	let batch: AgentMessage[] = [];
+	let batchPresentations: Record<string, WireTranscriptPresentation> | undefined;
 	let batchBytes = 0;
 	const flush = (final: boolean): void => {
-		frames.push({ type: "history", messages: batch, final });
+		frames.push(
+			batchPresentations === undefined
+				? { type: "history", messages: batch, final }
+				: { type: "history", messages: batch, final, presentations: batchPresentations },
+		);
 		batch = [];
+		batchPresentations = undefined;
 		batchBytes = 0;
 	};
-	for (const message of messages) {
+	for (const [index, message] of messages.entries()) {
 		let wire: AgentMessage = message;
 		let bytes = utf8Bytes(JSON.stringify(wire));
 		if (bytes > MESSAGE_REPLICATION_CEILING_BYTES) {
@@ -495,9 +516,15 @@ export function historyFrames(sessionMessages: AgentMessage[]): HistoryFrame[] {
 				bytes = utf8Bytes(JSON.stringify(wire));
 			}
 		}
+		const own = entries?.[index];
+		// Each entry ships as `"key":value,` in the frame's map.
+		if (own !== undefined)
+			for (const key in own)
+				bytes += utf8Bytes(JSON.stringify(key)) + utf8Bytes(JSON.stringify(own[key])) + 2;
 		// +1: the array separator each message adds to the frame.
 		if (batch.length > 0 && batchBytes + bytes + 1 > HISTORY_CHUNK_BYTES) flush(false);
 		batch.push(wire);
+		if (own !== undefined) batchPresentations = Object.assign(batchPresentations ?? {}, own);
 		batchBytes += bytes + 1;
 	}
 	if (batch.length > 0) flush(true);

@@ -516,6 +516,41 @@ describe("history: bang-shell and python runs render as settled cards", () => {
 			{ command: "print(1)", lang: "python", dimmed: false, output: "1\n", exitCode: 1 },
 		]);
 	});
+
+	test("a chunked history applies the presentations of every chunk", () => {
+		connect();
+		FakeWebSocket.instances.at(-1)!.onopen?.();
+		dispatch(attached("session-a"));
+		const run = (command: string, timestamp: number) => ({
+			role: "bashExecution",
+			command,
+			output: "",
+			exitCode: 0,
+			cancelled: false,
+			truncated: false,
+			timestamp,
+		});
+		dispatch({
+			type: "history",
+			messages: [userMsg("q"), run("ls", 10)],
+			presentations: { "msg:10": "hidden" },
+			final: false,
+		} as ServerFrame);
+		dispatch({ type: "history", messages: [run("pwd", 11)], final: false } as ServerFrame);
+		dispatch({
+			type: "history",
+			messages: [run("id", 12)],
+			presentations: { "msg:12": "compact" },
+			final: true,
+		} as ServerFrame);
+		expect(
+			state.items.flatMap((it) => (it.kind === "bash" ? [[it.command, it.presentation]] : [])),
+		).toEqual([
+			["ls", "hidden"],
+			["pwd", undefined],
+			["id", "compact"],
+		]);
+	});
 });
 
 describe("replayed mid-ask transcript (an ask card must not read done while pending)", () => {

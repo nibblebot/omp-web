@@ -26,6 +26,8 @@ import { assistantBlocks, capTail, tabsToSpaces, userText } from "../store/chat"
 import type { UsageLike } from "../usage/usage";
 import { answeringModel, promptTimestamp } from "./turn-usage";
 import { turnErrorDetail } from "./turn-error";
+import { presentationKey, type WireTranscriptPresentation } from "#lib/wire/protocol";
+import { withPresentation } from "./presentation";
 
 /** Tail kept of a tool result or shell run's output when a settled transcript is built. */
 export const TOOL_OUTPUT_CAP = 8000;
@@ -50,7 +52,11 @@ export interface HistoryAppend {
  * place, identity preserved) instead of creating a duplicate.
  */
 export interface HistoryBuilder {
-	append(messages: readonly AgentMessage[]): HistoryAppend;
+	/** `presentations`: the history frame's extension presenter answers (`presentationKey`), for these messages' blocks. */
+	append(
+		messages: readonly AgentMessage[],
+		presentations?: Readonly<Record<string, WireTranscriptPresentation>>,
+	): HistoryAppend;
 	/** True while a tool item this builder made has no result yet, or is parked on a running background job. */
 	hasPendingCalls(): boolean;
 	/** Citation table built from every message appended so far (`wire-refs.ts`). */
@@ -69,7 +75,11 @@ export function createHistoryBuilder(nextId: () => number = sequence()): History
 	// Citation lookup for this transcript; subagent pages carry their own copy on each assistant item.
 	const wireRefs = createWireRefTable();
 	return {
-		append(messages) {
+		append(messages, presentations) {
+			const callPresentation = (toolCallId: string) =>
+				withPresentation(presentations?.[presentationKey({ type: "toolCall", toolCallId })]);
+			const messagePresentation = (timestamp: number) =>
+				withPresentation(presentations?.[presentationKey({ type: "message", timestamp })]);
 			const items: ChatItem[] = [];
 			const fresh = new Set<ToolItem>();
 			const patched = new Set<ToolItem>();
@@ -136,6 +146,7 @@ export function createHistoryBuilder(nextId: () => number = sequence()): History
 							status: "running",
 							...(meta.completedAt !== undefined ? { startedAt: meta.completedAt } : {}),
 							output: "",
+							...callPresentation(c.id),
 						};
 						if (!tools.has(c.id)) tools.set(c.id, item);
 						fresh.add(item);
@@ -172,6 +183,7 @@ export function createHistoryBuilder(nextId: () => number = sequence()): History
 							...(images.length > 0 ? { images } : {}),
 							details: msg.details,
 							...(parkedUnmatched !== undefined ? { background: parkedUnmatched } : {}),
+							...callPresentation(msg.toolCallId),
 						};
 						tools.set(msg.toolCallId, unmatched);
 						fresh.add(unmatched);
@@ -202,6 +214,7 @@ export function createHistoryBuilder(nextId: () => number = sequence()): History
 						output: capTail(msg.output, TOOL_OUTPUT_CAP),
 						exitCode: msg.exitCode ?? null,
 						truncated: msg.truncated,
+						...messagePresentation(msg.timestamp),
 					});
 				} else if (msg.role === "compactionSummary") {
 					// The settled divider for a compaction boundary (see compaction-view).
@@ -212,13 +225,25 @@ export function createHistoryBuilder(nextId: () => number = sequence()): History
 					// every other displayable custom message render inline like the TUI; hidden
 					// custom/developer messages, and displayable types the web shows elsewhere, do not.
 					const notes = advisorNotesOf(msg);
-					if (notes !== null) items.push({ kind: "advisor", id: nextId(), notes });
+					if (notes !== null)
+						items.push({
+							kind: "advisor",
+							id: nextId(),
+							notes,
+							...messagePresentation(msg.timestamp),
+						});
 					const guest = guestPromptOf(msg);
 					if (guest !== null) items.push({ kind: "guestPrompt", id: nextId(), ...guest });
 					const agent = agentMessageOf(msg);
 					if (agent !== null) items.push({ kind: "agentMessage", id: nextId(), ...agent });
 					const reports = jobNotifyReportsOf(msg);
-					if (reports !== null) items.push({ kind: "jobNotify", id: nextId(), reports });
+					if (reports !== null)
+						items.push({
+							kind: "jobNotify",
+							id: nextId(),
+							reports,
+							...messagePresentation(msg.timestamp),
+						});
 					const custom = customMessageOf(msg);
 					if (custom !== null) items.push({ kind: "customMessage", id: nextId(), ...custom });
 					// A job that settled after its call returned: the delivery settles the parked card.

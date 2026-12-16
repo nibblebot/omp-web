@@ -47,6 +47,7 @@ import type {
 	WireGithubWatch,
 	WireNoticeDownload,
 	WireToolLive,
+	WireTranscriptPresentation,
 } from "#lib/wire/protocol";
 import {
 	BROWSER_REDIAL_CLOSE,
@@ -193,6 +194,26 @@ export type BashItem = {
 	output: string;
 	exitCode: number | null;
 	truncated: boolean;
+	/** How an extension transcript presenter draws the run (`chat/presentation.ts`); absent = in full. A change replaces the item. */
+	presentation?: WireTranscriptPresentation;
+};
+/** One open todo of a reminder (the SDK's `TodoItem` as the event carries it). */
+export interface ReminderTodo {
+	content: string;
+	status: string;
+}
+/**
+ * The agent stopped with open todos and the session reminded it (`todo_reminder`). Live only: the
+ * session keeps no entry for it, so a history load drops it, as the TUI's reminder.
+ */
+export type TodoReminderItem = {
+	kind: "todoReminder";
+	id: number;
+	todos: ReminderTodo[];
+	attempt: number;
+	maxAttempts: number;
+	/** How an extension transcript presenter draws the reminder (`chat/presentation.ts`); absent = in full. */
+	presentation?: WireTranscriptPresentation;
 };
 export type CompactionItem = {
 	kind: "compaction";
@@ -262,8 +283,11 @@ export type ChatItem =
 			background?: BackgroundJob;
 			/** A bash or ask call the model is still writing, or has finished writing and the loop has not started: `args.command`/`args.html` is the head the wire carried so far, and `tool_execution_start` makes the card the real one in place. */
 			pending?: true;
+			/** How an extension transcript presenter draws the call (`chat/presentation.ts`): set at `tool_execution_start`, replaced at `tool_execution_end`; absent = as `display.toolActivity` says. */
+			presentation?: WireTranscriptPresentation;
 	  }
 	| BashItem
+	| TodoReminderItem
 	| CompactionItem
 	| AdvisorItem
 	| { kind: "guestPrompt"; id: number; from: string; text: string }
@@ -576,6 +600,8 @@ export const [state, setState] = createStore({
 	preciseModeEnabled: false,
 	sampling: undefined as WebSessionState["sampling"],
 	computerToolEnabled: false,
+	/** Extension autocomplete providers the session advertises; undefined = none, never ask. */
+	extensionAutocomplete: undefined as WebSessionState["extensionAutocomplete"],
 	// Live auto-retry countdown (auto_retry_start/auto_retry_end events).
 	retryInfo: null as {
 		attempt: number;
@@ -868,6 +894,19 @@ function worktreeRemovedToastText(name: string, path: string): string {
  * (each attach starts a fresh priming series).
  */
 let pendingHistory: AgentMessage[] | null = null;
+/** The `presentations` maps of the chunks in `pendingHistory`, merged; undefined while none carried one. */
+let pendingPresentations: HistoryPresentations | undefined;
+
+type HistoryPresentations = Record<string, WireTranscriptPresentation>;
+
+/** One map of a chunked series' presentations: a chunk without a map adds nothing. */
+function mergePresentations(
+	into: HistoryPresentations | undefined,
+	next: HistoryPresentations | undefined,
+): HistoryPresentations | undefined {
+	if (next === undefined) return into;
+	return into === undefined ? { ...next } : Object.assign(into, next);
+}
 
 /**
  * Frame seqs already applied on THIS connection's prime window. A delta that
@@ -883,7 +922,8 @@ let pendingHistory: AgentMessage[] | null = null;
  */
 const seenFrameSeqs = new SeqWindow(CLIENT_RING_CAP);
 
-export function loadHistory(messages: AgentMessage[]): void {
+/** `presentations`: the history frame's extension presenter answers, keyed by `presentationKey`. */
+export function loadHistory(messages: AgentMessage[], presentations?: HistoryPresentations): void {
 	clearPendingDeltas();
 	// The rebuild wipes items pushed by any live-delivered delta since the
 	// snapshot; the ring replay re-delivers those frames, so forget what was
@@ -897,7 +937,7 @@ export function loadHistory(messages: AgentMessage[]): void {
 	// store re-walk every prior item on each push: quadratic, ~400ms of main
 	// thread on a 2 MB transcript before the chat could paint.
 	const builder = createHistoryBuilder(nextChatId);
-	const built = builder.append(messages);
+	const built = builder.append(messages, presentations);
 	// The side questions asked in this session go back in where they were asked.
 	const builtItems = withBtwNotes(built.items);
 	// A re-attach of the session on screen (every reconnect that cannot resume,
@@ -970,6 +1010,7 @@ function applyState(s: WebSessionState, stats?: WebSessionStats): void {
 		preciseModeEnabled: s.preciseModeEnabled === true,
 		sampling: s.sampling,
 		computerToolEnabled: s.computerToolEnabled,
+		extensionAutocomplete: s.extensionAutocomplete,
 		// R8: state snapshots carry readyAt once the gate clears. Only apply it
 		// when present so a pre-gate snapshot can't clobber a `ready` broadcast.
 		...(s.readyAt !== undefined ? { readyAt: s.readyAt } : {}),
@@ -1716,6 +1757,7 @@ export function connect(): void {
 			// Every attach re-primes history from scratch: drop any in-flight
 			// chunked-series accumulation from the previous attach/session.
 			pendingHistory = null;
+			pendingPresentations = undefined;
 			// A fresh priming series starts; the replay-dedup window resets
 			// (seqs restart per connection, see seenFrameSeqs).
 			seenFrameSeqs.clear();
@@ -1797,19 +1839,24 @@ export function connect(): void {
 				// WITHOUT `final` (the original single-frame shape) is complete
 				// on its own. Reassemble before loadHistory; it rebuilds items
 				// from the whole transcript, so a partial load would lose data.
+				// Each chunk's `presentations` covers its own messages: the maps merge like the messages.
 				if (frame.final === undefined) {
 					pendingHistory = null;
-					loadHistory(frame.messages);
+					pendingPresentations = undefined;
+					loadHistory(frame.messages, frame.presentations);
 				} else if (frame.final) {
 					const all =
 						pendingHistory === null ? frame.messages : pendingHistory.concat(frame.messages);
+					const presentations = mergePresentations(pendingPresentations, frame.presentations);
 					pendingHistory = null;
-					loadHistory(all);
+					pendingPresentations = undefined;
+					loadHistory(all, presentations);
 				} else {
 					pendingHistory =
 						pendingHistory === null
 							? frame.messages.slice()
 							: pendingHistory.concat(frame.messages);
+					pendingPresentations = mergePresentations(pendingPresentations, frame.presentations);
 				}
 				break;
 			}
