@@ -491,7 +491,10 @@ const stories: Story[] = [
 				name: "Open (Ctrl+O), collapsed cards",
 				description:
 					"Show-everything with Tool Cards Collapsed in the Consolidated layout: Ctrl+O opens the run and its cards, so every body shows as in the Expanded density.",
-				seed: () => setState("display", { toolCards: "collapsed", toolLayout: "consolidated" }),
+				seed: () => {
+					setState("display", { toolCards: "collapsed", toolLayout: "consolidated" });
+					setState("toolsExpanded", true);
+				},
 				render: () => <ToolRunRow run={settledRun} waitRuns={noWaitRuns} />,
 			},
 		],
