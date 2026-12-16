@@ -42,9 +42,11 @@ const RunCall: Component<{
  * (chat/tool-runs.ts), e.g. "4 read • 2 glob • 1 thinking • 7 req". Opening the
  * row lists the folded thinking and the run's calls as tool cards, drawn by the
  * Tool Cards density (Collapsed header-only, Expanded card bodies, in this layout
- * as in Full). A call that is still running shows under the row even while it is
- * closed, and folds back in once it finishes. Ctrl+O (`toolsExpanded`) opens
- * every run and every card; a click on a row overrides it until the next Ctrl+O.
+ * as in Full). Expanded density starts every run open; Collapsed starts it
+ * closed. A click on the row toggles it either way. A call that is still running
+ * shows under the row even while it is closed, and folds back in once it
+ * finishes. Ctrl+O (`toolsExpanded`) opens every run and every card; a click on
+ * a row overrides it until the next Ctrl+O.
  */
 export const ToolRunRow: Component<{
 	run: Run;
@@ -54,13 +56,11 @@ export const ToolRunRow: Component<{
 }> = (props) => {
 	const [userOpen, setUserOpen] = createSignal<boolean | null>(null);
 	createEffect(
-		on(
-			() => state.toolsExpanded,
-			() => setUserOpen(null),
-			{ defer: true },
-		),
+		on([() => state.toolsExpanded, () => state.display.toolCards], () => setUserOpen(null), {
+			defer: true,
+		}),
 	);
-	const open = () => userOpen() ?? state.toolsExpanded;
+	const open = () => userOpen() ?? (state.toolsExpanded || state.display.toolCards === "expanded");
 	// The thinking the folded assistants would have drawn: none while thinking is hidden.
 	const thinking = createMemo(() =>
 		hideThinkingBlock()

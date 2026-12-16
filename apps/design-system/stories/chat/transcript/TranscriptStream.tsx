@@ -354,7 +354,7 @@ export default defineStory({
 		{
 			name: "Session: tool cards consolidated",
 			description:
-				"Tool Layout Consolidated with Tool Cards Expanded: each run of consecutive calls is one summary row. The first run folds the reasoning of the message before it (its text stays); the second run's running call shows under its row until it finishes. A click opens a run to expanded cards.",
+				"Tool Layout Consolidated with Tool Cards Expanded: each run of consecutive calls starts open with expanded cards, and a click on its summary row folds it. The first run folds the reasoning of the message before it (its text stays); the second run's running call stays visible until it finishes.",
 			seed: () => seedToolRuns({ toolLayout: "consolidated" }),
 			render: () => (
 				<div class="ds-frame ds-frame-tall ds-frame-column">
@@ -365,7 +365,7 @@ export default defineStory({
 		{
 			name: "Session: tool cards consolidated, collapsed",
 			description:
-				"Tool Layout Consolidated with Tool Cards Collapsed: the runs stay one summary row each, and opening a run draws its cards header-only, opening one on click; the running call stays open.",
+				"Tool Layout Consolidated with Tool Cards Collapsed: each run starts closed as one summary row; a click opens it to header-only cards that open on their own click, and the running call stays open.",
 			seed: () => seedToolRuns({ toolCards: "collapsed", toolLayout: "consolidated" }),
 			render: () => (
 				<div class="ds-frame ds-frame-tall ds-frame-column">

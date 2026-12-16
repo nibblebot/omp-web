@@ -469,23 +469,24 @@ const stories: Story[] = [
 		},
 		variants: [
 			{
-				name: "Closed",
+				name: "Expanded cards (open by default)",
 				description:
-					"Consolidated tool layout: one row per run, counted by tool, with the thinking folded from the message before it and the err/req/duration/turns meta.",
+					"Consolidated tool layout with Tool Cards Expanded: the run starts open, with the thinking folded from the message before it, expanded cards, and the err/req/duration/turns meta. Clicking the summary row folds it.",
+				render: () => <ToolRunRow run={settledRun} waitRuns={noWaitRuns} />,
+			},
+			{
+				name: "Closed (collapsed cards)",
+				description:
+					"Tool Cards Collapsed starts the run closed: one row per run, counted by tool, with the thinking and meta folded. Clicking the row opens it to header-only cards.",
+				seed: () => setState("display", { toolCards: "collapsed", toolLayout: "consolidated" }),
 				render: () => <ToolRunRow run={settledRun} waitRuns={noWaitRuns} />,
 			},
 			{
 				name: "Running call under a closed run",
 				description:
-					"A call that is still running shows open under its row, and folds back in when it finishes.",
+					"With Tool Cards Collapsed the run stays closed, but a call that is still running shows open under its row, and folds back in when it finishes.",
+				seed: () => setState("display", { toolCards: "collapsed", toolLayout: "consolidated" }),
 				render: () => <ToolRunRow run={runningRun} waitRuns={noWaitRuns} />,
-			},
-			{
-				name: "Open (Ctrl+O), expanded cards",
-				description:
-					"Show-everything opens the run (a click on the row does too): the folded thinking, then the run's calls as cards drawn by the default Expanded density. A Collapsed density draws them header-only.",
-				seed: { toolsExpanded: true },
-				render: () => <ToolRunRow run={settledRun} waitRuns={noWaitRuns} />,
 			},
 			{
 				name: "Open (Ctrl+O), collapsed cards",

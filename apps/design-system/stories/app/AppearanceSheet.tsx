@@ -44,7 +44,7 @@ export default defineStory({
 		{
 			name: "Consolidated tool layout, expanded cards",
 			description:
-				"Tool Layout is Consolidated while Tool Cards stays Expanded: Tool Output Rows still shows (it follows Expanded regardless of layout), and the transcript draws one summary row per tool run with expanded card bodies inside.",
+				"Tool Layout is Consolidated while Tool Cards stays Expanded: Tool Output Rows still shows (it follows Expanded regardless of layout), and each tool run starts open with expanded card bodies inside; clicking its summary row folds it.",
 			seed: () => {
 				seedAppearanceSettings();
 				seedThemes();
@@ -55,7 +55,7 @@ export default defineStory({
 		{
 			name: "Collapsed cards, consolidated tool layout",
 			description:
-				"Tool Cards Collapsed with Tool Layout Consolidated: Tool Output Rows hides, and a run's cards draw header-only.",
+				"Tool Cards Collapsed with Tool Layout Consolidated: Tool Output Rows hides, runs start closed as summary rows, and opening one draws its cards header-only.",
 			seed: () => {
 				seedAppearanceSettings();
 				seedThemes();

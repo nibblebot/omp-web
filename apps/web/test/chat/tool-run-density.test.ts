@@ -47,14 +47,28 @@ const renderRun = (item: ToolItem) => {
 const renderCard = (item: ToolItem) => renderToString(() => createComponent(ToolCard, { item }));
 
 describe("tool layout and card density", () => {
-	test("a running call under a closed consolidated run follows Expanded density (card, not header-only)", () => {
-		const expanded = renderRun(bash("running"));
-		expect(expanded).toContain("ZZ-BODY");
-		expect(expanded).not.toContain('<details class="card tool-card');
+	test("Consolidated with Expanded starts the run open with expanded cards", () => {
+		const html = renderRun(bash("done"));
+		expect(html).toContain('aria-expanded="true"');
+		expect(html).toContain("ZZ-BODY");
+		expect(html).not.toContain('<details class="card tool-card');
+	});
 
+	test("Consolidated with Collapsed starts the run closed with no card bodies", () => {
 		setState("display", "toolCards", "collapsed");
-		const collapsed = renderRun(bash("running"));
-		expect(collapsed).toContain('<details class="card tool-card');
+		const html = renderRun(bash("done"));
+		expect(html).toContain('aria-expanded="false"');
+		expect(html).not.toContain("ZZ-BODY");
+		expect(html).not.toContain("run-row-content");
+	});
+
+	test("a running call stays visible under a closed Collapsed run, header-only and open", () => {
+		setState("display", "toolCards", "collapsed");
+		const html = renderRun(bash("running"));
+		expect(html).toContain('aria-expanded="false"');
+		expect(html).toContain("run-row-content");
+		expect(html).toContain("ZZ-BODY");
+		expect(html).toContain('<details class="card tool-card');
 	});
 
 	test("Ctrl+O still shows every card body in every layout and density", () => {
