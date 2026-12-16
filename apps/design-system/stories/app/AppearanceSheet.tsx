@@ -14,7 +14,7 @@ export default defineStory({
 		{
 			name: "Defaults",
 			description:
-				"Right side sheet, separate from Settings. Groups in order: Theme & text, Transcript, Status, Composer, Motion, Sidebar. Composer holds the Enter Key choice (Auto sends with a mouse and inserts a newline on touch). Theme & text holds the Mode control, the theme picker with its link toggle, the themes footer (folder, Reload themes, failed files) and Font Size. Toggles apply live; the SDK rows write like the Settings sheet did, the browser rows persist under omp.display.* and omp.sidebar*. Transcript's Tool Activity picks Detailed, Concise or Hidden; Status's Usage Items lists the facts usage lines hold.",
+				"Right side sheet, separate from Settings. Groups in order: Theme & text, Transcript, Status, Composer, Motion, Sidebar. Composer holds the Enter Key choice (Auto sends with a mouse and inserts a newline on touch). Theme & text holds the Mode control, the theme picker with its link toggle, the themes footer (folder, Reload themes, failed files) and Font Size. Toggles apply live; the SDK rows write like the Settings sheet did, the browser rows persist under omp.display.* and omp.sidebar*. Transcript's Tool Cards picks Collapsed or Expanded, Tool Layout picks Full or Consolidated, and Tool Output Rows shows while Expanded is selected; Tool Activity picks Detailed, Concise or Hidden. Status's Usage Items lists the facts usage lines hold.",
 			seed: () => {
 				seedAppearanceSettings();
 				seedThemes();
@@ -38,6 +38,28 @@ export default defineStory({
 			seed: () => {
 				seedAppearanceSettings();
 				seedThemes({ linked: false, dark: "removed-theme" });
+			},
+			render: (ctx) => <AppearanceSheet onClose={ctx.close} />,
+		},
+		{
+			name: "Consolidated tool layout, expanded cards",
+			description:
+				"Tool Layout is Consolidated while Tool Cards stays Expanded: Tool Output Rows still shows (it follows Expanded regardless of layout), and the transcript draws one summary row per tool run with expanded card bodies inside.",
+			seed: () => {
+				seedAppearanceSettings();
+				seedThemes();
+				setState("display", { toolCards: "expanded", toolLayout: "consolidated" });
+			},
+			render: (ctx) => <AppearanceSheet onClose={ctx.close} />,
+		},
+		{
+			name: "Collapsed cards, consolidated tool layout",
+			description:
+				"Tool Cards Collapsed with Tool Layout Consolidated: Tool Output Rows hides, and a run's cards draw header-only.",
+			seed: () => {
+				seedAppearanceSettings();
+				seedThemes();
+				setState("display", { toolCards: "collapsed", toolLayout: "consolidated" });
 			},
 			render: (ctx) => <AppearanceSheet onClose={ctx.close} />,
 		},

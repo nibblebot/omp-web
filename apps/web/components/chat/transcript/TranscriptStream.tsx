@@ -132,7 +132,7 @@ export const TranscriptStream: Component<{
 	const index = createTranscriptIndex(
 		() => props.items,
 		() => ({
-			consolidated: state.display.toolCards === "consolidated",
+			consolidated: state.display.toolLayout === "consolidated",
 			toolActivityHidden: toolActivityHidden(),
 			hideActivityCards: session() && isActivitiesOpen(),
 			hideThinking: hideThinkingBlock(),

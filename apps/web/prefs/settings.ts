@@ -199,7 +199,12 @@ const WEB_UI_SEARCH_ROWS: {
 	},
 	{
 		label: "Tool Cards",
-		keywords: "tool cards collapsed consolidated expanded calls runs summary header transcript",
+		keywords: "tool cards collapsed expanded header transcript",
+		tabId: APPEARANCE_MENU_TAB,
+	},
+	{
+		label: "Tool Layout",
+		keywords: "tool layout full consolidated calls runs summary row transcript",
 		tabId: APPEARANCE_MENU_TAB,
 	},
 	{

@@ -471,7 +471,7 @@ const stories: Story[] = [
 			{
 				name: "Closed",
 				description:
-					"Consolidated tool cards: one row per run, counted by tool, with the thinking folded from the message before it and the err/req/duration/turns meta.",
+					"Consolidated tool layout: one row per run, counted by tool, with the thinking folded from the message before it and the err/req/duration/turns meta.",
 				render: () => <ToolRunRow run={settledRun} waitRuns={noWaitRuns} />,
 			},
 			{
@@ -481,10 +481,17 @@ const stories: Story[] = [
 				render: () => <ToolRunRow run={runningRun} waitRuns={noWaitRuns} />,
 			},
 			{
-				name: "Open (Ctrl+O)",
+				name: "Open (Ctrl+O), expanded cards",
 				description:
-					"Show-everything opens the run (a click on the row does too): the folded thinking, then the run's calls as header-only cards that each open on their own click. Ctrl+O opens those as well.",
+					"Show-everything opens the run (a click on the row does too): the folded thinking, then the run's calls as cards drawn by the default Expanded density. A Collapsed density draws them header-only.",
 				seed: { toolsExpanded: true },
+				render: () => <ToolRunRow run={settledRun} waitRuns={noWaitRuns} />,
+			},
+			{
+				name: "Open (Ctrl+O), collapsed cards",
+				description:
+					"Show-everything with Tool Cards Collapsed in the Consolidated layout: Ctrl+O opens the run and its cards, so every body shows as in the Expanded density.",
+				seed: () => setState("display", { toolCards: "collapsed", toolLayout: "consolidated" }),
 				render: () => <ToolRunRow run={settledRun} waitRuns={noWaitRuns} />,
 			},
 		],

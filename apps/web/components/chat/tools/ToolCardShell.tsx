@@ -92,9 +92,6 @@ export function createRowToggle(open: () => boolean) {
 /** The tool call a card renders; `ToolCardShell` stamps it on the card root as `data-tool-call-id` so a jump from elsewhere in the transcript finds the card (`chat/tool-jump.ts`). */
 export const ToolCallIdContext = createContext<string>();
 
-/** Provided as true by a consolidated run row: its cards draw header-only and open on click, as in Collapsed mode. */
-export const RunMemberContext = createContext(false);
-
 interface ToolShellProps {
 	/** Tool name: the header label, also the key for the category color and icon (chat/tool-kinds.ts). */
 	name: string;
@@ -157,15 +154,15 @@ export const ToolCardShell: Component<ToolShellProps> = (props) => {
 	const toolCallId = useContext(ToolCallIdContext);
 	const item = props.item;
 	// `display.toolActivity: concise` draws one row per call (the TUI's status row,
-	// opened by a click or the tool-output toggle) instead of the full header. A
-	// consolidated run's cards and Collapsed mode draw header-only: a <details>
-	// closed until clicked (or running, or Ctrl+O), whatever the card's body.
-	// An extension presenter's compact answer draws the same row whatever the mode,
-	// its `label` in place of the summary and its `rows` below (`chat/presentation.ts`).
+	// opened by a click or the tool-output toggle) instead of the full header. The
+	// Collapsed card density draws header-only in both tool layouts (a consolidated
+	// run's cards too): a <details> closed until clicked (or running, or Ctrl+O),
+	// whatever the card's body. An extension presenter's compact answer draws the
+	// same row whatever the density, its `label` in place of the summary and its
+	// `rows` below (`chat/presentation.ts`).
 	const presented = createMemo(() => compactSpec(item?.presentation));
 	const concise = () => presented() !== undefined || toolActivity() === "concise";
-	const inRun = useContext(RunMemberContext);
-	const headerOnly = () => inRun || state.display.toolCards === "collapsed";
+	const headerOnly = () => state.display.toolCards === "collapsed";
 	const collapsible = () => props.collapsible || headerOnly() || concise();
 	// The status the card shows (a folded wait card passes its run's last call).
 	const rowStatus = (): ToolStatus | undefined =>

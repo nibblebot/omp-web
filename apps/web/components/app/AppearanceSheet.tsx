@@ -2,6 +2,7 @@ import { createEffect, createSignal, For, on, onCleanup, Show, type Component } 
 import {
 	ENTER_KEY_CHOICES,
 	TOOL_CARD_MODES,
+	TOOL_LAYOUTS,
 	TOOL_ROW_CHOICES,
 	TRANSCRIPT_WIDTHS,
 } from "../../prefs/display";
@@ -143,7 +144,7 @@ export const AppearanceSheet: Component<{ onClose: () => void }> = (props) => {
 					</SettingsRowLayout>
 				</SettingsGroup>
 				<SettingsGroup title="Transcript">
-					{/* Browser display rows of this group (Width, Tool cards, Advisor) go here, above the SDK rows. */}
+					{/* Browser display rows of this group (Width, Tool cards, Tool layout, Advisor) go here, above the SDK rows. */}
 					<SettingsRowLayout label="Width" compact stacked>
 						<SettingSegmented
 							label="Width"
@@ -160,7 +161,7 @@ export const AppearanceSheet: Component<{ onClose: () => void }> = (props) => {
 					</SettingsRowLayout>
 					<SettingsRowLayout
 						label="Tool Cards"
-						description="Collapsed shows header-only cards, Consolidated one row per run of tool calls, Expanded the full cards. Tap a card's hidden-lines button to show all of its output; Ctrl+O on a keyboard shows everything."
+						description="Collapsed shows header-only cards; Expanded shows full card bodies. Tap a card's hidden-lines button to show all of its output; Ctrl+O on a keyboard shows everything."
 						compact
 						stacked
 					>
@@ -174,6 +175,25 @@ export const AppearanceSheet: Component<{ onClose: () => void }> = (props) => {
 							onChange={(value) => {
 								const mode = TOOL_CARD_MODES.find((m) => m === value);
 								if (mode) setDisplayPref("toolCards", mode);
+							}}
+						/>
+					</SettingsRowLayout>
+					<SettingsRowLayout
+						label="Tool Layout"
+						description="Full shows one card per tool call; Consolidated folds a run of calls into one summary row."
+						compact
+						stacked
+					>
+						<SettingSegmented
+							label="Tool Layout"
+							options={TOOL_LAYOUTS.map((value) => ({
+								value,
+								label: value[0]!.toUpperCase() + value.slice(1),
+							}))}
+							value={state.display.toolLayout}
+							onChange={(value) => {
+								const layout = TOOL_LAYOUTS.find((l) => l === value);
+								if (layout) setDisplayPref("toolLayout", layout);
 							}}
 						/>
 					</SettingsRowLayout>

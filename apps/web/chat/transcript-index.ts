@@ -56,7 +56,7 @@ export function isRunMember(slot: object): slot is RunMember {
 
 /** What the index derives from; read in a tracking scope, so a change recomputes it. */
 export interface TranscriptIndexOptions {
-	/** Consolidated tool cards mode. */
+	/** Consolidated tool layout (`toolLayout`). */
 	consolidated: boolean;
 	/** `display.toolActivity` is `hidden`: no call draws, so no run forms. */
 	toolActivityHidden: boolean;

@@ -13,7 +13,7 @@ export function isProseless(item: Extract<ChatItem, { kind: "assistant" }>): boo
 }
 
 /** One consolidated run: a maximal contiguous sequence of tool calls, drawn as
- *  a single summary row (Consolidated tool cards). Prose-less assistant items
+ *  a single summary row (Consolidated tool layout). Prose-less assistant items
  *  between its calls, or at the end of the assistant suffix right before its
  *  first call, are consumed by the run: their thinking, turn count and
  *  durations are folded in and their cards draw nothing. A pre-run suffix that
@@ -168,9 +168,9 @@ const NO_RUNS: ToolRunIndex = { runOf: new Map(), consumedAssistantIds: new Set(
 
 /**
  * The runs the transcript draws as summary rows, indexed for its per-item lookups.
- * Empty unless `consolidated` (the Consolidated tool cards mode) and the tool
- * activity is shown: with `toolActivityHidden` no call draws, so no run forms and
- * thinking stays on its own assistant card.
+ * Empty unless `consolidated` (the Consolidated tool layout) and the tool activity
+ * is shown: with `toolActivityHidden` no call draws, so no run forms and thinking
+ * stays on its own assistant card.
  */
 export function indexToolRuns(
 	items: readonly ChatItem[],

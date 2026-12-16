@@ -16,7 +16,6 @@ import { formatDurationMs } from "../../../../usage/usage";
 import { createLazyOpen } from "../../../ui/lazy-open";
 import { Markdown } from "../../../ui/Markdown";
 import { ToolCard } from "../../tools/ToolCard";
-import { RunMemberContext } from "../../tools/ToolCardShell";
 import { WaitToolCard } from "../../tools/WaitToolCard";
 import { thinkingView } from "./AssistantCard";
 
@@ -39,13 +38,13 @@ const RunCall: Component<{
 );
 
 /**
- * Consolidated tool cards: one summary row per run of consecutive tool calls
+ * Consolidated tool layout: one summary row per run of consecutive tool calls
  * (chat/tool-runs.ts), e.g. "4 read • 2 glob • 1 thinking • 7 req". Opening the
- * row lists the folded thinking and the run's calls as header-only cards, each
- * opening on its own click. A call that is still running shows under the row
- * even while it is closed, and folds back in once it finishes. Ctrl+O
- * (`toolsExpanded`) opens every run; a click on a row overrides it until the
- * next Ctrl+O.
+ * row lists the folded thinking and the run's calls as tool cards, drawn by the
+ * Tool Cards density (Collapsed header-only, Expanded card bodies, in this layout
+ * as in Full). A call that is still running shows under the row even while it is
+ * closed, and folds back in once it finishes. Ctrl+O (`toolsExpanded`) opens
+ * every run and every card; a click on a row overrides it until the next Ctrl+O.
  */
 export const ToolRunRow: Component<{
 	run: Run;
@@ -157,13 +156,9 @@ export const ToolRunRow: Component<{
 							}}
 						</For>
 					</Show>
-					<RunMemberContext.Provider value={true}>
-						<For each={shownCalls()}>
-							{(item) => (
-								<RunCall item={item} waitRuns={props.waitRuns} originOf={props.originOf} />
-							)}
-						</For>
-					</RunMemberContext.Provider>
+					<For each={shownCalls()}>
+						{(item) => <RunCall item={item} waitRuns={props.waitRuns} originOf={props.originOf} />}
+					</For>
 				</div>
 			</Show>
 		</div>

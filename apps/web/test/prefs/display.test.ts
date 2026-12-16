@@ -61,21 +61,68 @@ describe("omp.display.* preferences", () => {
 		}
 	});
 
-	test("tool cards default to expanded with 20 rows and accept only their choices", () => {
+	test("tool cards default to expanded, full layout and 20 rows and accept only their choices", () => {
 		const defaults = loadDisplayPrefs(memoryStorage());
 		expect(defaults.toolCards).toBe("expanded");
+		expect(defaults.toolLayout).toBe("full");
 		expect(defaults.toolRows).toBe("20");
-		for (const mode of ["collapsed", "consolidated", "expanded"] as const) {
+		for (const mode of ["collapsed", "expanded"] as const) {
 			expect(loadDisplayPrefs(memoryStorage({ "omp.display.toolCards": mode })).toolCards).toBe(
 				mode,
+			);
+		}
+		for (const layout of ["full", "consolidated"] as const) {
+			expect(loadDisplayPrefs(memoryStorage({ "omp.display.toolLayout": layout })).toolLayout).toBe(
+				layout,
 			);
 		}
 		for (const rows of ["10", "20", "40", "all"] as const) {
 			expect(loadDisplayPrefs(memoryStorage({ "omp.display.toolRows": rows })).toolRows).toBe(rows);
 		}
-		const bad = memoryStorage({ "omp.display.toolCards": "chips", "omp.display.toolRows": "30" });
-		expect(loadDisplayPrefs(bad).toolCards).toBe("expanded");
-		expect(loadDisplayPrefs(bad).toolRows).toBe("20");
+		const bad = memoryStorage({
+			"omp.display.toolCards": "chips",
+			"omp.display.toolLayout": "grid",
+			"omp.display.toolRows": "30",
+		});
+		expect(loadDisplayPrefs(bad)).toMatchObject({
+			toolCards: "expanded",
+			toolLayout: "full",
+			toolRows: "20",
+		});
+	});
+
+	test("a stored three-way toolCards=consolidated migrates to the Consolidated layout at default density", () => {
+		const storage = memoryStorage({ "omp.display.toolCards": "consolidated" });
+		const loaded = loadDisplayPrefs(storage);
+		expect(loaded.toolCards).toBe("expanded");
+		expect(loaded.toolLayout).toBe("consolidated");
+		expect(storage.entries.get("omp.display.toolCards")).toBe("expanded");
+		expect(storage.entries.get("omp.display.toolLayout")).toBe("consolidated");
+		// A later density change keeps the migrated layout.
+		saveDisplayPref("toolCards", "collapsed", storage);
+		expect(loadDisplayPrefs(storage)).toMatchObject({
+			toolCards: "collapsed",
+			toolLayout: "consolidated",
+		});
+	});
+
+	test("stored collapsed and expanded keep their density in the Full layout", () => {
+		for (const mode of ["collapsed", "expanded"] as const) {
+			const loaded = loadDisplayPrefs(memoryStorage({ "omp.display.toolCards": mode }));
+			expect(loaded.toolCards).toBe(mode);
+			expect(loaded.toolLayout).toBe("full");
+		}
+	});
+
+	test("a stored toolLayout wins over a leftover legacy consolidated density", () => {
+		const loaded = loadDisplayPrefs(
+			memoryStorage({
+				"omp.display.toolCards": "consolidated",
+				"omp.display.toolLayout": "full",
+			}),
+		);
+		expect(loaded.toolCards).toBe("expanded");
+		expect(loaded.toolLayout).toBe("full");
 	});
 
 	test("a storage that throws loads defaults and drops writes without failing", () => {

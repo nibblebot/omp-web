@@ -326,7 +326,7 @@ export default defineStory({
 		{
 			name: "Session: tool cards collapsed",
 			description:
-				"Tool cards Collapsed: every call is a header-only card, specialised ones included. A click opens one; the running call stays open.",
+				"Tool Cards Collapsed in the Full layout: every call is a header-only card, specialised ones included. A click opens one; the running call stays open.",
 			seed: () => seedToolRuns({ toolCards: "collapsed" }),
 			render: () => (
 				<div class="ds-frame ds-frame-tall ds-frame-column">
@@ -354,8 +354,19 @@ export default defineStory({
 		{
 			name: "Session: tool cards consolidated",
 			description:
-				"Tool cards Consolidated: each run of consecutive calls is one summary row. The first run folds the reasoning of the message before it (its text stays); the second run's running call shows under its row until it finishes. A click opens a run to header-only cards.",
-			seed: () => seedToolRuns({ toolCards: "consolidated" }),
+				"Tool Layout Consolidated with Tool Cards Expanded: each run of consecutive calls is one summary row. The first run folds the reasoning of the message before it (its text stays); the second run's running call shows under its row until it finishes. A click opens a run to expanded cards.",
+			seed: () => seedToolRuns({ toolLayout: "consolidated" }),
+			render: () => (
+				<div class="ds-frame ds-frame-tall ds-frame-column">
+					<TranscriptStream items={state.items} variant="session" />
+				</div>
+			),
+		},
+		{
+			name: "Session: tool cards consolidated, collapsed",
+			description:
+				"Tool Layout Consolidated with Tool Cards Collapsed: the runs stay one summary row each, and opening a run draws its cards header-only, opening one on click; the running call stays open.",
+			seed: () => seedToolRuns({ toolCards: "collapsed", toolLayout: "consolidated" }),
 			render: () => (
 				<div class="ds-frame ds-frame-tall ds-frame-column">
 					<TranscriptStream items={state.items} variant="session" />

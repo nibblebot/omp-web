@@ -65,11 +65,15 @@ export function choicePref<const V extends string>(
 /** Transcript column width presets, narrowest to widest; tokens.css maps each to a cap (`--col-w-*`). */
 export const TRANSCRIPT_WIDTHS = ["narrow", "default", "wide", "full"] as const;
 
-/** Tool card modes, least to most detail: header-only cards, one row per run of calls, full cards. */
-export const TOOL_CARD_MODES = ["collapsed", "consolidated", "expanded"] as const;
+/** Tool card density: header-only cards or full card bodies; the layout picks what a card is. */
+export const TOOL_CARD_MODES = ["collapsed", "expanded"] as const;
 export type ToolCardMode = (typeof TOOL_CARD_MODES)[number];
 
-/** Row caps for tool output in Expanded mode; "all" lifts the cap. */
+/** Tool card layout, independent of density: one card per call (Full) or one summary row per run of calls (Consolidated). */
+export const TOOL_LAYOUTS = ["full", "consolidated"] as const;
+export type ToolLayout = (typeof TOOL_LAYOUTS)[number];
+
+/** Row caps for tool output in Expanded density; "all" lifts the cap. */
 export const TOOL_ROW_CHOICES = ["10", "20", "40", "all"] as const;
 export type ToolRowChoice = (typeof TOOL_ROW_CHOICES)[number];
 
@@ -84,8 +88,10 @@ export type EnterKeyPref = (typeof ENTER_KEY_CHOICES)[number];
 export const DISPLAY_PREFS = {
 	/** Chat column width (transcript and composer); applied as `data-width` on the root by `setDisplayPref`. */
 	width: choicePref("width", TRANSCRIPT_WIDTHS, "default"),
-	/** How tool calls render: header-only cards, one summary row per run of calls, or full cards. */
+	/** How tool cards draw: header-only (Collapsed) or full card bodies (Expanded), in both layouts. */
 	toolCards: choicePref("toolCards", TOOL_CARD_MODES, "expanded"),
+	/** How tool calls lay out: a card per call (Full) or one summary row per run of calls (Consolidated). */
+	toolLayout: choicePref("toolLayout", TOOL_LAYOUTS, "full"),
 	/** Rows of tool output an Expanded card shows before its "hidden lines" note; "all" shows everything. */
 	toolRows: choicePref("toolRows", TOOL_ROW_CHOICES, "20"),
 	/** Fade in the freshly streamed tail of an assistant message. */
@@ -117,13 +123,16 @@ function defaultStorage(): DisplayStorage | undefined {
 	}
 }
 
-function readPref<T>(pref: DisplayPref<T>, storage: DisplayStorage | undefined): T {
-	let raw: string | null = null;
+function readStored(key: string, storage: DisplayStorage | undefined): string | null {
 	try {
-		raw = storage?.getItem(pref.key) ?? null;
+		return storage?.getItem(key) ?? null;
 	} catch {
-		raw = null;
+		return null;
 	}
+}
+
+function readPref<T>(pref: DisplayPref<T>, storage: DisplayStorage | undefined): T {
+	const raw = readStored(pref.key, storage);
 	return (raw === null ? undefined : pref.parse(raw)) ?? pref.fallback;
 }
 
@@ -139,6 +148,18 @@ export function loadDisplayPrefs(
 	const loaded: Record<string, unknown> = {};
 	for (const [name, pref] of Object.entries(DISPLAY_PREFS) as [string, DisplayPref<unknown>][]) {
 		loaded[name] = readPref(pref, storage);
+	}
+	// `toolCards` used to be one three-way choice (collapsed | consolidated | expanded).
+	// A stored "consolidated" now means the Consolidated tool layout at the default
+	// card density. Persist the migrated pair so a later density change cannot fall
+	// the layout back to Full.
+	if (readStored(DISPLAY_PREFS.toolCards.key, storage) === "consolidated") {
+		const layoutRaw = readStored(DISPLAY_PREFS.toolLayout.key, storage);
+		if (layoutRaw === null || DISPLAY_PREFS.toolLayout.parse(layoutRaw) === undefined) {
+			loaded.toolLayout = "consolidated";
+			saveDisplayPref("toolCards", loaded.toolCards as DisplayPrefs["toolCards"], storage);
+			saveDisplayPref("toolLayout", "consolidated", storage);
+		}
 	}
 	return loaded as DisplayPrefs;
 }
