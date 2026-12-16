@@ -320,10 +320,10 @@ describe("getModelBrowser", () => {
 		expect(rows[1]).not.toHaveProperty("locked");
 	});
 
-	test("answers a full registry inside one callback envelope", async () => {
-		// Full SDK rows with compat tables ran past the 1 MiB cap; the browser
-		// projects each row to provider/id/context/reasoning plus a lock code.
-		const registry = Array.from({ length: 5000 }, (_, i) => ({
+	test("pages a registry larger than one callback envelope, each page inside one", async () => {
+		// A registry of discovered catalogs (6000+ models) runs past the 1 MiB cap even
+		// as slim rows; the browser reads it in pages that each fit one envelope.
+		const registry = Array.from({ length: 12_000 }, (_, i) => ({
 			provider: `provider-${i % 40}`,
 			id: `model-with-a-long-identifier-${i}`,
 			contextWindow: 200_000,
@@ -342,9 +342,38 @@ describe("getModelBrowser", () => {
 				},
 			},
 		} as unknown as SessionEntry;
-		const rows = (await methodsTable().getModelBrowser!(entry, [])) as unknown[];
-		expect(rows).toHaveLength(5000);
-		expect(JSON.stringify(rows).length).toBeLessThan(ENVELOPE_MAX_BYTES);
+		const all = (await methodsTable().getModelBrowser!(entry, [])) as unknown[];
+		expect(JSON.stringify(all).length).toBeGreaterThan(ENVELOPE_MAX_BYTES);
+		const paged: unknown[] = [];
+		let pages = 0;
+		for (let from: number | undefined = 0; from !== undefined; pages++) {
+			const page = (await methodsTable().getModelBrowser!(entry, [{ from }])) as {
+				entries: unknown[];
+				next?: number;
+			};
+			const answer = { type: "call_result", id: "x".repeat(36), ok: true, data: page };
+			expect(Buffer.byteLength(JSON.stringify(answer), "utf8")).toBeLessThan(ENVELOPE_MAX_BYTES);
+			paged.push(...page.entries);
+			from = page.next;
+		}
+		expect(pages).toBeGreaterThan(1);
+		expect(paged).toEqual(all);
+	});
+
+	test("rejects a page request without a non-negative integer start", async () => {
+		const entry = {
+			session: {
+				settings: Settings.isolated(),
+				scopedModels: [],
+				modelRegistry: {
+					awaitBackgroundRefresh: async () => {},
+					getAll: () => [],
+					getAvailable: () => [],
+				},
+			},
+		} as unknown as SessionEntry;
+		await expect(methodsTable().getModelBrowser!(entry, [{ from: -1 }])).rejects.toThrow("from");
+		await expect(methodsTable().getModelBrowser!(entry, [{}])).rejects.toThrow("from");
 	});
 });
 

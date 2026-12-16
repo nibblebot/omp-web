@@ -1,5 +1,5 @@
 import { createSignal } from "solid-js";
-import type { ModelBrowserEntry, ModelPresetsAnswer } from "#lib/wire/protocol";
+import type { ModelBrowserEntry, ModelBrowserPage, ModelPresetsAnswer } from "#lib/wire/protocol";
 import { call, pushNotice, setState, state } from "../state";
 import type { ModelDialogTab } from "../state";
 
@@ -124,9 +124,31 @@ export function setModelPickerTask(on: boolean): void {
 	setState("modelPickerTask", on);
 }
 
-export async function loadModelBrowser(): Promise<void> {
+let browserLoad: Promise<void> | undefined;
+
+/** Read the session's model catalog page by page; concurrent callers share one read. */
+export function loadModelBrowser(): Promise<void> {
+	browserLoad ??= readModelBrowser().finally(() => {
+		browserLoad = undefined;
+	});
+	return browserLoad;
+}
+
+async function readModelBrowser(): Promise<void> {
 	try {
-		const models = (await call("getModelBrowser", [])) as ModelBrowserEntry[];
+		const models: ModelBrowserEntry[] = [];
+		for (let from: number | undefined = 0; from !== undefined;) {
+			const answer = (await call("getModelBrowser", [{ from }])) as
+				| ModelBrowserPage
+				| ModelBrowserEntry[];
+			// A session from before paging ignores `from` and answers the whole catalog.
+			if (Array.isArray(answer)) {
+				setState("modelBrowser", answer);
+				return;
+			}
+			for (const row of answer.entries) models.push(row);
+			from = answer.next;
+		}
 		setState("modelBrowser", models);
 	} catch (err) {
 		setState("modelBrowser", []);

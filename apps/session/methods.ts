@@ -21,6 +21,7 @@ import {
 } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
 import { AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
 import { BlobStore } from "@oh-my-pi/pi-coding-agent/session/blob-store";
+import type { Model } from "@oh-my-pi/pi-ai";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import type { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import { USER_INTERRUPT_LABEL } from "@oh-my-pi/pi-coding-agent/session/messages";
@@ -35,6 +36,7 @@ import type {
 	AbortAnswer,
 	IntegrationMentionEntry,
 	ModelBrowserEntry,
+	ModelBrowserPage,
 	ModelLockReason,
 	QueuedCommandRef,
 	QueuedMessageRef,
@@ -43,7 +45,11 @@ import type {
 	ToolBriefInfo,
 	WebMethodName,
 } from "#lib/wire/protocol";
-import { READ_ONLY_METHODS, TOOL_BRIEF_DESCRIPTION_CHARS } from "#lib/wire/protocol";
+import {
+	MODEL_BROWSER_PAGE_BYTES,
+	READ_ONLY_METHODS,
+	TOOL_BRIEF_DESCRIPTION_CHARS,
+} from "#lib/wire/protocol";
 import { oversizedImageNotice } from "#lib/wire/image-limits";
 import { acceptsSamplingValue, isSamplingParameter, samplingValueError } from "#lib/wire/sampling";
 import type { CollabSession, Images } from "./collab-session";
@@ -1051,8 +1057,15 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 				thinkingLevel: session.configuredThinkingLevel(),
 			};
 		},
-		getModelBrowser: async (entry): Promise<ModelBrowserEntry[]> => {
+		getModelBrowser: async (entry, a): Promise<ModelBrowserEntry[] | ModelBrowserPage> => {
 			const { session } = entry;
+			const page = a[0] as { from?: unknown } | undefined;
+			if (
+				page !== undefined &&
+				(typeof page?.from !== "number" || !Number.isSafeInteger(page.from) || page.from < 0)
+			) {
+				throw new Error("getModelBrowser page requires a non-negative integer from");
+			}
 			await session.modelRegistry.awaitBackgroundRefresh();
 			const usable = new Set(
 				// "all": role assignments may name non-chat models (search, tts, ...), which the chat-only default hides.
@@ -1063,7 +1076,7 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 			const scope = new Set(
 				session.scopedModels.map(({ model }) => `${model.provider}/${model.id}`),
 			);
-			return session.modelRegistry.getAll().map((model) => {
+			const toRow = (model: Model): ModelBrowserEntry => {
 				const { provider, id, contextWindow, reasoning } = model;
 				const locked: ModelLockReason | undefined = disabled.has(provider)
 					? "disabled"
@@ -1093,7 +1106,23 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 					...(locked ? { locked } : {}),
 					...(scope.has(`${provider}/${id}`) ? { scoped: true as const } : {}),
 				};
-			});
+			};
+			const models = session.modelRegistry.getAll();
+			if (page === undefined) return models.map(toRow);
+			// One answer must fit one callback envelope: rows from `from` up to the byte budget,
+			// at least one so the reader always advances.
+			const from = page.from as number;
+			const entries: ModelBrowserEntry[] = [];
+			let bytes = 2;
+			let index = from;
+			for (; index < models.length; index++) {
+				const row = toRow(models[index]!);
+				const rowBytes = Buffer.byteLength(JSON.stringify(row), "utf8") + 1;
+				if (entries.length > 0 && bytes + rowBytes > MODEL_BROWSER_PAGE_BYTES) break;
+				entries.push(row);
+				bytes += rowBytes;
+			}
+			return index < models.length ? { entries, next: index } : { entries };
 		},
 		setTaskModel: async (entry, a) => {
 			const { settings } = entry.session;

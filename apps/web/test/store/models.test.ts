@@ -4,6 +4,7 @@ import { setState, state } from "../../state";
 import {
 	clearModelPreset,
 	deleteModelPreset,
+	loadModelBrowser,
 	openModelDialog,
 	presetNameError,
 	runModelPresetCommand,
@@ -40,6 +41,7 @@ beforeEach(() => {
 	setState("modelDialogTab", "presets");
 	setState("modelDialogRole", undefined);
 	setState("modelPickerTask", false);
+	setState("modelBrowser", []);
 });
 
 afterEach(() => restore());
@@ -127,6 +129,36 @@ describe("setThinkingSelector", () => {
 		expect(await setThinkingSelector("low")).toBe(true);
 		expect(calls).toEqual([{ method: "setThinkingLevel", args: ["low"] }]);
 		expect(notices()).toEqual([{ level: "info", message: "Thinking: low." }]);
+	});
+});
+
+describe("loadModelBrowser", () => {
+	const row = (id: string) => ({
+		provider: "p",
+		id,
+		contextWindow: 1,
+		reasoning: false,
+		kind: "chat",
+	});
+
+	test("reads every page of the catalog, then publishes it once", async () => {
+		respond = (_method, args) => {
+			const { from } = args[0] as { from: number };
+			return from === 0 ? { entries: [row("a"), row("b")], next: 2 } : { entries: [row("c")] };
+		};
+		await loadModelBrowser();
+		expect(calls).toEqual([
+			{ method: "getModelBrowser", args: [{ from: 0 }] },
+			{ method: "getModelBrowser", args: [{ from: 2 }] },
+		]);
+		expect(state.modelBrowser.map((m) => m.id)).toEqual(["a", "b", "c"]);
+	});
+
+	test("takes the whole catalog from a session that answers without pages", async () => {
+		respond = () => [row("a")];
+		await loadModelBrowser();
+		expect(calls).toHaveLength(1);
+		expect(state.modelBrowser.map((m) => m.id)).toEqual(["a"]);
 	});
 });
 

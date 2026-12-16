@@ -22,7 +22,7 @@ import type { ProviderKind } from "#lib/runtime/provider-protocol";
 /**
  * Why a model-browser row is unusable: no credentials for its provider, or the
  * provider is disabled. The web derives the sentence (`lockMessage`); the code
- * keeps every row small enough for one callback envelope on a full registry.
+ * keeps every row small, so a `getModelBrowser` page holds many rows.
  */
 export type ModelLockReason = "credentials" | "disabled";
 
@@ -49,6 +49,23 @@ export type ModelBrowserEntry = Pick<Model, "provider" | "id" | "contextWindow" 
 	/** Present (true) only when the session has a model scope and this row is in it; the `^` completion follows the scope. */
 	scoped?: true;
 };
+
+/**
+ * Serialized-size budget of the rows in one `getModelBrowser({ from })` page. A call answer must fit one
+ * callback envelope (ENVELOPE_MAX_BYTES, 1 MiB) with the call_result wrapper around it, and a full registry
+ * (thousands of discovered models) does not, so the browser reads the catalog a page at a time.
+ */
+export const MODEL_BROWSER_PAGE_BYTES = 768 * 1024;
+
+/**
+ * Answer of `getModelBrowser({ from })`: registry rows from index `from` within MODEL_BROWSER_PAGE_BYTES
+ * (always at least one row while any remain), and `next`, the index to ask for, while more follow.
+ * Without an argument the method answers the whole `ModelBrowserEntry[]`, as sessions before paging do.
+ */
+export interface ModelBrowserPage {
+	entries: ModelBrowserEntry[];
+	next?: number;
+}
 
 /** Settings layer that owns a model preset's effective definition. */
 export type ModelPresetSource = "global" | "project" | "overlay" | "runtime";
