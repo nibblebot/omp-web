@@ -203,6 +203,8 @@ function isUnmirroredToControl(frame: Record<string, unknown>): boolean {
 		case "bash_chunk":
 		case "python_chunk":
 		case "job_widgets":
+		case "terminal_output":
+		case "terminal_exit":
 			return true;
 		case "event": {
 			const event = frame.event;

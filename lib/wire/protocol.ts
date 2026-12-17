@@ -1246,7 +1246,13 @@ export type WebMethodName =
 	| "cancelScheduledPrompt"
 	| "getSecrets"
 	| "addNamedSecret"
-	| "removeNamedSecret";
+	| "removeNamedSecret"
+	// The terminal dock pane's PTY on the session host (see TERMINAL_METHODS).
+	| "terminalOpen"
+	| "terminalAttach"
+	| "terminalInput"
+	| "terminalResize"
+	| "terminalClose";
 
 /**
  * Methods that change no session state. The session skips the post-mutation
@@ -1363,6 +1369,22 @@ export const SESSION_REPLACING_METHODS = [
 	"clearSession",
 	"deleteSession",
 ] as const satisfies readonly WebMethodName[];
+
+/**
+ * The terminal pane's process-scoped methods. They drive a PTY owned by the
+ * session process (its cwd, inside a clone's sandbox), not session state: no
+ * post-mutation `state` frame follows them, and the stale-scope check ignores
+ * `sessionId` because a terminal outlives a newSession/switchSession in the
+ * same process. They are not READ_ONLY: a parked call still waits for the
+ * attachment's state frame like any other mutation.
+ */
+export const TERMINAL_METHODS: Readonly<Partial<Record<WebMethodName, true>>> = {
+	terminalOpen: true,
+	terminalAttach: true,
+	terminalInput: true,
+	terminalResize: true,
+	terminalClose: true,
+};
 
 // Client → server (`{"cmd": ...}` messages on the browser socket; one command per message, acked).
 // Routing is by STREAM ATTACHMENT: on omp-session a /ws socket is attached
@@ -2087,6 +2109,22 @@ export interface WireBtwRecord extends WireBtwTurn {
 export type WebSessionStats = SessionStats & { forkBaseline?: SessionSpend };
 
 /**
+ * The session terminal's state as `terminalAttach` / `terminalOpen` answer:
+ * `data` is base64 of the last bytes written to the PTY (the scrollback tail
+ * the session keeps, at most `TERMINAL_SNAPSHOT_BYTES` raw), ending at byte
+ * `offset` of the terminal's output stream, where the next `terminal_output`
+ * frame continues.
+ */
+export interface TerminalSnapshot {
+	alive: boolean;
+	exitCode: number | null;
+	cols: number;
+	rows: number;
+	data: string;
+	offset: number;
+}
+
+/**
  * Session-scoped frames as the server composes them, before broadcastTo
  * stamps the session handle. A bare omp-session sends them unstamped; the
  * fleet edge adds the roster workspace id as `scope` when proxying.
@@ -2159,7 +2197,18 @@ export type SessionScopedFrame =
 	// the step ended and so sent after its `turn_end`, possibly while a later step runs. `timestamp` is the
 	// step's assistant message `timestamp` (the history frame's `stepSummaries` key, `stepSummaryKey`).
 	// Ringed and idempotent: a later frame for the same step replaces the caption.
-	| { type: "step_summary"; timestamp: number; summary: string };
+	| { type: "step_summary"; timestamp: number; summary: string }
+	// Live PTY output of the session's terminal pane (`TERMINAL_METHODS`).
+	// `data` is base64 of the raw bytes (a chunk may split a UTF-8 sequence);
+	// `offset` is the byte offset of `data`'s first byte in the terminal's
+	// monotonically numbered output stream, so a client spots a missed chunk
+	// (a gap or a lost frame) and re-attaches for a fresh snapshot. An empty
+	// `data` at a newer offset marks dropped output when nothing else follows.
+	// Never ringed.
+	| { type: "terminal_output"; data: string; offset: number }
+	// The PTY's shell exited with `exitCode`. Never ringed; a re-attach
+	// snapshot carries the same exit code.
+	| { type: "terminal_exit"; exitCode: number };
 
 /**
  * Session-scoped frame types (SessionScopedFrame's `type` values). The fleet
@@ -2192,6 +2241,8 @@ export const SESSION_SCOPED_FRAME_LIST = [
 	"collab_status",
 	"job_widgets",
 	"step_summary",
+	"terminal_output",
+	"terminal_exit",
 ] as const satisfies readonly SessionScopedFrame["type"][];
 // Exhaustiveness pin (finding #63): addition-direction guard; a session-scoped
 // frame added to the union without a row above would otherwise be forwarded

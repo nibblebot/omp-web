@@ -94,6 +94,7 @@ export const LOADERS: Record<FeatureId, Loader> = {
 	todos: () => import("./todos"),
 	providers: () => import("./providers"),
 	plugins: () => import("./plugins"),
+	terminal: () => import("./terminal"),
 	debug: () => import("./debug"),
 };
 
