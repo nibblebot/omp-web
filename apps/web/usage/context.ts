@@ -30,11 +30,13 @@ export function getContextUsageLevel(percent: number, contextWindow: number): Co
  *  ("1.0M", "1.5k"); without it, values round to whole numbers and trailing
  *  ".0" is trimmed ("1M", "2k"). */
 export function formatCompactTokens(n: number, keepDecimals: boolean): string {
-	if (n >= 1_000_000) {
+	// Switch units where the rounded value would reach the next unit (999,500
+	// rounds to "1000k"; it reads "1M"), not at the unit boundary exactly.
+	if (n >= 999_500) {
 		const m = (n / 1_000_000).toFixed(1);
 		return keepDecimals ? `${m}M` : `${m.replace(/\.0$/, "")}M`;
 	}
-	if (keepDecimals && n >= 1000 && n < 10_000) return `${(n / 1000).toFixed(1)}k`;
+	if (keepDecimals && n >= 1000 && n < 9950) return `${(n / 1000).toFixed(1)}k`;
 	return `${Math.round(n / 1000)}k`;
 }
 
