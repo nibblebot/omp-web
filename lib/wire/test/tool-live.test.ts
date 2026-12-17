@@ -58,6 +58,37 @@ describe("slimEvalStatus", () => {
 		expect(typeof message === "string" && message.length).toBe(LIVE_TEXT_CHARS);
 	});
 
+	test("reads the events each cell keeps, after the call-level log of older builds", () => {
+		const live = slimEvalStatus({
+			statusEvents: [{ op: "log", message: "legacy" }],
+			statusEventsElided: 1,
+			cells: [
+				{ index: 0, statusEvents: [{ op: "ls", path: "a" }], statusEventsElided: 2 },
+				{ index: 1, statusEvents: [{ op: "log", message: "second" }] },
+				null,
+			],
+		});
+		expect(live).toEqual({
+			kind: "eval",
+			status: [
+				{ op: "log", message: "legacy" },
+				{ op: "ls", path: "a" },
+				{ op: "log", message: "second" },
+			],
+			elided: 3,
+		});
+	});
+
+	test("a cell that only dropped events still reports them", () => {
+		expect(
+			slimEvalStatus({ cells: [{ index: 0, statusEvents: [], statusEventsElided: 4 }] }),
+		).toEqual({
+			kind: "eval",
+			status: [],
+			elided: 4,
+		});
+	});
+
 	test("is undefined when nothing was logged", () => {
 		expect(slimEvalStatus({ cells: [] })).toBeUndefined();
 		expect(slimEvalStatus({ statusEvents: [] })).toBeUndefined();
@@ -161,7 +192,7 @@ describe("slimWaitJobs", () => {
 describe("toolLiveOf and sameToolLive", () => {
 	test("only eval and wait have a live status", () => {
 		expect(toolLiveOf("bash", { statusEvents: [{ op: "log" }] })).toBeUndefined();
-		expect(toolLiveOf("eval", { statusEvents: [{ op: "log" }] })?.kind).toBe("eval");
+		expect(toolLiveOf("eval", { cells: [{ statusEvents: [{ op: "log" }] }] })?.kind).toBe("eval");
 	});
 
 	test("a wait's clock alone is not a change; a stage is", () => {

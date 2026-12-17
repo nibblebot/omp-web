@@ -181,7 +181,9 @@ describe("a backgrounded call's card follows its job", () => {
 			frame(
 				"eval",
 				"tick 0",
-				asyncDetails("running", "eval", { statusEvents: [{ op: "log", message: "tick" }] }),
+				asyncDetails("running", "eval", {
+					cells: [{ index: 0, statusEvents: [{ op: "log", message: "tick" }] }],
+				}),
 			),
 		);
 		await tick();
