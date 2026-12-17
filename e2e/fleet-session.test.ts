@@ -63,6 +63,7 @@ import type { RosterEntry } from "#lib/wire/protocol";
 import { startCallbackSession } from "../apps/fleet/test/callback-session.testkit";
 import type { RegistryEntry } from "../apps/fleet/registry";
 import { type FleetServer, startFleet } from "../apps/fleet/server";
+import { providerEnvKeys, providerEnvScrubPrefix } from "#lib/testkit/provider-env.testkit";
 import { cleanupTempDirs, tempDir } from "#lib/testkit/temp-dir.testkit";
 import { hermeticStatsConfig } from "./helpers.testkit";
 
@@ -71,15 +72,11 @@ afterAll(cleanupTempDirs);
 const PROMPT_TEXT = "Reply with exactly: PONG";
 const SESSION_ENTRY = "apps/session/index.ts";
 
-// Provider API keys exported in the SHELL (a dev machine has e.g. KIMI_API_KEY)
-// would give spawned sessions a live model and break the no-model determinism
-// below. The scrub rides the spawn command line (`env -u KEY …`), and the
-// externally launched session's env is filtered by the same key list.
-const PROVIDER_ENV_KEYS = Object.keys(process.env).filter(
-	(k) => k.endsWith("_API_KEY") || k.endsWith("_AUTH_TOKEN"),
-);
-const PROVIDER_ENV_SCRUB_STR = PROVIDER_ENV_KEYS.map((k) => `-u ${k}`).join(" ");
-const PROVIDER_ENV_SCRUB = PROVIDER_ENV_SCRUB_STR === "" ? "" : `env ${PROVIDER_ENV_SCRUB_STR} `;
+// Provider credentials exported in the SHELL (a dev machine has e.g. KIMI_API_KEY
+// or HF_TOKEN) would give spawned sessions a live model and break the no-model
+// determinism below. The key list comes from the SDK's own provider env tables
+// (`providerEnvKeys`), and the scrub rides the spawn command line (`env -u KEY …`).
+const PROVIDER_ENV_SCRUB = providerEnvScrubPrefix(providerEnvKeys());
 
 /**
  * Built in beforeAll because the paths derive from the suite tmp dir. {name}
