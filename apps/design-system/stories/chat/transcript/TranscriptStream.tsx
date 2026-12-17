@@ -1,7 +1,7 @@
 import { TranscriptStream } from "../../../../web/components/chat/transcript/TranscriptStream";
 import { noteCallElapsed } from "../../../../web/chat/tool-concise";
 import type { DisplayPrefs } from "../../../../web/prefs/display";
-import { setState, state, type ChatItem } from "../../../../web/state";
+import { applyEvent, setState, state, type ChatItem } from "../../../../web/state";
 import { assistantBlocks } from "../../../../web/store/chat";
 import { answerCalls } from "../../../session";
 import {
@@ -32,6 +32,34 @@ import { closeDock } from "../../../../web/store/dock";
 import { openActivities } from "../../../../web/store/activities";
 
 const idleLive = { active: false, blocks: [] };
+
+const settlingThinking =
+	"The user wants the rename done everywhere, so I list the callers first, then rename the export and each import.";
+
+/** The live turn of the thinking-settling variants: a reasoning block still streaming, nothing else yet. */
+function seedThinkingStreaming(display: Record<string, boolean>): void {
+	setState({
+		...screenSessionSeed,
+		items: [{ kind: "user", id: 1, text: "Rename `fetchUser` to `loadUser` across the app." }],
+		live: { active: true, blocks: [{ kind: "thinking", text: settlingThinking }] },
+		streaming: true,
+		settingValues: display,
+	});
+}
+
+/** The message ending through the store's `message_end`: the live thinking block hands off to the settled card. */
+function settleThinking(): void {
+	applyEvent({
+		type: "message_end",
+		message: {
+			role: "assistant",
+			content: [
+				{ type: "thinking", thinking: settlingThinking, duration: 800 },
+				{ type: "text", text: "Renamed `fetchUser` to `loadUser` in all 4 callers." },
+			],
+		},
+	} as unknown as Parameters<typeof applyEvent>[0]);
+}
 
 /** Built through the store's mapping so the story exercises it: one reasoning block, one narration block. */
 const narrationItems: ChatItem[] = [
@@ -223,6 +251,47 @@ export default defineStory({
 			},
 			render: () => (
 				<div class="ds-frame ds-frame-tall ds-frame-column">
+					<TranscriptStream items={state.items} variant="session" />
+				</div>
+			),
+		},
+		{
+			name: "Session: thinking settling",
+			description:
+				"A reply whose reasoning is still streaming, with Expand Thinking Blocks off: the block is folded under a `thinking…` summary, as the settled card will draw it, so a quick block never flashes its text. Open it by hand before Finish message and it stays open on the settled card; Finish message settles the reply through `message_end`.",
+			seed: () => seedThinkingStreaming({}),
+			render: () => (
+				<div class="ds-frame ds-frame-tall ds-frame-column">
+					<div class="review-actions">
+						<button type="button" onClick={settleThinking}>
+							Finish message
+						</button>
+						<button type="button" onClick={() => seedThinkingStreaming({})}>
+							Restart
+						</button>
+					</div>
+					<TranscriptStream items={state.items} variant="session" />
+				</div>
+			),
+		},
+		{
+			name: "Session: thinking settling, expanded",
+			description:
+				"The same reply with Expand Thinking Blocks on: the streaming block is open and streams its text, and stays open through Finish message (`message_end`). Fold it by hand first and it stays folded on the settled card.",
+			seed: () => seedThinkingStreaming({ expandThinkingBlocks: true }),
+			render: () => (
+				<div class="ds-frame ds-frame-tall ds-frame-column">
+					<div class="review-actions">
+						<button type="button" onClick={settleThinking}>
+							Finish message
+						</button>
+						<button
+							type="button"
+							onClick={() => seedThinkingStreaming({ expandThinkingBlocks: true })}
+						>
+							Restart
+						</button>
+					</div>
 					<TranscriptStream items={state.items} variant="session" />
 				</div>
 			),

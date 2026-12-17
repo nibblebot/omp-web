@@ -37,6 +37,16 @@ describe("AssistantCard thinking header", () => {
 		expect(html).toContain(">thinking · 8s</summary>");
 	});
 
+	test("a block the user opened while it streamed settles open, a closed one stays closed", () => {
+		expect(renderThinking({ kind: "thinking", text: "Plan.", open: true })).toMatch(
+			/<details[^>]*\sopen[\s>]/,
+		);
+		expect(renderThinking({ kind: "thinking", text: "Plan." })).not.toMatch(/<details[^>]*open/);
+		expect(renderThinking({ kind: "thinking", text: "Plan.", open: false })).not.toMatch(
+			/<details[^>]*open/,
+		);
+	});
+
 	test("keeps the plain header when the block carries no measured time", () => {
 		const html = renderThinking({ kind: "thinking", text: "Plan the change." });
 		expect(html).toContain(">thinking</summary>");
