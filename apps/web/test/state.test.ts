@@ -695,6 +695,93 @@ describe("ui_request_end dismissal (finding #16)", () => {
 	});
 });
 
+describe("ui_request superseding", () => {
+	const form = (id: string, title: string): ServerFrame => ({
+		type: "ui_request",
+		id,
+		method: "confirm",
+		params: { title, message: "m" },
+	});
+	const cancels = (): string[] =>
+		posted.flatMap((cmd) => (cmd.type === "ui_response" && !("result" in cmd) ? [cmd.id] : []));
+	/** A priming attach: `attached`, then the state frame naming the dialogs still open. */
+	const prime = (open: string[]): void => {
+		dispatch(attached("workspace-a"));
+		dispatch({
+			type: "state",
+			state: { isStreaming: false, pendingUiRequestIds: open } as unknown as WebSessionState,
+		});
+	};
+
+	beforeEach(() => {
+		connect();
+		FakeWebSocket.instances.at(-1)!.onopen?.();
+		setState("uiRequest", null);
+		prime([]);
+		posted.length = 0;
+	});
+
+	test("a second dialog in one attachment cancels the shown one", () => {
+		dispatch(form("ui1", "first"));
+		dispatch(form("ui2", "second"));
+		expect(cancels()).toEqual(["ui1"]);
+		expect(state.uiRequest?.id).toBe("ui2");
+	});
+
+	test("a priming re-send of the shown dialog keeps it and cancels nothing", () => {
+		dispatch(form("ui1", "first"));
+		const shown = state.uiRequest;
+		prime(["ui1"]);
+		dispatch(form("ui1", "first"));
+		expect(cancels()).toEqual([]);
+		expect(state.uiRequest).toBe(shown);
+	});
+
+	test("a restarted process's dialog under the shown id replaces it without a cancel", () => {
+		dispatch(form("ui1", "old process"));
+		prime(["ui1"]);
+		dispatch(form("ui1", "new process"));
+		expect(cancels()).toEqual([]);
+		expect(state.uiRequest?.params).toEqual({ title: "new process", message: "m" });
+	});
+
+	test("a shown dialog the priming does not list is dropped without a cancel", () => {
+		dispatch(form("ui3", "old process"));
+		prime(["ui1"]);
+		expect(state.uiRequest).toBeNull();
+		dispatch(form("ui1", "new process"));
+		expect(cancels()).toEqual([]);
+		expect(state.uiRequest?.id).toBe("ui1");
+		// A new dialog after the priming still supersedes the shown one.
+		dispatch(form("ui2", "next"));
+		expect(cancels()).toEqual(["ui1"]);
+	});
+
+	test("two open dialogs re-sent by a priming show one after the other, none cancelled", () => {
+		dispatch(form("ui1", "first"));
+		prime(["ui1", "ui2"]);
+		dispatch(form("ui1", "first"));
+		dispatch(form("ui2", "second"));
+		expect(cancels()).toEqual([]);
+		expect(state.uiRequest?.id).toBe("ui1");
+		dispatch({ type: "ui_request_end", id: "ui1" });
+		expect(state.uiRequest?.id).toBe("ui2");
+		dispatch({ type: "ui_request_end", id: "ui2" });
+		expect(state.uiRequest).toBeNull();
+	});
+
+	test("a new dialog supersedes the shown one while a re-sent one keeps waiting", () => {
+		prime(["ui1", "ui2"]);
+		dispatch(form("ui1", "first"));
+		dispatch(form("ui2", "second"));
+		dispatch(form("ui3", "third"));
+		expect(cancels()).toEqual(["ui1"]);
+		expect(state.uiRequest?.id).toBe("ui3");
+		dispatch({ type: "ui_request_end", id: "ui3" });
+		expect(state.uiRequest?.id).toBe("ui2");
+	});
+});
+
 describe("hello_ok proto gate (finding #61)", () => {
 	test("hello_ok with a mismatched proto is terminal: error + teardown, no reconnect loop", () => {
 		connect();

@@ -76,7 +76,14 @@ import {
 	scheduleFlush,
 	pushNotice,
 } from "./store/chat";
-import { cancelUiRequest, dropUiGiven } from "./store/modals";
+import {
+	cancelUiRequest,
+	clearWaitingUiRequests,
+	closeUiRequest,
+	dropUiGiven,
+	queueUiRequest,
+	showUiRequest,
+} from "./store/modals";
 import {
 	resetPendingProjects,
 	deletePendingIds,
@@ -897,6 +904,17 @@ let pendingHistory: AgentMessage[] | null = null;
 /** The `presentations` maps of the chunks in `pendingHistory`, merged; undefined while none carried one. */
 let pendingPresentations: HistoryPresentations | undefined;
 
+/**
+ * The dialogs open on the session as its attach priming reported them (the priming `state`
+ * frame's `pendingUiRequestIds`, which precedes the `ui_request` frames re-sending them).
+ * Undefined until that frame lands. A re-sent dialog is not a new one: it never supersedes
+ * (cancels) the shown dialog, it waits its turn. Request ids count per session process (`ui1`
+ * again after a restart) and never repeat within one, so the set holds until the next attach.
+ */
+let primedUiRequestIds: Set<string> | undefined;
+/** Set by `attached`: the next `state` frame is the priming one. */
+let awaitingPrimingState = false;
+
 type HistoryPresentations = Record<string, WireTranscriptPresentation>;
 
 /** One map of a chunked series' presentations: a chunk without a map adds nothing. */
@@ -1510,6 +1528,7 @@ function resetSessionView(): void {
 	resetBrowserUiRequests();
 	// An ask form's report still waiting belongs to the session being left.
 	dropUiGiven();
+	clearWaitingUiRequests();
 	setState({
 		// Unknown until the new session's state frame lands; deep-link URL sync relies on it.
 		sessionId: "",
@@ -1763,6 +1782,10 @@ export function connect(): void {
 			seenFrameSeqs.clear();
 			// A priming attach delivers its own `ready`; nothing to restore (see resumeAttachment).
 			readyAtBeforeDrop = undefined;
+			// The priming re-sends the dialogs still open, after its state frame (see primedUiRequestIds).
+			awaitingPrimingState = true;
+			primedUiRequestIds = undefined;
+			clearWaitingUiRequests();
 			// Every attach starts a new attachment generation on the session side,
 			// even a re-attach of the SAME session (wake after a UI stop keeps the
 			// view, so it is not a switch). The scope of the previous generation
@@ -1862,6 +1885,17 @@ export function connect(): void {
 			}
 			case "state":
 				applyState(frame.state, frame.stats);
+				if (awaitingPrimingState) {
+					awaitingPrimingState = false;
+					const open = frame.state.pendingUiRequestIds;
+					if (open !== undefined) {
+						primedUiRequestIds = new Set(open);
+						// A shown dialog the session no longer holds belongs to a settled request or a
+						// process that is gone: drop it without an answer, which would reach whatever
+						// the current process holds under that id.
+						if (state.uiRequest && !primedUiRequestIds.has(state.uiRequest.id)) showUiRequest(null);
+					}
+				}
 				// The attachment's scope is set: decide the parked mutations.
 				resumeParkedMutations(state.sessionScope);
 				// Watchers whose `attached` frame landed post after the scope is set.
@@ -2089,16 +2123,28 @@ export function connect(): void {
 				});
 				break;
 			case "ui_request":
-				// Replace-with-warning: a second dialog supersedes the open one.
-				// Answer the stale id as cancelled so its server-side pending
-				// promise settles instead of hanging until socket close.
 				if (frame.method === "browser_ui") receiveBrowserUiRequest(frame);
 				else {
-					if (state.uiRequest) {
-						console.warn(`ui_request ${frame.id} superseding unanswered ${state.uiRequest.id}`);
-						cancelUiRequest(state.uiRequest.id);
+					const request = { id: frame.id, method: frame.method, params: frame.params };
+					const shown = state.uiRequest;
+					if (!shown) showUiRequest(request);
+					else if (shown.id === frame.id) {
+						// The shown dialog re-sent by a priming attach stays mounted with what the user
+						// typed; a different one under its id is the current process's, in its place.
+						if (
+							shown.method !== frame.method ||
+							JSON.stringify(shown.params) !== JSON.stringify(frame.params)
+						)
+							showUiRequest(request);
+					} else if (primedUiRequestIds?.has(frame.id)) queueUiRequest(request);
+					else {
+						// Replace-with-warning: a new dialog supersedes the shown one. Answer the
+						// stale id as cancelled so its server-side pending promise settles instead
+						// of hanging until socket close; dialogs waiting their turn keep waiting.
+						console.warn(`ui_request ${frame.id} superseding unanswered ${shown.id}`);
+						queueUiRequest(request, true);
+						cancelUiRequest(shown.id);
 					}
-					setState("uiRequest", { id: frame.id, method: frame.method, params: frame.params });
 				}
 				break;
 			case "ui_request_end":
@@ -2109,10 +2155,9 @@ export function connect(): void {
 				// method field, so browser_ui contributions always dismiss here
 				// alongside the ask dialog.
 				endBrowserUiRequest(frame.id);
-				if (state.uiRequest?.id === frame.id) {
-					if (frame.answeredBy) pushNotice("info", `Question answered by ${frame.answeredBy}`);
-					setState("uiRequest", null);
-				}
+				if (state.uiRequest?.id === frame.id && frame.answeredBy)
+					pushNotice("info", `Question answered by ${frame.answeredBy}`);
+				closeUiRequest(frame.id);
 				break;
 			case "settings_changed": {
 				// Session-scoped broadcast: a fresh model after any setSetting,

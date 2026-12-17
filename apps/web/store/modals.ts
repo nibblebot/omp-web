@@ -26,7 +26,7 @@ export function sendLoginCode(requestId: string, code: string): void {
 // Routing is by stream attachment; no sessionId on the command. The
 // ui_request id doubles as the command dedup id.
 export function sendUiResponse(id: string, result: unknown): void {
-	if (state.uiRequest?.id === id) setState("uiRequest", null);
+	closeUiRequest(id);
 	if (!isConnected()) return;
 	void sendCommand({ type: "ui_response", id, result } satisfies ClientCommand).catch(() => {});
 }
@@ -36,9 +36,44 @@ export function sendUiResponse(id: string, result: unknown): void {
 // ToolAbortError("Ask tool was cancelled by the user"); a rejected promise
 // (`error` field) would surface the raw error text instead.
 export function cancelUiRequest(id: string): void {
-	if (state.uiRequest?.id === id) setState("uiRequest", null);
+	closeUiRequest(id);
 	if (!isConnected()) return;
 	void sendCommand({ type: "ui_response", id } satisfies ClientCommand).catch(() => {});
+}
+
+type UiRequest = NonNullable<typeof state.uiRequest>;
+
+/**
+ * Dialogs open on the session that wait for the shown one to close, in the order they show: an
+ * attach priming re-sends every open dialog, and the browser shows one at a time.
+ */
+const waitingUiRequests: UiRequest[] = [];
+
+/**
+ * Show `request` (none: nothing) in place of the shown dialog. The slot is emptied first, so a
+ * different dialog mounts as a fresh object instead of merging into the last one's.
+ */
+export function showUiRequest(request: UiRequest | null): void {
+	setState("uiRequest", null);
+	if (request !== null) setState("uiRequest", request);
+}
+
+/** Let `request` wait for the shown dialog to close; `first` puts it ahead of the others. */
+export function queueUiRequest(request: UiRequest, first = false): void {
+	if (first) waitingUiRequests.unshift(request);
+	else waitingUiRequests.push(request);
+}
+
+/** Dialog `id` closed (answered, cancelled, ended): the next waiting one shows in its place. */
+export function closeUiRequest(id: string): void {
+	const at = waitingUiRequests.findIndex((r) => r.id === id);
+	if (at !== -1) waitingUiRequests.splice(at, 1);
+	else if (state.uiRequest?.id === id) showUiRequest(waitingUiRequests.shift() ?? null);
+}
+
+/** Forget the waiting dialogs: the session view was reset, or a priming attach re-sends them. */
+export function clearWaitingUiRequests(): void {
+	waitingUiRequests.length = 0;
 }
 
 /** Pause after the last change to an ask form before its `ui_given` report goes out. */
