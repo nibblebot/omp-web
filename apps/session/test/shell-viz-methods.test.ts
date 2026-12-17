@@ -108,6 +108,53 @@ function available(answer: ShellVizDto) {
 const text = (row: { segments: Array<{ text: string }> }) =>
 	row.segments.map((s) => s.text).join("");
 
+describe("programs (the Work Tape's breakdown)", () => {
+	const programsOf = async (toolCallId: string, command: string) => {
+		const result = await runBash(toolCallId, command);
+		return available(await ask(entryWith([toolResult(toolCallId, result.details)]), { toolCallId }))
+			.programs;
+	};
+
+	test("lists the programs a settled run started, in the order they ran; builtins are not programs", async () => {
+		const programs = await programsOf(
+			"progs-1",
+			"x=1; echo hi | head -n 1; for i in 1 2; do sleep 0.05; done; nosuchprog-xyz; false",
+		);
+		// The host's own handlers (a `command_not_found_handle` that runs `gettext`) may add rows of their own.
+		const rows = programs?.rows.filter((row) => row.label.match(/^(head|sleep|nosuchprog)/)) ?? [];
+		expect(rows.map((row) => row.name)).toEqual(["head", "sleep", "nosuchprog-xyz"]);
+		const [head, sleep, missing] = rows;
+		expect(head?.state).toBe("ok");
+		expect(head?.kind).toBe("native");
+		// A loop body is one row: its runs and total time.
+		expect(sleep?.runs).toBe(2);
+		expect(sleep?.ms).toBeGreaterThanOrEqual(90);
+		expect(sleep?.label).toBe("sleep 0.05");
+		// The shell found no such command.
+		expect(missing).toMatchObject({ kind: "not_found", state: "err", status: 127, fails: 1 });
+		const starts = programs?.rows.map((row) => row.startMs) ?? [];
+		expect(starts).toEqual([...starts].sort((a, b) => a - b));
+		expect(programs?.omitted).toBeUndefined();
+	});
+
+	test("a failing program is an err row with its exit status", async () => {
+		const programs = await programsOf("progs-2", "ls /nonexistent-path-xyz");
+		expect(programs?.rows).toHaveLength(1);
+		expect(programs?.rows[0]).toMatchObject({ name: "ls", state: "err", status: 2 });
+	});
+
+	test("a command word that expands at run time has no name; its label is the source", async () => {
+		const programs = await programsOf("progs-3", "p=ls; $p /tmp > /dev/null");
+		expect(programs?.rows).toHaveLength(1);
+		expect(programs?.rows[0]?.name).toBeUndefined();
+		expect(programs?.rows[0]?.label).toBe("$p /tmp > /dev/null");
+	});
+
+	test("a script of builtins starts no program, so the answer carries none", async () => {
+		expect(await programsOf("progs-4", "x=1; echo $x; true")).toBeUndefined();
+	});
+});
+
 describe("getShellVisualization classification", () => {
 	test("is a read-only method", () => {
 		expect(READ_ONLY_METHODS.getShellVisualization).toBe(true);

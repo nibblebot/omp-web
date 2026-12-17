@@ -1,6 +1,8 @@
 import { ShellVisualization } from "../../../../web/components/chat/tools/ShellVisualization";
 import {
 	shellVizBuild,
+	shellVizPrograms,
+	shellVizProgramsOmitted,
 	shellVizRetry,
 	shellVizRunning,
 	shellVizTruncated,
@@ -40,6 +42,18 @@ export default defineStory({
 			description:
 				"A call still executing: the running statement carries the ▶ gutter and every other row is faint.",
 			render: () => frame(shellVizRunning, true),
+		},
+		{
+			name: "Programs",
+			description:
+				"The Work Tape's breakdown under the rows, folded: the summary names the programs the run started in the order they first ran (rg · sed · bun · python3), and a count. A call that is running (or Ctrl+O) starts it open: each row shows its command, how often it ran, its time and where it started, and how it went: exit status, a loop body's failed runs, a command word that expands at run time (no name), a program that is not installed, and the one still running.",
+			render: () => frame(shellVizPrograms, true),
+		},
+		{
+			name: "Programs cut",
+			description:
+				"A call that started more programs than the answer lists: the rows keep the first ones and a note counts the rest.",
+			render: () => frame(shellVizProgramsOmitted, true),
 		},
 		{
 			name: "Truncated",

@@ -1,5 +1,10 @@
 import type { ToolItem } from "../state";
-import type { ShellVizDto, ShellVizRowDto, ShellVizSegmentDto } from "#lib/wire/protocol";
+import type {
+	ShellVizDto,
+	ShellVizProgramDto,
+	ShellVizRowDto,
+	ShellVizSegmentDto,
+} from "#lib/wire/protocol";
 
 /** The answer of an available visualization. */
 export type ShellVizView = Extract<ShellVizDto, { available: true }>;
@@ -36,4 +41,35 @@ export function shellVizOffered(item: ToolItem, subagentId?: string): boolean {
 		"shellTrace" in details &&
 		details.shellTrace === true
 	);
+}
+
+/** The programs the call's run started, in the order they first ran; empty when it started none. */
+export const shellVizPrograms = (view: ShellVizView): readonly ShellVizProgramDto[] =>
+	view.programs?.rows ?? [];
+
+/** Programs the answer left out to fit; 0 when nothing was cut. */
+export const shellVizProgramsOmitted = (view: ShellVizView): number => view.programs?.omitted ?? 0;
+
+/** Names listed in a summary before the rest fold into `+N`. */
+const SUMMARY_NAMES = 6;
+
+/**
+ * The distinct programs a call ran, in the order they first ran, as the TUI's Work Tape names a call
+ * that ran several (`rg · sed · python3`); a command word that expands at run time has no name and
+ * is left out. Past {@link SUMMARY_NAMES} names the rest fold into `+N`. Empty when no program is named.
+ */
+export function programNames(programs: readonly ShellVizProgramDto[]): string {
+	const names = [...new Set(programs.flatMap((program) => (program.name ? [program.name] : [])))];
+	return names.length > SUMMARY_NAMES
+		? `${names.slice(0, SUMMARY_NAMES).join(" · ")} · +${names.length - SUMMARY_NAMES}`
+		: names.join(" · ");
+}
+
+/** How a program went as short text: `running`, `not found`, `1 of 3 failed` (a loop body) or `exit 2`. */
+export function programExit(program: ShellVizProgramDto): string {
+	if (program.state === "run") return "running";
+	if (program.kind === "not_found") return "not found";
+	if (program.runs !== undefined && program.fails !== undefined)
+		return `${program.fails} of ${program.runs} failed`;
+	return `exit ${program.status ?? 0}`;
 }

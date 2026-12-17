@@ -4,6 +4,7 @@ import type { JobDetailDto, JobDto, JobStreamDto } from "#lib/wire/protocol";
 import { shellVizRowText, shellVizRows, type ShellVizView } from "../../chat/shell-viz";
 import { JOB_STATUS_LABEL, jobElapsedMs, jobTitle } from "../../store/jobs";
 import { formatDuration } from "../../subagents/format";
+import { ShellPrograms } from "../chat/tools/ShellPrograms";
 import { ConfirmButton } from "../ui/ConfirmButton";
 import { JobWidget } from "./JobWidget";
 
@@ -191,6 +192,9 @@ export const JobDetail: Component<{
 										</Show>
 									</pre>
 								</details>
+							</Show>
+							<Show when={trace()}>
+								{(view) => <ShellPrograms view={view()} open={view().running} />}
 							</Show>
 							<Show when={detail().streamsOmitted}>
 								{(omitted) => (

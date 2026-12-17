@@ -19,7 +19,7 @@ export default defineStory({
 		{
 			name: "Running command",
 			description:
-				"The job's whole widget (every block of a spec-driven benchmark), facts, the purpose the call gave with the widget role's muted caption of what the command does, the full command, live pids and the output so far. The header names the job by its purpose.",
+				"The job's whole widget (every block of a spec-driven benchmark), facts, the purpose the call gave with the widget role's muted caption of what the command does, the full command, live pids and the output so far. The command's Programs list (the Work Tape's breakdown, here `bun` and `tee`) starts open while the job runs. The header names the job by its purpose.",
 			render: () => (
 				<JobDetail
 					job={jobOf(JOB_IDS.devServer)}
@@ -63,7 +63,7 @@ export default defineStory({
 		{
 			name: "Finished with a cut result",
 			description:
-				"Exit code, the result tail, a note that the output was cut, and the local:// file holding the full output.",
+				"Exit code, the result tail, a note that the output was cut, and the local:// file holding the full output. The Programs list is folded once the job settles, its summary naming the programs the command ran.",
 			render: () => (
 				<JobDetail job={jobOf(JOB_IDS.tests)} detail={jobDetails[JOB_IDS.tests]} now={NOW} />
 			),

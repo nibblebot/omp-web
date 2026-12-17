@@ -34,6 +34,7 @@ import type {
 	ShellVizVariableDto,
 } from "#lib/wire/protocol";
 import { runningShellTrace, streamingToolCall } from "./client-delivery";
+import { shellPrograms } from "./shell-programs";
 import type { SessionEntry } from "./session-entry";
 
 type ShellVizMethod = (entry: SessionEntry, args: unknown[]) => Promise<unknown>;
@@ -199,6 +200,7 @@ function presentShellViz(
 	const fittedRaw = fitRows(raw.rows.map((row) => rowDto(row, raw)));
 	const { timeline } = pseudo;
 	const status = trace?.status;
+	const programs = trace === undefined ? undefined : shellPrograms(trace);
 	return {
 		available: true,
 		running: status === undefined,
@@ -217,6 +219,7 @@ function presentShellViz(
 		...(fittedPseudo.omitted > 0 || fittedRaw.omitted > 0
 			? { omittedRows: { pseudo: fittedPseudo.omitted, raw: fittedRaw.omitted } }
 			: {}),
+		...(programs === undefined ? {} : { programs }),
 	};
 }
 

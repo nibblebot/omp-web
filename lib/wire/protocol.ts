@@ -3136,6 +3136,39 @@ export interface ShellVizRowDto {
 	variables?: ShellVizVariableDto[];
 }
 
+/**
+ * One program (a binary, a native utility, a session tool command or a shell started by the script) a
+ * bash call or job ran: a row of the SDK's Work Tape breakdown (`omp.tape.cmd`), listed in the order the
+ * programs first ran. Builtins, functions and bare assignments are not programs.
+ */
+export interface ShellVizProgramDto {
+	/** The program its literal command word names (`rg`, `python3`); absent when that word expands at run time (`$cmd`). */
+	name?: string;
+	/** Its source on one line: `rg -n 'fn main' src`. */
+	label: string;
+	/** How the shell resolved it: a program on PATH, a native utility, a tool command, a device, a nested shell, or nothing (command not found). */
+	kind: "external" | "native" | "tool" | "device" | "shell" | "not_found";
+	/** `run` while it executes, `err` when its last run exited non-zero (or it was not found). */
+	state: "run" | "ok" | "err";
+	/** Ms after the run began that it first ran (as far as the journal still holds it). */
+	startMs: number;
+	/** Ms it ran in total, summed over every run (a running program counts its open run so far). */
+	ms: number;
+	/** How many times it ran, when more than once (a loop body). */
+	runs?: number;
+	/** How many of its runs exited non-zero, when any did. */
+	fails?: number;
+	/** Exit status of its last finished run; absent while it runs. */
+	status?: number;
+}
+
+/** The programs a bash call or job ran. */
+export interface ShellVizProgramsDto {
+	rows: ShellVizProgramDto[];
+	/** Programs past the answer's row cap; present only when some were left out. */
+	omitted?: number;
+}
+
 /** `getShellVisualization` answer reasons when no visualization is available. */
 export type ShellVizUnavailableReason =
 	/** No bash call with that id in the session or the named subagent's transcript. */
@@ -3176,6 +3209,8 @@ export type ShellVizDto =
 			message?: string;
 			/** Rows left out to fit the answer, per rendering; present only when some were. */
 			omittedRows?: { pseudo: number; raw: number };
+			/** The programs the run started (the Work Tape's breakdown); absent when it started none, and for a command still being written. */
+			programs?: ShellVizProgramsDto;
 	  };
 
 /** omp CLI, provider-auth, and default-model probe (GET /ctl/omp-setup). */

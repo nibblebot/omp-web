@@ -1,4 +1,4 @@
-import type { ShellVizDto, ShellVizRowDto } from "#lib/wire/protocol";
+import type { ShellVizDto, ShellVizProgramDto, ShellVizRowDto } from "#lib/wire/protocol";
 import type { ToolItem } from "../../web/state";
 import type { CallHandlers } from "../session";
 import { argRecord } from "./subagents";
@@ -353,6 +353,21 @@ export const shellVizRetry: ShellVizFixture = {
 		elapsedNs: 86960723,
 		durationNs: 86960723,
 	},
+	programs: {
+		rows: [
+			{
+				name: "curl",
+				label: 'curl -fsS --max-time 2 "https://$host/health"',
+				kind: "external",
+				state: "err",
+				startMs: 4,
+				ms: 168,
+				runs: 2,
+				fails: 1,
+				status: 0,
+			},
+		],
+	},
 };
 
 export const shellVizBuildScript =
@@ -479,6 +494,39 @@ export const shellVizBuild: ShellVizFixture = {
 		elapsedNs: 3715555,
 		durationNs: 3715555,
 	},
+	programs: {
+		rows: [
+			{
+				name: "bun",
+				label: "bun run build",
+				kind: "external",
+				state: "err",
+				startMs: 0,
+				ms: 3_120,
+				fails: 1,
+				status: 1,
+			},
+			{
+				name: "tail",
+				label: "tail -n 5",
+				kind: "native",
+				state: "ok",
+				startMs: 1,
+				ms: 3_118,
+				status: 0,
+			},
+			{
+				name: "test",
+				label: "test -f dist/index.js",
+				kind: "native",
+				state: "err",
+				startMs: 3_124,
+				ms: 1,
+				fails: 1,
+				status: 1,
+			},
+		],
+	},
 };
 
 /** A cut answer: rows past the budget left out of both renderings, replay history trimmed. */
@@ -499,14 +547,103 @@ export const shellVizRunning: ShellVizFixture = (() => {
 				? { ...rest, gutter: "active" as const }
 				: { ...rest, dim: true as const };
 		});
-	const { status: _status, ...rest } = view;
+	const { status: _status, programs: _programs, ...rest } = view;
 	return {
 		...rest,
 		running: true,
+		programs: {
+			rows: [
+				{
+					name: "curl",
+					label: 'curl -fsS --max-time 2 "https://$host/health"',
+					kind: "external",
+					state: "run",
+					startMs: 4,
+					ms: 31,
+				},
+			],
+		},
 		pseudo: mark(view.pseudo),
 		raw: view.raw.map((row) => ({ ...row, dim: true as const })),
 		timeline: { ...view.timeline, cursor: 21, elapsedNs: 31_000_000 },
 	};
+})();
+
+/**
+ * A run that started many kinds of program: a named binary and utilities, a nested shell, a command
+ * word that expands at run time, one that is not installed, a loop body that ran many times, and one
+ * still running.
+ */
+export const shellVizPrograms: ShellVizFixture = (() => {
+	const view = structuredClone(shellVizRunning);
+	return {
+		...view,
+		programs: {
+			rows: [
+				{
+					name: "rg",
+					label: "rg -n 'fn main' src",
+					kind: "external",
+					state: "ok",
+					startMs: 3,
+					ms: 41,
+					status: 0,
+				},
+				{
+					name: "sed",
+					label: "sed -n '1,40p'",
+					kind: "native",
+					state: "ok",
+					startMs: 4,
+					ms: 40,
+					status: 0,
+				},
+				{
+					label: "$formatter --check src",
+					kind: "external",
+					state: "err",
+					startMs: 61,
+					ms: 1_240,
+					fails: 1,
+					status: 2,
+				},
+				{
+					name: "bun",
+					label: "bun test apps/web/test/chat",
+					kind: "tool",
+					state: "ok",
+					startMs: 1_320,
+					ms: 7_480,
+					runs: 3,
+					status: 0,
+				},
+				{
+					name: "ripgrep-all",
+					label: "ripgrep-all todo",
+					kind: "not_found",
+					state: "err",
+					startMs: 8_840,
+					ms: 22,
+					fails: 1,
+					status: 127,
+				},
+				{
+					name: "python3",
+					label: "python3 scripts/report.py --since yesterday",
+					kind: "external",
+					state: "run",
+					startMs: 8_880,
+					ms: 12_400,
+				},
+			],
+		},
+	};
+})();
+
+/** A call that started more programs than the answer lists. */
+export const shellVizProgramsOmitted: ShellVizFixture = (() => {
+	const view = structuredClone(shellVizPrograms);
+	return { ...view, programs: { rows: view.programs?.rows.slice(0, 4) ?? [], omitted: 96 } };
 })();
 
 /**
@@ -515,7 +652,7 @@ export const shellVizRunning: ShellVizFixture = (() => {
  */
 export const shellVizStreaming: ShellVizFixture = (() => {
 	const view = structuredClone(shellVizRetry);
-	const { status: _status, historyTrimmed: _trimmed, ...rest } = view;
+	const { status: _status, historyTrimmed: _trimmed, programs: _programs, ...rest } = view;
 	return {
 		...rest,
 		running: true,
@@ -532,6 +669,26 @@ export const shellVizStreaming: ShellVizFixture = (() => {
 
 /** The answer for a call the session has no visualization for (a result from before SDK 18.17.0). */
 export const shellVizUnavailable: ShellVizDto = { available: false, reason: "no_trace" };
+
+/** Words that start a shell builtin or construct, not a program. */
+const SHELL_WORDS = new Set([
+	"echo",
+	"cd",
+	"export",
+	"set",
+	"if",
+	"then",
+	"else",
+	"fi",
+	"for",
+	"do",
+	"done",
+	"while",
+	"case",
+	"esac",
+	"test",
+	"[",
+]);
 
 /**
  * A plausible visualization of any command, for the demo: one row per script line, the command word
@@ -550,6 +707,23 @@ export function shellVizOfCommand(command: string): ShellVizFixture {
 	});
 	const last = rows[rows.length - 1];
 	if (last) last.meta = "exit 0 · 12ms";
+	const programs: ShellVizProgramDto[] = command
+		.split(/\n|\||&&|;/)
+		.map((part) => part.trim())
+		.filter(
+			(part) =>
+				part !== "" && !part.startsWith("#") && !SHELL_WORDS.has(part.split(/\s+/)[0] ?? ""),
+		)
+		.slice(0, 12)
+		.map((part, index) => ({
+			name: part.split(/\s+/)[0]?.replace(/^.*\//, ""),
+			label: part,
+			kind: "external",
+			state: "ok",
+			startMs: index * 2,
+			ms: 3 + index,
+			status: 0,
+		}));
 	return {
 		available: true,
 		running: false,
@@ -557,6 +731,7 @@ export function shellVizOfCommand(command: string): ShellVizFixture {
 		pseudo: rows,
 		raw: rows,
 		timeline: { length: 12, cursor: 12, elapsedNs: 12_000_000, durationNs: 12_000_000 },
+		...(programs.length === 0 ? {} : { programs: { rows: programs } }),
 	};
 }
 
