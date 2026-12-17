@@ -104,6 +104,78 @@ export function splitEvalOutput(output: string, views: readonly EvalViewEntry[])
 	return parts;
 }
 
+const LOG_BLOCK_HEADER = "log():";
+/** The line the SDK puts under the header when it left `log()` lines out of the model's result (prompts/tools/eval-log-omitted.md). */
+const LOG_BLOCK_OMITTED = "\u2026 earlier log() lines not shown; print() to read them";
+/** What the SDK's text sanitizer removes from a logged line (C0 but tab and newline, DEL, C1), and the store's tab width. */
+const LOG_CONTROL = /[\x00-\x08\x0B-\x1F\x7F-\x9F]/g;
+
+/** The `log()` lines of one cell as the model's result prints them: sanitized, one per line. */
+function loggedLines(cell: Record<string, unknown>): string[] {
+	if (!Array.isArray(cell.statusEvents)) return [];
+	const lines: string[] = [];
+	for (const event of cell.statusEvents) {
+		if (!isRecord(event) || event.op !== "log") continue;
+		lines.push(
+			String(event.message ?? "")
+				.replace(LOG_CONTROL, "")
+				.replace(/\t/g, "  "),
+		);
+	}
+	return lines;
+}
+
+/** Where the block that prints `body` ends in `rest` (the text after its header line), or -1 when `rest` is not that block. */
+function logBlockEnd(rest: string, body: string): number {
+	if (
+		rest.startsWith(body) &&
+		(rest.length === body.length || rest.startsWith("\n\n", body.length))
+	)
+		return body.length;
+	if (!rest.startsWith(LOG_BLOCK_OMITTED)) return -1;
+	// An omitted-lines block keeps the newest lines that fit, as a suffix of the body. Text after it (an
+	// exit notice) is not one, so the longest candidate that is a suffix is the block.
+	const after = rest.slice(LOG_BLOCK_OMITTED.length);
+	if (after === "" || after.startsWith("\n\n")) return LOG_BLOCK_OMITTED.length;
+	if (!after.startsWith("\n")) return -1;
+	for (let end = after.length; end > 1; end = after.lastIndexOf("\n\n", end - 1)) {
+		const kept = after.slice(1, end);
+		if (kept !== "" && body.endsWith(kept)) return LOG_BLOCK_OMITTED.length + end;
+	}
+	return -1;
+}
+
+/**
+ * The model's result text without the `log():` block the SDK appends to each cell's output (since
+ * 19.4.5), whose lines the card already lists as status events. Only a block that matches the
+ * cell's own logged lines goes, so text a cell printed under the same header stays.
+ */
+export function stripEvalLogBlock(output: string, details: unknown): string {
+	if (!isRecord(details) || !Array.isArray(details.cells)) return output;
+	let text = output;
+	for (const cell of details.cells) {
+		if (!isRecord(cell)) continue;
+		const lines = loggedLines(cell);
+		if (lines.length === 0) continue;
+		const body = lines.join("\n");
+		const header = `${LOG_BLOCK_HEADER}\n`;
+		for (
+			let at = text.lastIndexOf(header);
+			at >= 0;
+			at = at === 0 ? -1 : text.lastIndexOf(header, at - 1)
+		) {
+			if (at !== 0 && !text.startsWith("\n\n", at - 2)) continue;
+			const rest = text.slice(at + header.length);
+			const length = logBlockEnd(rest, body);
+			if (length < 0) continue;
+			const tail = rest.slice(length);
+			text = at === 0 ? tail.replace(/^\n\n/, "") : text.slice(0, at - 2) + tail;
+			break;
+		}
+	}
+	return text;
+}
+
 /**
  * The status log a card shows: the running call's live frame, else the settled
  * details' bounded log. A call backgrounded with its job keeps the job's newest

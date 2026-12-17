@@ -7,6 +7,7 @@ import {
 	evalStatusOf,
 	evalViews,
 	splitEvalOutput,
+	stripEvalLogBlock,
 	type EvalOutputPart,
 } from "../../../chat/eval-details";
 import {
@@ -64,11 +65,13 @@ export function EvalToolCard(props: { item: ToolItem }): JSX.Element {
 	const language = () => args().language ?? "";
 	// Views exist only once the cell settled with its own result; a running card shows the live tail as text,
 	// and a backgrounded call's output is its job's, not the one its returned details describe.
+	// The model's result ends with a `log()` block that the status events below already list.
+	const output = createMemo(() => stripEvalLogBlock(props.item.output, props.item.details));
 	const parts = createMemo((): EvalOutputPart[] | undefined => {
 		if (effectiveStatus(props.item) === "running" || props.item.background !== undefined)
 			return undefined;
 		const views = evalViews(props.item.details);
-		return views.length > 0 ? splitEvalOutput(props.item.output, views) : undefined;
+		return views.length > 0 ? splitEvalOutput(output(), views) : undefined;
 	});
 	const status = createMemo(() => evalStatusOf(props.item));
 	const notes = createMemo(() => evalNotes(props.item.details));
@@ -128,7 +131,7 @@ export function EvalToolCard(props: { item: ToolItem }): JSX.Element {
 			</Show>
 			<Show
 				when={parts()}
-				fallback={<CollapsibleOutput item={props.item} output={props.item.output} tail />}
+				fallback={<CollapsibleOutput item={props.item} output={output()} tail />}
 			>
 				{(list) => <For each={list()}>{(part) => renderPart(props.item, part)}</For>}
 			</Show>

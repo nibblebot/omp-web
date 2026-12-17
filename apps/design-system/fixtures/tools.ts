@@ -884,12 +884,12 @@ export const evalJsDoneTool: ToolItem = {
 						},
 					},
 				],
+				statusEvents: [
+					{ op: "ls", path: "apps/web/components/chat/tools", count: 24 },
+					{ op: "read", path: "apps/web/components/chat/tools/EvalToolCard.tsx", chars: 8120 },
+					{ op: "read", path: "apps/web/components/chat/tools/BashToolCard.tsx", chars: 6432 },
+				],
 			},
-		],
-		statusEvents: [
-			{ op: "ls", path: "apps/web/components/chat/tools", count: 24 },
-			{ op: "read", path: "apps/web/components/chat/tools/EvalToolCard.tsx", chars: 8120 },
-			{ op: "read", path: "apps/web/components/chat/tools/BashToolCard.tsx", chars: 6432 },
 		],
 	},
 };
@@ -1061,7 +1061,11 @@ export const evalStatusRunningTool: ToolItem = {
 		at: Date.now(),
 	},
 };
-/** EvalToolCard: settled cell with its full status log; a helper's `preview` text never joins the line. */
+/**
+ * EvalToolCard: settled cell with its full status log, kept on the cell; a helper's `preview` text never
+ * joins the line. The result text ends with the `log()` block the SDK adds for the model, which the card
+ * does not repeat under the status events.
+ */
 export const evalStatusDoneTool: ToolItem = {
 	...tool(
 		"eval",
@@ -1070,17 +1074,25 @@ export const evalStatusDoneTool: ToolItem = {
 			language: "js",
 			code: "log('start');\nconst files = await ls('apps/web');\nlog(`${files.length} entries`);",
 		},
-		"12 entries",
+		"12 entries\n\nlog():\nstart\n12 entries",
 	),
 	details: {
 		languages: ["js"],
-		cells: [{ index: 0, code: "", language: "js", status: "complete", output: "12 entries" }],
-		statusEventsElided: 3,
-		statusEvents: [
-			{ op: "log", message: "start" },
-			{ op: "ls", path: "apps/web", count: 12 },
-			{ op: "read", path: "apps/web/state.ts", chars: 5120, preview: "export interface…" },
-			{ op: "log", message: "12 entries" },
+		cells: [
+			{
+				index: 0,
+				code: "",
+				language: "js",
+				status: "complete",
+				output: "12 entries",
+				statusEventsElided: 3,
+				statusEvents: [
+					{ op: "log", message: "start" },
+					{ op: "ls", path: "apps/web", count: 12 },
+					{ op: "read", path: "apps/web/state.ts", chars: 5120, preview: "export interface…" },
+					{ op: "log", message: "12 entries" },
+				],
+			},
 		],
 		notice: "Python is unavailable in this session; ran in the JavaScript backend.",
 	},

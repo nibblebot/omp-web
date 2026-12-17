@@ -282,7 +282,7 @@ describe("live eval and wait status on the wire", () => {
 			args: {},
 			partialResult: { content: [{ type: "text", text }], details },
 		}) as unknown as AgentSessionEvent;
-	const evalDetails = (statusEvents: unknown[]) => ({ cells: [], statusEvents });
+	const evalDetails = (statusEvents: unknown[]) => ({ cells: [{ index: 0, statusEvents }] });
 	const waitDetails = (durationMs: number, stage: string) => ({
 		op: "wait",
 		jobs: [
@@ -330,7 +330,7 @@ describe("live eval and wait status on the wire", () => {
 			status: [{ op: "log" }, { op: "mcp_progress", progress: 1 }],
 		});
 
-		const settled = { cells: [], statusEvents: [log, progress] };
+		const settled = { cells: [{ index: 0, statusEvents: [log, progress] }] };
 		deliver(entry, settle("eval", "out\nmore\n", settled));
 		expect(toolCard()).toMatchObject({ status: "done", details: settled });
 		expect(toolCard().live).toBeUndefined();

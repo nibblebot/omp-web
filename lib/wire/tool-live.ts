@@ -60,18 +60,35 @@ function slimEvent(raw: unknown): WireEvalStatusEvent | undefined {
 }
 
 /**
- * The newest `limit` status events of an eval call's details (`statusEvents`,
- * `statusEventsElided`) as scalar-only events, plus how many older ones the
- * card leaves behind. Undefined when the call has logged nothing. The live
- * frame uses {@link EVAL_LIVE_EVENTS}; a settled card reads its whole bounded log.
+ * An eval call's status events as the SDK keeps them: on each cell of `details.cells`
+ * (`statusEvents`, `statusEventsElided`), in cell order, after the call-level log older
+ * builds wrote beside or instead of the cells.
+ */
+function evalStatusSources(details: Record<string, unknown>): Record<string, unknown>[] {
+	const sources = [details];
+	if (Array.isArray(details.cells))
+		for (const cell of details.cells) if (isRecord(cell)) sources.push(cell);
+	return sources;
+}
+
+/**
+ * The newest `limit` status events of an eval call's details (each cell's
+ * `statusEvents` and `statusEventsElided`, plus the call-level log of older builds)
+ * as scalar-only events, plus how many older ones the card leaves behind.
+ * Undefined when the call has logged nothing. The live frame uses
+ * {@link EVAL_LIVE_EVENTS}; a settled card reads its whole bounded log.
  */
 export function slimEvalStatus(
 	details: unknown,
 	limit = EVAL_LIVE_EVENTS,
 ): WireEvalLive | undefined {
 	if (!isRecord(details)) return undefined;
-	const events = Array.isArray(details.statusEvents) ? details.statusEvents : [];
-	const dropped = finite(details.statusEventsElided) ?? 0;
+	const events: unknown[] = [];
+	let dropped = 0;
+	for (const source of evalStatusSources(details)) {
+		if (Array.isArray(source.statusEvents)) events.push(...source.statusEvents);
+		dropped += finite(source.statusEventsElided) ?? 0;
+	}
 	const status: WireEvalStatusEvent[] = [];
 	let skipped = 0;
 	for (let i = Math.max(0, events.length - limit); i < events.length; i++) {

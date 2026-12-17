@@ -11,6 +11,7 @@ import {
 	evalViews,
 	formatMcpProgress,
 	splitEvalOutput,
+	stripEvalLogBlock,
 } from "../../chat/eval-details";
 import type { ToolItem } from "../../state";
 
@@ -135,7 +136,15 @@ describe("eval status", () => {
 		expect(
 			evalStatusOf(
 				item("eval", {
-					details: { statusEvents: [{ op: "log", message: "done" }], statusEventsElided: 2 },
+					details: {
+						cells: [
+							{
+								index: 0,
+								statusEvents: [{ op: "log", message: "done" }],
+								statusEventsElided: 2,
+							},
+						],
+					},
 				}),
 			),
 		).toEqual({ kind: "eval", status: [{ op: "log", message: "done" }], elided: 2 });
@@ -149,5 +158,56 @@ describe("eval status", () => {
 			"Backgrounded as job bg_1",
 		]);
 		expect(evalNotes({ async: { state: "completed", jobId: "bg_1" } })).toEqual([]);
+	});
+});
+
+describe("stripEvalLogBlock", () => {
+	const logs = (...messages: string[]) => ({
+		cells: [
+			{
+				index: 0,
+				statusEvents: [
+					...messages.map((message) => ({ op: "log", message })),
+					{ op: "ls", path: "a" },
+				],
+			},
+		],
+	});
+	const omitted = "\u2026 earlier log() lines not shown; print() to read them";
+
+	test("drops the model's trailing log block and keeps the printed text", () => {
+		expect(stripEvalLogBlock("12 entries\n\nlog():\nstart\ndone", logs("start", "done"))).toBe(
+			"12 entries",
+		);
+		// A tab in a logged line reaches the card as two spaces.
+		expect(stripEvalLogBlock("out\n\nlog():\na  b", logs("a\tb"))).toBe("out");
+	});
+
+	test("a log block alone leaves nothing; one before an exit notice leaves the notice", () => {
+		expect(stripEvalLogBlock("log():\nstart", logs("start"))).toBe("");
+		expect(stripEvalLogBlock("boom\n\nlog():\nstart\n\nexit code: 1", logs("start"))).toBe(
+			"boom\n\nexit code: 1",
+		);
+		// Logged lines can hold blank lines.
+		expect(stripEvalLogBlock("out\n\nlog():\na\n\nb\n\nexit code: 1", logs("a\n\nb"))).toBe(
+			"out\n\nexit code: 1",
+		);
+	});
+
+	test("drops a block that omitted early lines, whole or cut to the newest", () => {
+		const details = logs("one", "two", "three");
+		expect(stripEvalLogBlock(`out\n\nlog():\n${omitted}\nthree`, details)).toBe("out");
+		expect(
+			stripEvalLogBlock(`out\n\nlog():\n${omitted}\ntwo\nthree\n\nexit code: 1`, details),
+		).toBe("out\n\nexit code: 1");
+		expect(stripEvalLogBlock(`out\n\nlog():\n${omitted}`, details)).toBe("out");
+	});
+
+	test("leaves text that only looks like the block, and calls that logged nothing", () => {
+		expect(stripEvalLogBlock("log():\nmine", logs("start"))).toBe("log():\nmine");
+		expect(stripEvalLogBlock("a\n\nlog():\nstart", { cells: [{ statusEvents: [] }] })).toBe(
+			"a\n\nlog():\nstart",
+		);
+		expect(stripEvalLogBlock("a", undefined)).toBe("a");
 	});
 });

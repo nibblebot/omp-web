@@ -574,7 +574,7 @@ const stories: Story[] = [
 			{
 				name: "Done, status log and notice",
 				description:
-					"The settled call's status log (a helper's preview text is left out) and the backend notice.",
+					"The settled cell's status log, read from the cell's own events (a helper's preview text is left out), and the backend notice. The model's trailing log() block is not repeated under the output.",
 				render: () => <EvalToolCard item={evalStatusDoneTool} />,
 			},
 			{
