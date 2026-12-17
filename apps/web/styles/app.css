@@ -37,7 +37,7 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
-/* Narrow column: one row (badges, model, thinking, ctx, cost). Tokens and the
+/* Narrow column: one row (badges, model, thinking, preset, ctx, cost). Tokens and the
    spacer drop here; the cost stays and the ctx segment opens the stats modal. */
 @media (max-width: 767px) {
 	:where(:root:not([data-split-pane])) .session-bar {
@@ -52,7 +52,7 @@
 	:where(:root:not([data-split-pane])) .model-segment {
 		flex: 1 1 0;
 	}
-	/* The preset name is user-chosen text: shrink and ellipsize rather than spill into the thinking chip. */
+	/* The preset name is user-chosen text: shrink and ellipsize rather than spill into the next chip. */
 	:where(:root:not([data-split-pane])) .preset-segment {
 		flex: 0 1 auto;
 		min-width: 0;
