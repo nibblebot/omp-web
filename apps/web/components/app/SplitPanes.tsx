@@ -29,15 +29,19 @@ import { ExternalLinkIcon, XIcon } from "../ui/icons";
 
 /**
  * Extra session panes to the right of the main pane (host window only). Each
- * pane is a same-origin iframe of the app in pane mode, attached to its own
- * session over its own browser socket; closing a pane unmounts its document.
+ * session pane is a same-origin iframe of the app in pane mode, attached to its
+ * own session over its own browser socket; closing a pane unmounts its
+ * document. Beside them, the single URL preview pane renders an http(s)
+ * terminal link in a sandboxed iframe under a toolbar that dismisses it, opens
+ * it in a new tab, or shows its host and path.
  *
- * Panes keep a stable id across session changes: navigating inside a pane (or
- * a host retarget) posts `attached` or receives `open` over `postMessage`,
- * never a changed `src`, so the iframe document is not reloaded. A pane closes
- * when its session becomes the main pane's or another pane's, when its row
- * leaves the roster, or when the pane's own header close button posts `close`.
- * Below 1024px the panes are not rendered at all (narrow viewports switch).
+ * Session panes keep a stable id across session changes: navigating inside a
+ * pane (or a host retarget) posts `attached` or receives `open` over
+ * `postMessage`, never a changed `src`, so the iframe document is not reloaded.
+ * A session pane closes when its session becomes the main pane's or another
+ * pane's, when its row leaves the roster, or when the pane's own header close
+ * button posts `close`. Below 1024px the panes are not rendered at all (narrow
+ * viewports fall back).
  */
 export const SplitPanes: Component = () => {
 	const frames = new Map<string, HTMLIFrameElement>();

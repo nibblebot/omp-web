@@ -133,6 +133,39 @@ describe("split pane store", () => {
 		expect(sp.urlPreviewPane()).toBeNull();
 	});
 
+	test("pruning session panes keeps the URL preview pane", async () => {
+		const sp = await fresh();
+		sp.addSplitPane("a");
+		sp.openUrlPreviewPane("https://example.com/");
+		sp.pruneSplitPanes(["x"]);
+		expect(sp.splitPaneIds()).toEqual([]);
+		expect(sp.urlPreviewPane()?.url).toBe("https://example.com/");
+	});
+
+	test("persists the URL preview and ignores invalid stored addresses", async () => {
+		const storage = new Map<string, string>();
+		setBrowserGlobal("sessionStorage", {
+			getItem: (key: string) => storage.get(key) ?? null,
+			setItem: (key: string, value: string) => void storage.set(key, value),
+			removeItem: (key: string) => void storage.delete(key),
+			clear: () => storage.clear(),
+			key: (index: number) => [...storage.keys()][index] ?? null,
+			get length() {
+				return storage.size;
+			},
+		} as unknown as Storage);
+		const sp = await fresh();
+		expect(sp.openUrlPreviewPane("https://example.com/app?x=1")).toBe(true);
+		expect(storage.get("omp.urlPreview")).toBe("https://example.com/app?x=1");
+		const restored = await fresh();
+		expect(restored.urlPreviewPane()?.url).toBe("https://example.com/app?x=1");
+		restored.closeUrlPreviewPane();
+		expect(storage.has("omp.urlPreview")).toBe(false);
+		storage.set("omp.urlPreview", "javascript:alert(1)");
+		const invalid = await fresh();
+		expect(invalid.urlPreviewPane()).toBeNull();
+	});
+
 	test("a split pane document asks its host to open the URL preview", async () => {
 		setBrowserGlobal("location", {
 			origin: "http://localhost",

@@ -189,7 +189,14 @@ export function installLocalStorageShim(): void {
 	} as unknown as Storage);
 }
 
-type BrowserGlobal = "location" | "window" | "WebSocket" | "fetch" | "localStorage" | "history";
+type BrowserGlobal =
+	| "location"
+	| "window"
+	| "WebSocket"
+	| "fetch"
+	| "localStorage"
+	| "sessionStorage"
+	| "history";
 type InstalledGlobal = { original: PropertyDescriptor | undefined; value: unknown };
 const browserGlobals = new Map<string, InstalledGlobal>();
 const jsxGlobals = new Map<string, InstalledGlobal>();

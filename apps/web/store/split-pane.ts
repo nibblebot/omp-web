@@ -1,16 +1,19 @@
 /**
  * Split view state: sessions opened in extra panes to the right of the main
- * pane. Each pane is a same-origin iframe of the app running in pane mode
- * (`?split-pane=1#/w/<workspaceId>`): the page's store is single-session by
- * construction, so a pane is its own document with its own browser socket and
- * attachment, while the host owns the pane list and the sidebar highlights.
+ * pane. Each session pane is a same-origin iframe of the app running in pane
+ * mode (`?split-pane=1#/w/<workspaceId>`): the page's store is single-session
+ * by construction, so a pane is its own document with its own browser socket
+ * and attachment, while the host owns the pane list and the sidebar highlights.
+ * Beside them, a single URL preview pane holds an http(s) terminal link in a
+ * sandboxed iframe with a stable id and address, dismissible from its toolbar.
  *
- * A pane has a stable per-page id (the iframe's identity) and a workspaceId
- * that may change: navigating inside the pane (palette, resume picker, session
- * tree) or a host retarget reports the new workspace through `postPaneAttached`
- * and `setPaneWorkspace`, so the iframe is never remounted for a session change.
- * The list is session-scoped (sessionStorage) so a reload restores the split
- * and a new tab starts clean. The host writes it; a pane never does.
+ * A session pane has a stable per-page id (the iframe's identity) and a
+ * workspaceId that may change: navigating inside the pane (palette, resume
+ * picker, session tree) or a host retarget reports the new workspace through
+ * `postPaneAttached` and `setPaneWorkspace`, so the iframe is never remounted
+ * for a session change. The lists are session-scoped (sessionStorage) so a
+ * reload restores the split and a new tab starts clean. The host writes them;
+ * a pane never does.
  */
 import { createSignal } from "solid-js";
 
