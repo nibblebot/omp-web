@@ -15,6 +15,7 @@ import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { FileSessionStorage } from "@oh-my-pi/pi-coding-agent/session/session-storage";
+import { providerEnvKeys, providerEnvScrubPrefix } from "#lib/testkit/provider-env.testkit";
 import type { RosterEntry } from "#lib/wire/protocol";
 import { writeAgentDir } from "./fake-model/config";
 import { descendantPids, isAlive, pidsByCmdline } from "./proc";
@@ -122,10 +123,8 @@ export class Stack {
 		await writeAgentDir(agentDir, opts.fakeModelUrl);
 		const port = await freePort();
 		const bun = process.execPath;
-		const scrubKeys = Object.keys(process.env).filter(
-			(k) => k.endsWith("_API_KEY") || k.endsWith("_AUTH_TOKEN"),
-		);
-		const scrub = scrubKeys.length === 0 ? "" : `env ${scrubKeys.map((k) => `-u ${k}`).join(" ")} `;
+		const scrubKeys = providerEnvKeys();
+		const scrub = providerEnvScrubPrefix(scrubKeys);
 		const extraEnv = Object.entries(opts.extraEnv ?? {})
 			.map(([k, v]) => `${k}=${v}`)
 			.join(" ");
