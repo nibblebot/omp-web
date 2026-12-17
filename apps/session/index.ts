@@ -10,6 +10,7 @@ import {
 	cfgCollabWebUrl,
 } from "@oh-my-pi/pi-coding-agent/collab/settings";
 import { DEFAULT_RELAY_URL } from "@oh-my-pi/pi-coding-agent/collab/protocol";
+import { createAuthStorageSettingsSync } from "@oh-my-pi/pi-coding-agent/session/auth-broker-config";
 import { recordSessionActivation } from "@oh-my-pi/pi-coding-agent/session/exit-diagnostics";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { buildAvailableSlashCommands } from "@oh-my-pi/pi-coding-agent/slash-commands/available-commands";
@@ -180,6 +181,11 @@ const authStorage = await discoverAuthStorage(agentDir);
 // Settings come first: the registry reads `disabledProviders` while it loads.
 const settings = await initSettings({ cwd: config.cwd, agentDir });
 const modelRegistry = new ModelRegistry(authStorage, undefined, { settings });
+// This process owns the storage, so createAgentSession will not sync settings into it (it does so
+// only for storage it creates). Follow `usage.refreshInterval`, `auth.accountPolicies`,
+// `retry.usageReservePct`, `auth.unpausedProviders` and `auth.broker.*` edits for the process's life,
+// as the SDK CLI does for its own; stopped in shutdown().
+const authSettingsSync = createAuthStorageSettingsSync(settings, authStorage, modelRegistry);
 // A new conversation in this process starts on config's preset, model and thinking, like a new process.
 registerBootSettings(settings);
 // Presets saved before the SDK renamed its local speech models keep the successors (SDK 19.6.1 gap).
@@ -1697,6 +1703,7 @@ async function shutdown(exitCode = 0): Promise<void> {
 		if (fleetCallback !== null) await fleetCallback.drain(CALLBACK_DRAIN_MS);
 		if (fleetCallback !== null) fleetCallback.stop();
 		if (bootEntry) await closeSession(bootEntry, "server shutting down");
+		authSettingsSync.stop();
 		server?.stop();
 		discardAllStagedExports();
 		// Release session-file locks before the SDK postmortem cleanup runs so a
