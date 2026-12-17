@@ -1175,7 +1175,7 @@ pre.terminal.wait-job-output {
 }
 
 /* Touch: 44px targets for the subagent controls and the command toggle. */
-@media (pointer: coarse), (max-width: 767px) {
+@media (pointer: coarse) {
 	.subagent-controls button {
 		min-width: 44px;
 		min-height: 44px;
@@ -1221,6 +1221,50 @@ pre.terminal.wait-job-output {
 		align-items: center;
 	}
 }
+@media (max-width: 767px) {
+	:where(:root:not([data-split-pane])) .subagent-controls button {
+		min-width: 44px;
+		min-height: 44px;
+	}
+	:where(:root:not([data-split-pane])) .shell-command-toggle {
+		min-height: 44px;
+	}
+	:where(:root:not([data-split-pane])) .wait-job-line {
+		padding-right: 44px;
+	}
+	:where(:root:not([data-split-pane])) .wait-job-toggle {
+		height: auto;
+		min-height: 44px;
+	}
+	:where(:root:not([data-split-pane])) .wait-job-jump {
+		align-items: center;
+		justify-content: center;
+		min-width: 44px;
+		min-height: 44px;
+	}
+	:where(:root:not([data-split-pane])) button.search-no {
+		min-width: 44px;
+		min-height: 44px;
+	}
+	:where(:root:not([data-split-pane])) button.tool-collapsed-note {
+		display: flex;
+		align-items: center;
+		min-height: 44px;
+	}
+	:where(:root:not([data-split-pane])) .eval-status-earlier-btn {
+		min-height: 44px;
+	}
+	:where(:root:not([data-split-pane])) summary.card-header {
+		min-height: 44px;
+		align-items: center;
+	}
+	:where(:root:not([data-split-pane])) .search-path,
+	:where(:root:not([data-split-pane])) .websearch-link {
+		min-height: 44px;
+		display: inline-flex;
+		align-items: center;
+	}
+}
 /* Touch drag inside a nested scroller keeps scrolling it for the whole gesture;
    an outline makes the scroll area visible so a swipe can start outside it. */
 @media (pointer: coarse) {
@@ -1233,32 +1277,32 @@ pre.terminal.wait-job-output {
 /* Narrow (390/360px): tool headers wrap instead of pushing past the page and
    terminal output scrolls inside its card. */
 @media (max-width: 767px) {
-	.tool-card .tool-arg,
-	.tool-card .tool-name {
+	:where(:root:not([data-split-pane])) .tool-card .tool-arg,
+	:where(:root:not([data-split-pane])) .tool-card .tool-name {
 		min-width: 0;
 		max-width: 100%;
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
 	}
-	.tool-card,
-	.tool-card > .card-header {
+	:where(:root:not([data-split-pane])) .tool-card,
+	:where(:root:not([data-split-pane])) .tool-card > .card-header {
 		min-width: 0;
 		max-width: 100%;
 	}
-	pre.terminal {
+	:where(:root:not([data-split-pane])) pre.terminal {
 		max-width: 100%;
 		overflow-x: auto;
 	}
 	/* ~37 monospace columns fit: wrap code and diff lines rather than hide the rest
 	   behind a sideways drag with no scrollbar cue. */
-	pre.terminal,
-	.diff-line,
-	.write-line {
+	:where(:root:not([data-split-pane])) pre.terminal,
+	:where(:root:not([data-split-pane])) .diff-line,
+	:where(:root:not([data-split-pane])) .write-line {
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
 	}
-	.search-path,
-	.websearch-link {
+	:where(:root:not([data-split-pane])) .search-path,
+	:where(:root:not([data-split-pane])) .websearch-link {
 		max-width: 100%;
 	}
 }
@@ -1389,8 +1433,8 @@ pre.terminal.wait-job-output {
 	}
 }
 @media (max-width: 767px) {
-	.find-timeout,
-	.find-meta {
+	:where(:root:not([data-split-pane])) .find-timeout,
+	:where(:root:not([data-split-pane])) .find-meta {
 		white-space: normal;
 	}
 }
@@ -1617,11 +1661,11 @@ button.tool-collapsed-note.shell-viz-retry {
 	color: var(--muted-3);
 }
 @media (max-width: 767px) {
-	.shell-program {
+	:where(:root:not([data-split-pane])) .shell-program {
 		grid-template-columns: 1.5ch 8ch minmax(0, 1fr) auto;
 	}
-	.shell-program-runs,
-	.shell-program-start {
+	:where(:root:not([data-split-pane])) .shell-program-runs,
+	:where(:root:not([data-split-pane])) .shell-program-start {
 		display: none;
 	}
 }

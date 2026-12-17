@@ -15,6 +15,7 @@ omp-web is a **web UI for running multiple [oh-my-pi](https://github.com/can1357
 - Create a worktree from any branch without leaving the sidebar; deleting one requires a clean tree.
 - Keep the usage left on every provider account in view.
 - Idle sessions sleep after 30 minutes and wake when you open them; a crashed session restarts on its own.
+- Watch up to three sessions side by side: Ctrl+click (Cmd+click on macOS) a session in the sidebar to open it in a pane to the right of the current one.
 
 <table>
 <tr>

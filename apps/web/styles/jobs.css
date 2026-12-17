@@ -287,8 +287,15 @@
 	white-space: nowrap;
 }
 /* Touch has no hover tooltip (the full value lives in title=): wrap the whole value instead. */
-@media (pointer: coarse), (max-width: 767px) {
+@media (pointer: coarse) {
 	.job-fact dd {
+		overflow: visible;
+		overflow-wrap: anywhere;
+		white-space: normal;
+	}
+}
+@media (max-width: 767px) {
+	:where(:root:not([data-split-pane])) .job-fact dd {
 		overflow: visible;
 		overflow-wrap: anywhere;
 		white-space: normal;

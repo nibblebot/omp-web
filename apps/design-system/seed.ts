@@ -15,6 +15,7 @@ import {
 import { closeDownload } from "../web/store/downloads";
 import { jobPollAttached } from "../web/store/job-poll";
 import { clearJobCancelError } from "../web/store/jobs";
+import { resetSplitPanes } from "../web/store/split-pane";
 import { setNewSessionStarts } from "../web/store/worktree-sessions";
 import { resetSession } from "./session";
 import type { StoreSeed } from "./registry";
@@ -50,6 +51,8 @@ export function resetStore(): void {
 		clearJobCancelError();
 		// So does a "+" new session the sidebar shows as starting.
 		setNewSessionStarts(new Map());
+		// Split view panes live in a module signal and sessionStorage too.
+		resetSplitPanes();
 		for (const feature of FEATURES) setFeaturePreference(feature.id, feature.defaultEnabled);
 		// The page boots with every enableable feature active; a story that narrows the set must not leak it.
 		markFeaturesActive(ENABLEABLE_FEATURE_IDS);

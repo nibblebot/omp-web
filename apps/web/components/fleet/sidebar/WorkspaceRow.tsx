@@ -16,6 +16,8 @@ import {
 } from "../../../state";
 import { deletePendingIds } from "../../../store/projects";
 import { switchToSession, toggleWorkspaceSessions } from "../../../store/roster";
+import { isInSplitPane, isSplitClick } from "../../../store/split-pane";
+import { openSplitPane } from "../../../store/split-view";
 import { PAUSED_TOOLTIP } from "../../app/ConnectionBar";
 import { pushToast, reportError } from "../../../store/toasts";
 import { isUserStopped } from "../../../store/user-stopped";
@@ -322,7 +324,7 @@ export const WorkspaceRow: Component<{
 	// target, leaving no dead space. The row highlights at once (rowSelected);
 	// the pane follows when the switch settles. The chevron shows or hides the
 	// workspace's session list (sessionsToggleClick below).
-	const rowClick = () => {
+	const rowClick = (event?: MouseEvent | KeyboardEvent) => {
 		if (activating() || deleting()) return;
 		// A pick changes the main pane: a drawer sidebar gets out of the way now
 		// instead of when the attach lands.
@@ -333,6 +335,12 @@ export const WorkspaceRow: Component<{
 			return;
 		}
 		if (session.status !== "ready" && session.status !== "asleep") return;
+		// Ctrl+click (Cmd+click on macOS) opens the session in a pane beside the
+		// current one instead of switching the main pane.
+		if (isSplitClick(event)) {
+			openSplitPane(session.workspaceId);
+			return;
+		}
 		// Already the attached session: clicking its card is a no-op (a
 		// redundant attach round-trip would also reset the chat view). A failed
 		// switch to this row leaves the old session attached, so it still retries.
@@ -406,6 +414,7 @@ export const WorkspaceRow: Component<{
 					"roster-row--root": isRoot(),
 					"roster-row--clone": isClone(),
 					"roster-row--title-first": titleOnTop(),
+					"roster-row--split": isInSplitPane(d().workspaceId),
 					// Ready rows wear the right-edge rail; asleep ones dim their title
 					// (until a wake is in flight). A header row is the branch, not a
 					// session: its listed sessions wear the rails, and it dims while all sleep.
@@ -418,8 +427,12 @@ export const WorkspaceRow: Component<{
 					waking()
 						? "waking, session starting…"
 						: isAttached()
-							? "active session"
-							: (STATUS_TITLE[d().status] ?? d().status)
+							? isInSplitPane(d().workspaceId)
+								? "active session, also open in a split pane"
+								: "active session"
+							: isInSplitPane(d().workspaceId)
+								? "open in a split pane"
+								: (STATUS_TITLE[d().status] ?? d().status)
 				}
 			>
 				<div class="sidebar-row-main">

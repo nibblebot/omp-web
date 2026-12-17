@@ -26,8 +26,16 @@ import {
 	state,
 } from "../../state";
 import { openCommandPalette } from "../../store/palette";
+import { isSplitPane, requestCloseSplitPane } from "../../store/split-pane";
 import { KebabMenu } from "../ui/KebabMenu";
-import { PaletteIcon, PanelLeftIcon, PaperclipIcon, SearchIcon, SettingsIcon } from "../ui/icons";
+import {
+	PaletteIcon,
+	PanelLeftIcon,
+	PaperclipIcon,
+	SearchIcon,
+	SettingsIcon,
+	XIcon,
+} from "../ui/icons";
 
 /** One header action, shown as an icon button on wide screens and a menu row on phones. */
 interface HeaderAction {
@@ -58,7 +66,8 @@ const HEADER_ACTIONS: readonly HeaderAction[] = [
  * Analysis. Left: the sidebar open toggle (only while the current view's
  * sidebar is closed) and the title slot. Right: the goal badge and the Live
  * share badge when `session` is set, then the command palette (search) button, the
- * Appearance button (opens the AppearanceSheet) and the settings gear, always rightmost.
+ * Appearance button (opens the AppearanceSheet) and the settings gear, always rightmost
+ * (split panes keep only their close button; those three actions live in the main pane).
  * Below 768px the goal badge compacts first (shell.css); below 480px the badges wrap onto
  * their own row under the controls and the three action buttons fold into one "More
  * actions" menu so the session title keeps the room. The title shrinks last.
@@ -88,7 +97,22 @@ export const MainHeader: Component<{
 	});
 	return (
 		<header class="main-header">
-			<Show when={!(state.view === "chat" ? state.sidebarVisible : state.txSidebarVisible)}>
+			<Show when={isSplitPane}>
+				<button
+					type="button"
+					class="main-header-btn"
+					onClick={() => requestCloseSplitPane()}
+					title="Close split pane"
+					aria-label="Close split pane"
+				>
+					<XIcon />
+				</button>
+			</Show>
+			<Show
+				when={
+					!isSplitPane && !(state.view === "chat" ? state.sidebarVisible : state.txSidebarVisible)
+				}
+			>
 				<button
 					type="button"
 					class="main-header-btn"
@@ -108,90 +132,96 @@ export const MainHeader: Component<{
 					<GoalBadge />
 					<LiveShareBadge />
 				</Show>
-				<div class="main-header-actions">
-					<For each={HEADER_ACTIONS}>
-						{(action) => (
-							<button
-								type="button"
-								class="main-header-btn"
-								onClick={() => action.run()}
-								title={action.title}
-								aria-label={action.label}
-							>
-								<action.icon />
-							</button>
-						)}
-					</For>
-				</div>
-				<KebabMenu
-					label={running() ? "More actions, activity running" : "More actions"}
-					class={running() ? "main-header-more main-header-more--running" : "main-header-more"}
-					open={moreOpen()}
-					onOpenChange={(next) => {
-						// The open popover is anchored to the trigger: a press there closes it.
-						if (next && popover() !== undefined) setPopover(undefined);
-						else setMoreOpen(next);
-					}}
-					triggerRef={(el) => (moreTrigger = el)}
-				>
-					<For each={HEADER_ACTIONS}>
-						{(action) => (
+				<Show when={!isSplitPane}>
+					<div class="main-header-actions">
+						<For each={HEADER_ACTIONS}>
+							{(action) => (
+								<button
+									type="button"
+									class="main-header-btn"
+									onClick={() => action.run()}
+									title={action.title}
+									aria-label={action.label}
+								>
+									<action.icon />
+								</button>
+							)}
+						</For>
+					</div>
+				</Show>
+				<Show when={!isSplitPane || sessionItems()}>
+					<KebabMenu
+						label={running() ? "More actions, activity running" : "More actions"}
+						class={running() ? "main-header-more main-header-more--running" : "main-header-more"}
+						open={moreOpen()}
+						onOpenChange={(next) => {
+							// The open popover is anchored to the trigger: a press there closes it.
+							if (next && popover() !== undefined) setPopover(undefined);
+							else setMoreOpen(next);
+						}}
+						triggerRef={(el) => (moreTrigger = el)}
+					>
+						<Show when={!isSplitPane}>
+							<For each={HEADER_ACTIONS}>
+								{(action) => (
+									<button
+										type="button"
+										role="menuitem"
+										class="sidebar-menu-item"
+										onClick={() => {
+											setMoreOpen(false);
+											action.run();
+										}}
+									>
+										<action.icon />
+										{action.label}
+									</button>
+								)}
+							</For>
+						</Show>
+						<Show when={sessionItems()}>
+							<div class="sidebar-menu-sep" role="separator" />
 							<button
 								type="button"
 								role="menuitem"
 								class="sidebar-menu-item"
 								onClick={() => {
 									setMoreOpen(false);
-									action.run();
+									openAttachPicker();
 								}}
 							>
-								<action.icon />
-								{action.label}
+								<PaperclipIcon />
+								Attach files
 							</button>
-						)}
-					</For>
-					<Show when={sessionItems()}>
-						<div class="sidebar-menu-sep" role="separator" />
-						<button
-							type="button"
-							role="menuitem"
-							class="sidebar-menu-item"
-							onClick={() => {
-								setMoreOpen(false);
-								openAttachPicker();
-							}}
-						>
-							<PaperclipIcon />
-							Attach files
-						</button>
-						<For each={ACTIVITY_SECTIONS}>
-							{(section) => (
-								<Show when={buttons().find((b) => b.section === section)}>
-									{(model) => (
-										<button
-											type="button"
-											role="menuitem"
-											class="sidebar-menu-item"
-											data-muted={model().muted ? "" : undefined}
-											aria-label={model().ariaLabel}
-											aria-haspopup="dialog"
-											onClick={() => {
-												setMoreOpen(false);
-												if (pressActivityButton(section) === "popover") setPopover(section);
-											}}
-										>
-											<Dynamic component={ACTIVITY_ICON[section]} class="activity-bar-icon" />
-											{model().label}
-											<Show when={model().badge !== ""}>
-												<span class="sidebar-menu-badge">{model().badge}</span>
-											</Show>
-										</button>
-									)}
-								</Show>
-							)}
-						</For>
-					</Show>
-				</KebabMenu>
+							<For each={ACTIVITY_SECTIONS}>
+								{(section) => (
+									<Show when={buttons().find((b) => b.section === section)}>
+										{(model) => (
+											<button
+												type="button"
+												role="menuitem"
+												class="sidebar-menu-item"
+												data-muted={model().muted ? "" : undefined}
+												aria-label={model().ariaLabel}
+												aria-haspopup="dialog"
+												onClick={() => {
+													setMoreOpen(false);
+													if (pressActivityButton(section) === "popover") setPopover(section);
+												}}
+											>
+												<Dynamic component={ACTIVITY_ICON[section]} class="activity-bar-icon" />
+												{model().label}
+												<Show when={model().badge !== ""}>
+													<span class="sidebar-menu-badge">{model().badge}</span>
+												</Show>
+											</button>
+										)}
+									</Show>
+								)}
+							</For>
+						</Show>
+					</KebabMenu>
+				</Show>
 				<Show when={popover()} keyed>
 					{(section) => (
 						<Dynamic

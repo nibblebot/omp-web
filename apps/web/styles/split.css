@@ -1,0 +1,36 @@
+/* Split view: extra session panes to the right of the main pane. Each pane is
+   a same-origin iframe of the app in pane mode, sharing the row's width evenly
+   with the main pane. The host does not render panes below 1024px (split.css
+   only styles them; the store falls back to switching there). */
+/* With a split open, the main pane shares the row evenly instead of keeping
+   its content-sized flex basis. */
+.app-body:has(.split-pane) .main-pane {
+	flex: 1 1 0;
+}
+.split-pane {
+	flex: 1 1 0;
+	display: flex;
+	min-width: 0;
+	min-height: 0;
+	border-left: 1px solid var(--border);
+	background: var(--bg);
+}
+.split-pane-frame {
+	flex: 1 1 auto;
+	width: 100%;
+	height: 100%;
+	min-width: 0;
+	border: 0;
+	display: block;
+	background: var(--bg);
+}
+
+/* Sidebar rows whose session is open in a split pane wear an accent rail on
+   the left edge so the split is visible at a glance (the main session keeps
+   its active background). */
+.roster-row--split {
+	box-shadow: inset 3px 0 0 var(--accent);
+}
+.workspace-session-row--split {
+	box-shadow: inset 3px 0 0 var(--accent);
+}

@@ -89,8 +89,10 @@ button:not(:disabled) {
 
 /* Touch: hit targets at least 44px tall/wide (Apple HIG, WCAG 2.5.5); fine-
    pointer controls carry the 24px minimum at their base rules. Feature files
-   add their own controls in a trailing (pointer: coarse) block. */
-@media (pointer: coarse), (max-width: 767px) {
+   add their own controls in a trailing (pointer: coarse) block. Split panes
+   follow the host's desktop breakpoint, so only the pointer query applies
+   there and the width query is scoped to non-pane documents. */
+@media (pointer: coarse) {
 	/* Selectors doubled for specificity: the base rules sit later in the
 	   file and would otherwise win the cascade at equal specificity. */
 	.session-icon-btn.session-icon-btn,
@@ -121,6 +123,34 @@ button:not(:disabled) {
 
 	/* Sidebar row-actions "⋯" trigger stays visible on touch too. */
 	.sidebar-menu-btn.sidebar-menu-btn {
+		opacity: 1;
+		pointer-events: auto;
+	}
+}
+@media (max-width: 767px) {
+	:where(:root:not([data-split-pane])) .session-icon-btn.session-icon-btn,
+	:where(:root:not([data-split-pane])) .segment-button.segment-button,
+	:where(:root:not([data-split-pane])) .image-remove.image-remove,
+	:where(:root:not([data-split-pane])) .queue-pop.queue-pop,
+	:where(:root:not([data-split-pane])) .queue-clear.queue-clear,
+	:where(:root:not([data-split-pane])) .msg-copy-btn.msg-copy-btn,
+	:where(:root:not([data-split-pane])) .msg-action-btn.msg-action-btn,
+	:where(:root:not([data-split-pane])) .msg-branch-btn.msg-branch-btn,
+	:where(:root:not([data-split-pane])) .sidebar-icon-btn.sidebar-icon-btn,
+	:where(:root:not([data-split-pane])) .sidebar-menu-btn.sidebar-menu-btn {
+		min-width: 44px;
+		min-height: 44px;
+	}
+	:where(:root:not([data-split-pane])) input:not([type="checkbox"], [type="radio"], [type="range"]),
+	:where(:root:not([data-split-pane])) textarea,
+	:where(:root:not([data-split-pane])) select {
+		font-size: max(1rem, 16px);
+	}
+	:where(:root:not([data-split-pane])) .msg-user .msg-toolbar,
+	:where(:root:not([data-split-pane])) .msg-assistant .msg-toolbar {
+		opacity: 1;
+	}
+	:where(:root:not([data-split-pane])) .sidebar-menu-btn.sidebar-menu-btn {
 		opacity: 1;
 		pointer-events: auto;
 	}
@@ -186,8 +216,13 @@ summary.card-header {
 .completion-ring[data-band="4"] .completion-ring-fill {
 	stroke: var(--success);
 }
-@media (pointer: coarse), (max-width: 767px) {
+@media (pointer: coarse) {
 	details > summary {
+		min-height: 44px;
+	}
+}
+@media (max-width: 767px) {
+	:where(:root:not([data-split-pane])) details > summary {
 		min-height: 44px;
 	}
 }

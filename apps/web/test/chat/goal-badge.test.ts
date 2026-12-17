@@ -33,13 +33,15 @@ describe("GoalBadge narrow layout", () => {
 	test("below 768px the objective and budget hide, keeping the label and state", () => {
 		const narrow = mediaBodies(shellCss, "(max-width: 767px)");
 		expect(narrow).toMatch(
-			/\.main-header \.goal-badge-objective,\s*\.main-header \.goal-badge-budget \{\s*display: none;/,
+			/:where\(:root:not\(\[data-split-pane\]\)\) \.main-header \.goal-badge-objective,\s*:where\(:root:not\(\[data-split-pane\]\)\) \.main-header \.goal-badge-budget \{\s*display: none;/,
 		);
 	});
 
 	test("below 360px the whole badge hides", () => {
 		const tiny = mediaBodies(shellCss, "(max-width: 359px)");
-		expect(tiny).toMatch(/\.main-header \.goal-badge \{\s*display: none;/);
+		expect(tiny).toMatch(
+			/:where\(:root:not\(\[data-split-pane\]\)\) \.main-header \.goal-badge \{\s*display: none;/,
+		);
 	});
 
 	test("the badge truncates the objective with an ellipsis and never wraps", () => {

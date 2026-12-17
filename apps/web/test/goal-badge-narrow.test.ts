@@ -30,19 +30,21 @@ describe("header goal badge at narrow widths (U21, REV-09)", () => {
 	test("below 768px the objective and budget are hidden in the main header", () => {
 		const block = mediaBlock(shellCss, "max-width: 767px");
 		expect(block).toMatch(
-			/\.main-header \.goal-badge-objective,\s*\.main-header \.goal-badge-budget\s*\{\s*display:\s*none;\s*\}/,
+			/:where\(:root:not\(\[data-split-pane\]\)\) \.main-header \.goal-badge-objective,\s*:where\(:root:not\(\[data-split-pane\]\)\) \.main-header \.goal-badge-budget\s*\{\s*display:\s*none;\s*\}/,
 		);
 	});
 
 	test("below 360px the goal badge itself is hidden", () => {
 		const block = mediaBlock(shellCss, "max-width: 359px");
-		expect(block).toMatch(/\.main-header \.goal-badge\s*\{\s*display:\s*none;\s*\}/);
+		expect(block).toMatch(
+			/:where\(:root:not\(\[data-split-pane\]\)\) \.main-header \.goal-badge\s*\{\s*display:\s*none;\s*\}/,
+		);
 	});
 
 	test("the badge keeps a truncating max-width so the title keeps its room", () => {
 		expect(shellCss).toMatch(/\.main-header \.goal-badge\s*\{[^}]*max-width:\s*14rem;/);
 		expect(mediaBlock(shellCss, "max-width: 767px")).toMatch(
-			/\.main-header \.goal-badge\s*\{\s*max-width:\s*9rem;\s*\}/,
+			/:where\(:root:not\(\[data-split-pane\]\)\) \.main-header \.goal-badge\s*\{\s*max-width:\s*9rem;\s*\}/,
 		);
 	});
 });

@@ -29,6 +29,7 @@ import {
 } from "./transport";
 import { NOTIFY_SETTING_PATH, notifyKindEnabled, type NotifyKind } from "./notify";
 import { settingValue } from "./settings";
+import { isSplitPane } from "./split-pane";
 import { reportError } from "./toasts";
 import { showWorkerNotification } from "./service-worker";
 import { displayTitle } from "../components/ui/title-icons";
@@ -238,6 +239,9 @@ export async function switchToSession(workspaceId: string): Promise<void> {
  * undefined) and revoked permission are silent no-ops.
  */
 export function notifySession(workspaceId: string, kind: NotifyKind, body: string): void {
+	// A split pane is one transcript pane with no sidebar; the host owns
+	// notifications for the fleet, including sessions shown in split panes.
+	if (isSplitPane) return;
 	if (!state.notifyEnabled) return;
 	if (!notifyKindEnabled(kind, settingValue(NOTIFY_SETTING_PATH[kind]))) return;
 	if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
@@ -565,8 +569,10 @@ export function closeDrawers(): void {
  * active).
  */
 export function setView(view: "chat" | "analysis"): void {
+	// A split pane stays on its transcript: Analysis is a host-view feature.
+	if (isSplitPane && view !== "chat") return;
 	closeDrawers();
-	if (typeof localStorage !== "undefined") localStorage.setItem(VIEW_KEY, view);
+	if (!isSplitPane && typeof localStorage !== "undefined") localStorage.setItem(VIEW_KEY, view);
 	setState("view", view);
 	if (view === "chat") {
 		// Clear an Analysis deep-link hash without firing a hashchange event;

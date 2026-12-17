@@ -412,7 +412,7 @@ button.md-loc:focus-visible {
 }
 /* Phones wrap code blocks (chat.css): rows take the column's width. */
 @media (max-width: 767px) {
-	.md-diff code {
+	:where(:root:not([data-split-pane])) .md-diff code {
 		width: auto;
 	}
 }

@@ -8,6 +8,7 @@ import "./styles.css";
 import { initTheme } from "./prefs/theme";
 import { switchToSession } from "./store/roster";
 import { registerServiceWorker } from "./store/service-worker";
+import { isSplitPane } from "./store/split-pane";
 import { loadHighlighter } from "./text/highlight";
 
 // Apply the persisted theme/font-size before first render to avoid a flash. After
@@ -20,8 +21,8 @@ initTheme();
 startBoot();
 
 // Notifications on Android Chrome go through the worker; a tapped one asks
-// this window to attach to its session.
-registerServiceWorker((workspaceId) => void switchToSession(workspaceId));
+// this window to attach to its session. A split pane posts none.
+if (!isSplitPane) registerServiceWorker((workspaceId) => void switchToSession(workspaceId));
 
 // Feature entries load in the background (disabled ones are never imported).
 // Every slot accessor is reactive on the active set, so overlays, commands and
