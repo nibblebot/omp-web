@@ -26,7 +26,7 @@ const SCROLLBACK_LINES = 10_000;
 /** The hidden renderer probe for normalizing arbitrary CSS colors (oklch, 8-digit hex). */
 let colorProbe: CanvasRenderingContext2D | null = null;
 
-function toHexColor(value: string, fallback: string): string {
+function toHexColor(value: string, fallback: string, underlay = "#000000"): string {
 	const raw = value.trim() || fallback;
 	if (/^#[0-9a-f]{6}$/i.test(raw)) return raw;
 	try {
@@ -35,7 +35,9 @@ function toHexColor(value: string, fallback: string): string {
 			.getContext("2d", { willReadFrequently: true }) as CanvasRenderingContext2D | null;
 		if (colorProbe === null) return fallback;
 		colorProbe.clearRect(0, 0, 1, 1);
-		colorProbe.fillStyle = "#000000";
+		// Composite a translucent token over the terminal background, and give
+		// an invalid value a valid starting fillStyle so it falls back cleanly.
+		colorProbe.fillStyle = underlay;
 		colorProbe.fillStyle = raw;
 		colorProbe.fillRect(0, 0, 1, 1);
 		const [red, green, blue] = colorProbe.getImageData(0, 0, 1, 1).data;
@@ -48,9 +50,9 @@ function toHexColor(value: string, fallback: string): string {
 /** Map the active omp-web theme's tokens onto the terminal palette. */
 function readTerminalTheme(): ITheme {
 	const style = getComputedStyle(document.documentElement);
+	const background = toHexColor(style.getPropertyValue("--bg-deep"), "#11111b");
 	const token = (name: string, fallback: string): string =>
-		toHexColor(style.getPropertyValue(name), fallback);
-	const background = token("--bg-deep", "#11111b");
+		toHexColor(style.getPropertyValue(name), fallback, background);
 	const foreground = token("--text", "#cdd6f4");
 	return {
 		background,

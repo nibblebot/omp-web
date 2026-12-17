@@ -103,7 +103,8 @@ test("snapshot keeps the scrollback tail and offset, and re-open starts a fresh 
 		ringBytes: 64,
 	});
 	host.open({ cols: 80, rows: 24 });
-	host.write("printf 123456789\n");
+	// Octal escapes print 123456789 without spelling it in the echoed command.
+	host.write("printf '\\061\\062\\063\\064\\065\\066\\067\\070\\071\\n'\n");
 	await waitFor(
 		() => (decodeOutput(deps.frames).includes("123456789") ? true : null),
 		5000,
@@ -135,6 +136,50 @@ test("snapshot keeps the scrollback tail and offset, and re-open starts a fresh 
 	expect(fresh.rows).toBe(20);
 	expect(fresh.data).toBe("");
 	expect(fresh.offset).toBeGreaterThanOrEqual(snapshot.offset);
+	host.dispose();
+});
+
+test("chunked output frames carry contiguous byte offsets with no gaps", async () => {
+	const { deps } = harness();
+	const host = createTerminalHost(deps, {
+		shell: SHELL,
+		flushIntervalMs: 5,
+		flushChunkBytes: 8,
+	});
+	host.open({ cols: 80, rows: 24 });
+	const marker = "ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ";
+	host.write(`printf '${marker}'\n`);
+	await waitFor(
+		() => {
+			const frames = deps.frames.filter(
+				(frame): frame is Extract<SessionScopedFrame, { type: "terminal_output" }> =>
+					frame.type === "terminal_output",
+			);
+			if (frames.length < 2) return null;
+			const bytes = frames.reduce(
+				(sum, frame) => sum + Buffer.from(frame.data, "base64").length,
+				0,
+			);
+			return bytes === host.snapshot().offset && decodeOutput(frames).includes(marker)
+				? frames
+				: null;
+		},
+		5000,
+		"all chunks flushed",
+	);
+	const frames = deps.frames.filter(
+		(frame): frame is Extract<SessionScopedFrame, { type: "terminal_output" }> =>
+			frame.type === "terminal_output",
+	);
+	let next = 0;
+	for (const frame of frames) {
+		expect(frame.offset).toBe(next);
+		const bytes = Buffer.from(frame.data, "base64");
+		expect(bytes.length).toBeGreaterThan(0);
+		next += bytes.length;
+	}
+	expect(next).toBe(host.snapshot().offset);
+	expect(decodeOutput(frames)).toContain(marker);
 	host.dispose();
 });
 

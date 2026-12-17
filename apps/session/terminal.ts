@@ -240,7 +240,9 @@ export function createTerminalHost(
 				}
 			}
 			if (size === 0) break;
-			const offset = totalBytes - pendingBytes - size;
+			// The taken chunk starts where the pending queue started, before the
+			// slice is removed: totalBytes counts every byte read from the PTY.
+			const offset = totalBytes - pendingBytes;
 			pendingBytes -= size;
 			const data = concat(chunks, size);
 			broadcast({ type: "terminal_output", data: encodeBase64(data), offset });
