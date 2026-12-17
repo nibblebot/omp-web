@@ -2,6 +2,7 @@ import { createMemo, For, Show, type Component } from "solid-js";
 import type { ShellVizRowDto, ShellVizVariableDto } from "#lib/wire/protocol";
 import { shellVizOmitted, shellVizRows, type ShellVizView } from "../../../chat/shell-viz";
 import { capRows } from "../../../chat/tool-rows";
+import { ShellPrograms } from "./ShellPrograms";
 import { createRowToggle, toolRowCap } from "./ToolCardShell";
 
 /** Nesting levels drawn as indentation. */
@@ -89,7 +90,8 @@ const Row: Component<{ row: ShellVizRowDto }> = (props) => (
  * place of the command: failed commands marked, the executing statement marked while the call runs,
  * the latest variable values after the statement that set them. Past the card's row cap (the
  * Appearance sheet's Rows choice) it keeps the last rows, as the TUI does, behind the same "hidden
- * lines" note as the output; Ctrl+O and a running call show every row.
+ * lines" note as the output; Ctrl+O and a running call show every row. Under the rows, the Work Tape's
+ * breakdown of the programs the run started folds closed, open while the call runs (`ShellPrograms`).
  */
 export const ShellVisualization: Component<{
 	view: ShellVizView;
@@ -126,6 +128,7 @@ export const ShellVisualization: Component<{
 					{shellVizOmitted(props.view, "pseudo")} more rows left out to fit the answer.
 				</p>
 			</Show>
+			<ShellPrograms view={props.view} open={props.view.running} />
 		</div>
 	);
 };

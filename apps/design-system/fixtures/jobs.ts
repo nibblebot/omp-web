@@ -315,6 +315,26 @@ export const jobDetails: Readonly<Record<string, JobDetailDto>> = {
 				},
 			],
 			timeline: { length: 1, cursor: 1, elapsedNs: 842_000_000_000, durationNs: 0 },
+			programs: {
+				rows: [
+					{
+						name: "bun",
+						label: "bun run dev",
+						kind: "external",
+						state: "run",
+						startMs: 3,
+						ms: 842_000,
+					},
+					{
+						name: "tee",
+						label: "tee .dev.log",
+						kind: "native",
+						state: "run",
+						startMs: 3,
+						ms: 842_000,
+					},
+				],
+			},
 		},
 	},
 	[JOB_IDS.build]: {
@@ -342,6 +362,19 @@ export const jobDetails: Readonly<Record<string, JobDetailDto>> = {
 			pseudo: [{ depth: 0, segments: [{ text: "bun test" }] }],
 			raw: [{ depth: 0, segments: [{ text: "bun test" }] }],
 			timeline: { length: 1, cursor: 1, elapsedNs: 73_000_000_000, durationNs: 73_000_000_000 },
+			programs: {
+				rows: [
+					{
+						name: "bun",
+						label: "bun test",
+						kind: "external",
+						state: "ok",
+						startMs: 2,
+						ms: 73_000,
+						status: 0,
+					},
+				],
+			},
 		},
 	},
 	[JOB_IDS.tail]: {

@@ -1535,6 +1535,97 @@ button.tool-collapsed-note.shell-viz-retry {
 	text-decoration: underline;
 }
 
+/* ShellPrograms: the Work Tape's per-program breakdown of a bash call or job, folded under its
+   visualization (bash card) or command steps (job detail). */
+.shell-programs {
+	min-width: 0;
+	padding-top: var(--space-2);
+	font-size: var(--fs-sm);
+}
+.shell-viz-body > .shell-programs {
+	padding-top: var(--space-3);
+}
+.shell-programs-summary {
+	display: flex;
+	align-items: baseline;
+	gap: var(--space-3);
+	min-width: 0;
+	cursor: pointer;
+	color: var(--muted);
+}
+.shell-programs-title {
+	font-size: var(--fs-micro);
+	text-transform: uppercase;
+	letter-spacing: var(--ls-micro);
+}
+.shell-programs-count {
+	color: var(--muted-2);
+	font-family: var(--font-mono);
+}
+.shell-programs-names {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--syn-title);
+	font-family: var(--font-mono);
+}
+.shell-programs-list {
+	margin: var(--space-2) 0 0;
+	padding: 0;
+	list-style: none;
+	font-family: var(--font-mono);
+}
+.shell-program {
+	display: grid;
+	grid-template-columns: 1.5ch 10ch minmax(0, 1fr) auto auto auto;
+	align-items: baseline;
+	gap: var(--space-3);
+	min-height: 24px;
+}
+.shell-program-mark {
+	color: var(--success);
+	text-align: center;
+}
+.shell-program[data-state="err"] > .shell-program-mark,
+.shell-program[data-state="err"] > .shell-program-exit {
+	color: var(--error);
+}
+.shell-program[data-state="run"] > .shell-program-mark {
+	color: var(--accent);
+}
+.shell-program-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--syn-title);
+}
+.shell-program-command {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--text);
+	font: inherit;
+}
+.shell-program-runs,
+.shell-program-time,
+.shell-program-exit {
+	color: var(--muted-2);
+	white-space: nowrap;
+}
+.shell-program-start {
+	color: var(--muted-3);
+}
+@media (max-width: 767px) {
+	.shell-program {
+		grid-template-columns: 1.5ch 8ch minmax(0, 1fr) auto;
+	}
+	.shell-program-runs,
+	.shell-program-start {
+		display: none;
+	}
+}
+
 /* GithubToolCard: an Actions run watch as runs, jobs and ordered steps. */
 .gh-body {
 	display: flex;
