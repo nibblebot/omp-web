@@ -155,6 +155,13 @@ function bufferedBytes(consumer: ClientConsumer): number {
 	}
 }
 
+/** Most bytes any direct browser socket holds unsent (0 when none), for flush pacing. */
+export function maxConsumerBufferedBytes(): number {
+	let max = 0;
+	for (const consumer of streams) max = Math.max(max, bufferedBytes(consumer));
+	return max;
+}
+
 /**
  * Send one pre-built message; past the backpressure cap, or when the socket
  * dropped it, the socket is closed 4503 (drop-and-resume). A socket that is

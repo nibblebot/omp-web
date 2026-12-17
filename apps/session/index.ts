@@ -36,6 +36,7 @@ import {
 	OMP_SESSION_EXIT_SESSION_LOCKED,
 	OMP_SESSION_PREFIX,
 	SESSION_REPLACING_METHODS,
+	TERMINAL_METHODS,
 	CLIENT_BACKPRESSURE_BYTES,
 	DELTA_SEQ_START,
 	type StdoutContractLine,
@@ -99,6 +100,7 @@ import {
 	notifyEvent,
 	pendingCodeInputs,
 	rejectOwnedCodeInputs,
+	maxConsumerBufferedBytes,
 	releaseHistoryNotices,
 	ringAfter,
 	sendPaced,
@@ -324,6 +326,8 @@ const {
 	historyReload: HISTORY_RELOAD,
 	getInFlightBash,
 	getInFlightPython,
+	hasLiveTerminal,
+	disposeTerminals,
 } = createWebMethods({
 	settings,
 	authStorage,
@@ -335,6 +339,12 @@ const {
 	hasCallbackPair: () => fleetCallback !== null,
 	lifecycleMirror,
 	sessionLocks,
+	hasBrowserConsumers: () => streams.size > 0 || (sessionControl?.browserStreamCount() ?? 0) > 0,
+	deliveryBacklogBytes: () =>
+		Math.max(
+			maxConsumerBufferedBytes(),
+			fleetCallback?.bufferedBytes(CALLBACK_CONTROL_STREAM_ID).connection ?? 0,
+		),
 });
 const sessionChangeGate = createSessionChangeGate(NOT_READY_GATED);
 setOnStreamsEmpty(() => {
@@ -718,11 +728,15 @@ async function handleCommand(cmd: ClientCommand): Promise<void> {
 				// Before the scope check: a send that races a session replacement is told so,
 				// not advised to refresh (see session-change-gate.ts).
 				sessionChangeGate.assertOpen(cmd.method);
+				// Terminal methods drive the process's PTY, which outlives a session
+				// replacement (newSession/switchSession) in the same process: the
+				// workspace and generation still guard them, sessionId does not.
 				if (
 					cmd.scope &&
 					(cmd.scope.workspaceId !== attachmentWorkspace ||
 						cmd.scope.generation !== String(attachmentGeneration) ||
-						cmd.scope.sessionId !== entry.session.sessionId)
+						(cmd.scope.sessionId !== entry.session.sessionId &&
+							TERMINAL_METHODS[cmd.method] !== true))
 				)
 					throw new Error("Stale session attachment; refresh before retrying");
 				// Readiness gate (R8): prompt-family methods are rejected until
@@ -773,7 +787,10 @@ async function handleCommand(cmd: ClientCommand): Promise<void> {
 						try {
 							if (reloadsHistory)
 								await broadcastHistory(entry.handle, transcriptHistoryFrames(entry.session));
-							if (HISTORY_RELOAD[cmd.method] || !(READ_ONLY[cmd.method] || NAME_ONLY[cmd.method]))
+							if (
+								HISTORY_RELOAD[cmd.method] ||
+								!(READ_ONLY[cmd.method] || NAME_ONLY[cmd.method] || TERMINAL_METHODS[cmd.method])
+							)
 								await daemonBroker.broadcastState(entry);
 						} catch (err) {
 							console.error("Post-mutation resync failed:", err);
@@ -1646,6 +1663,8 @@ function isIdleSuppressed(): boolean {
 	if (streams.size > 0) return true;
 	if (sessionControl !== null && sessionControl.status().streams.length > 0) return true;
 	if (getInFlightBash() > 0 || getInFlightPython() > 0) return true;
+	// A live terminal shell is active work, like an in-flight bash call.
+	if (hasLiveTerminal()) return true;
 	if (bootEntry) {
 		if (bootEntry.session.isStreaming) return true;
 		if (bootEntry.session.queuedMessageCount > 0) return true;
@@ -1701,6 +1720,7 @@ async function shutdown(exitCode = 0): Promise<void> {
 		// give queued envelopes (the ShutdownControl ack, final frames) a bounded
 		// window to reach the wire before the pair closes.
 		if (logTailer !== null) logTailer.stop();
+		disposeTerminals();
 		if (sessionControl !== null) sessionControl.stop();
 		if (fleetCallback !== null) await fleetCallback.drain(CALLBACK_DRAIN_MS);
 		if (fleetCallback !== null) fleetCallback.stop();

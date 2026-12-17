@@ -174,6 +174,12 @@ import {
 } from "./store/subagents";
 import { ReactiveMap } from "./subagents/reactive-map";
 import { applyJobWidgets, clearJobWidgets } from "./store/job-widgets";
+import {
+	createTerminalState,
+	notifyTerminalExit,
+	notifyTerminalOutput,
+	terminalOutputOf,
+} from "./store/terminal";
 import { createJobWidgetsState } from "./store/slices/job-widgets";
 import {
 	createBrowserUiState,
@@ -636,6 +642,8 @@ export const [state, setState] = createStore({
 	subagents: new ReactiveMap<string, SubagentInfo>() as Map<string, SubagentInfo>,
 	// The attached session's running background jobs and their widget glances (`job_widgets` frames); see store/job-widgets.ts.
 	jobWidgets: createJobWidgetsState(),
+	// The optional terminal pane's status (`store/terminal.ts`); live bytes go through its listeners.
+	terminal: createTerminalState(),
 	connected: false,
 	// True from page load until the first browser socket opens (or the
 	// startup grace in connect() runs out): the strip stays hidden meanwhile,
@@ -1585,6 +1593,7 @@ function resetSessionView(): void {
 		liveCalls: [],
 		subagents: new ReactiveMap<string, SubagentInfo>() as Map<string, SubagentInfo>,
 		jobWidgets: createJobWidgetsState(),
+		terminal: createTerminalState(),
 		stats: null,
 		...createGoalState(),
 		retryInfo: null,
@@ -1951,6 +1960,15 @@ export function connect(): void {
 				break;
 			case "bash_chunk":
 				appendBashChunk(frame.id, frame.text);
+				break;
+			case "terminal_output": {
+				const chunk = terminalOutputOf(frame);
+				if (chunk !== null) notifyTerminalOutput(chunk);
+				break;
+			}
+			case "terminal_exit":
+				setState("terminal", { status: "exited", exitCode: frame.exitCode });
+				notifyTerminalExit(frame.exitCode);
 				break;
 			case "python_chunk":
 				appendBashChunk(frame.id, frame.text);

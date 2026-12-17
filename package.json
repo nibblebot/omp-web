@@ -44,6 +44,7 @@
 		"@oh-my-pi/pi-wire": "19.6.1",
 		"diff": "^9.0.0",
 		"dompurify": "^3.4.17",
+		"ghostty-web": "^0.4.0",
 		"highlight.js": "^11.12.0",
 		"marked": "^18.1.2",
 		"solid-js": "^1.9.18"

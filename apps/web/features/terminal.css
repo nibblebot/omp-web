@@ -1,0 +1,101 @@
+/* Terminal dock panel (components/terminal/TerminalPanel.tsx), loaded only with
+   the optional Terminal feature chunk. The ghostty-web renderer appends its
+   canvas and input textarea inside .terminal-pane. */
+
+.terminal-panel {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-width: 0;
+	min-height: 0;
+}
+
+.terminal-pane {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-width: 0;
+	min-height: 0;
+	padding: 6px 8px;
+	overflow: hidden;
+	background: var(--bg-deep);
+	color: var(--text);
+	font-family: var(--font-mono);
+	outline: none;
+}
+
+.terminal-pane canvas {
+	display: block;
+	flex: none;
+}
+
+.terminal-overlay {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: var(--space-3);
+	padding: var(--space-5);
+	background: color-mix(in srgb, var(--bg-deep) 92%, transparent);
+	text-align: center;
+}
+
+.terminal-overlay-text {
+	margin: 0;
+	color: var(--muted);
+	font-family: var(--font-sans);
+	font-size: var(--fs-sm);
+	line-height: 1.4;
+	overflow-wrap: anywhere;
+}
+
+.terminal-overlay-button,
+.terminal-failure-retry {
+	padding: var(--space-1) var(--space-4);
+	border: 1px solid var(--border);
+	border-radius: var(--r-pill);
+	background: var(--panel);
+	color: var(--text);
+	font-size: var(--fs-sm);
+	cursor: pointer;
+}
+
+.terminal-overlay-button:hover,
+.terminal-failure-retry:hover {
+	border-color: var(--accent-border);
+	background: var(--hover);
+}
+
+.terminal-overlay-button:focus-visible,
+.terminal-failure-retry:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+
+.terminal-failure {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: var(--space-3);
+	padding: var(--space-5);
+	background: var(--bg-deep);
+	color: var(--muted);
+	font-family: var(--font-sans);
+	font-size: var(--fs-sm);
+	text-align: center;
+}
+
+.terminal-failure-title {
+	margin: 0;
+	color: var(--text);
+	font-weight: 600;
+}
+
+.terminal-failure-detail {
+	margin: 0;
+	overflow-wrap: anywhere;
+}

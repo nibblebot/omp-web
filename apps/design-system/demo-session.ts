@@ -38,6 +38,7 @@ import { promptCacheFixture } from "./fixtures/prompt-cache";
 import { scheduleSecretCalls } from "./fixtures/schedule-secrets";
 import { shellVizOfCommand, shellVizRetry } from "./fixtures/shell-viz";
 import { newWorkspaceCommands } from "./fixtures/new-workspace";
+import { terminalCalls } from "./fixtures/terminal";
 import { SCREEN_SESSION_ID, SCREEN_WORKSPACE_ID, screenSubagents } from "./fixtures/screen";
 import { sessionSettingsModel, settingsCalls } from "./fixtures/settings";
 import {
@@ -977,6 +978,7 @@ export function answerDemoSession(): void {
 		...resumeCalls(),
 		...turnCalls(),
 		...scheduleSecretCalls(),
+		...terminalCalls(),
 	});
 	answerCommands({
 		...projectCommands,

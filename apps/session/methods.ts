@@ -132,6 +132,7 @@ import { createPlanReviewMethods, exitPlanMode } from "./review-plan";
 import { buildSamplingState } from "./sampling";
 import { createTodoMethods } from "./review-todos";
 import { createJobMethods } from "./job-methods";
+import { createTerminalMethods } from "./terminal-methods";
 import { createScheduleSecretsMethods } from "./schedule-secrets-methods";
 import { createShellVizMethods } from "./shell-viz-methods";
 import { createPromptCacheMethods } from "./prompt-cache-methods";
@@ -241,6 +242,10 @@ export interface WebMethodsDeps {
 	lifecycleMirror?: LifecycleMirror;
 	/** Session-file locks: a switch claims its target's lock before it runs (session-locks.ts). */
 	sessionLocks: Pick<SessionLocks, "change">;
+	/** True while any browser consumer (direct socket or pair stream) is attached, for terminal output. */
+	hasBrowserConsumers?: () => boolean;
+	/** Bytes queued for browser consumers, for terminal output pacing. */
+	deliveryBacklogBytes?: () => number;
 }
 
 export interface WebMethods {
@@ -256,6 +261,10 @@ export interface WebMethods {
 	nameOnly: Partial<Record<WebMethodName, true>>;
 	getInFlightBash(): number;
 	getInFlightPython(): number;
+	/** True while the session terminal's shell is running (idle-exit suppression). */
+	hasLiveTerminal(): boolean;
+	/** Kill the session terminal (shutdown). */
+	disposeTerminals(): void;
 }
 
 /**
@@ -555,12 +564,18 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 		getThemes: async () => (await getAvailableThemesWithPaths()).map((theme) => theme.name),
 		broadcast: (model) => broadcast({ type: "settings_changed", model }),
 	});
+	const terminalMethods = createTerminalMethods({
+		cwd: deps.cwd,
+		hasBrowserConsumers: deps.hasBrowserConsumers ?? (() => true),
+		deliveryBacklogBytes: deps.deliveryBacklogBytes ?? (() => 0),
+	});
 	const METHODS: Partial<
 		Record<
 			WebMethodName,
 			(entry: SessionEntry, args: unknown[], streamId?: number) => Promise<unknown>
 		>
 	> = {
+		...terminalMethods.methods,
 		prompt: async (entry, a) => {
 			const text = a[0] as string;
 			const images = a[1] as Images;
@@ -1502,5 +1517,7 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 		historyReload: HISTORY_RELOAD,
 		getInFlightBash: () => inFlightBash,
 		getInFlightPython: () => inFlightPython,
+		hasLiveTerminal: terminalMethods.hasLiveTerminal,
+		disposeTerminals: terminalMethods.disposeTerminals,
 	};
 }
