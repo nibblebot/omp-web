@@ -37,7 +37,7 @@ import type { ChatItem, ToolItem } from "../state";
 import { hiddenWhileActivitiesOpen } from "./activity-cards";
 import { presentedHidden } from "./presentation";
 import { originJobIds } from "./background-job";
-import { indexToolRuns, type Run } from "./tool-runs";
+import { indexToolRuns, isProseless, type Run } from "./tool-runs";
 import { sameTranscript } from "./transcript-window";
 import { buildTurnMeta, showsTurnUsage, type TurnMeta } from "./turn-usage";
 import { buildWaitRuns, type WaitFoldOptions, type WaitRun } from "./wait-runs";
@@ -70,6 +70,22 @@ export interface TranscriptIndexOptions {
 	cacheMiss: boolean;
 }
 
+/**
+ * What decides whether the transcript's last tool call is still the active one,
+ * read apart from `TranscriptIndexOptions`: it changes with every message of a
+ * turn, and only the tail's answer depends on it.
+ */
+export interface TranscriptTail {
+	/** A turn is in progress (streaming, or paused on async work). Outside one nothing is active. */
+	turnActive: boolean;
+	/** The assistant's next message has started streaming (`live.active`). */
+	liveStarted: boolean;
+	/** The streaming message already carries prose (non-blank text). */
+	liveProse: boolean;
+}
+
+const NO_TAIL: TranscriptTail = { turnActive: false, liveStarted: false, liveProse: false };
+
 export interface TranscriptIndex {
 	/** The tool item's consolidated-run slot: its run at the run's first call, a member elsewhere; undefined outside any run. */
 	toolSlot(id: number): ToolSlot | undefined;
@@ -90,6 +106,19 @@ export interface TranscriptIndex {
 	hiddenRev(): number;
 	/** The tool item whose result started `jobId`, or undefined. Re-evaluates when a result lands. */
 	originOf(jobId: string): ToolItem | undefined;
+	/**
+	 * Whether the consolidated run led by the call `id` is the transcript's active run: its calls
+	 * execute, or the turn goes on and no prose has followed its last call. Collapsed density
+	 * keeps such a run open; it folds once the run ends and the assistant's reply starts.
+	 */
+	activeRun(id: number): boolean;
+	/**
+	 * Whether the Full layout's card of the call `id` (a folded wait run's first call) is the
+	 * transcript's most recent call, while the turn goes on and no assistant message has started
+	 * after it. Collapsed density keeps that card open until the message arrives. Never true in the
+	 * Consolidated layout, where the run is the unit.
+	 */
+	activeCard(id: number): boolean;
 	/** The first call (item id) of the run the item belongs to, read without subscribing; its own id when it is not a member. */
 	leadOf(id: number): number;
 }
@@ -218,17 +247,71 @@ function trackTool(tool: ToolItem): void {
 	void tool.presentation;
 }
 
+/** What the tail of the drawn items leaves active: a run's key (Consolidated) or a card's id (Full). */
+function activeTail(
+	drawn: readonly ChatItem[],
+	consolidated: boolean,
+	runOf: ReadonlyMap<number, Run>,
+	waitRuns: ReadonlyMap<number, WaitRun>,
+	tail: TranscriptTail,
+): number | undefined {
+	for (let i = drawn.length - 1; i >= 0; i--) {
+		const item = drawn[i]!;
+		if (item.kind === "tool") {
+			if (consolidated) {
+				// A later call of a folded wait run is no member: the run's first call stands for it.
+				const run = runOf.get(item.id);
+				if (run === undefined) continue;
+				return tail.liveProse ? undefined : run.key;
+			}
+			if (tail.liveStarted) return undefined;
+			if (item.name !== "wait") return item.id;
+			for (const [lead, run] of waitRuns) if (run.items.includes(item)) return lead;
+			return item.id;
+		}
+		if (item.kind === "assistant") {
+			// A run goes on through prose-less messages (the next call may still follow); a card ends at any.
+			if (consolidated && isProseless(item)) continue;
+			return undefined;
+		}
+		if (consolidated) {
+			// Job output a wait run absorbed breaks nothing; anything else closes the run.
+			if (
+				item.kind === "jobNotify" &&
+				[...waitRuns.values()].some((run) => run.notices.includes(item))
+			)
+				continue;
+			return undefined;
+		}
+		if (item.kind === "user") return undefined;
+	}
+	return undefined;
+}
+
 export function createTranscriptIndex(
 	items: () => readonly ChatItem[],
 	options: () => TranscriptIndexOptions,
+	tail: () => TranscriptTail = () => NO_TAIL,
 ): TranscriptIndex {
 	const toolSlots = createKeyed<ToolSlot>();
 	const waitSlots = createKeyed<WaitSlot>();
 	const consumed = createKeyed<true>();
 	const turnMeta = createKeyed<TurnMeta>();
 	const hidden = createKeyed<true>();
+	const activeRuns = createKeyed<true>();
+	const activeCards = createKeyed<true>();
 	const [hiddenRev, setHiddenRev] = createSignal(0);
 	const [originsRev, setOriginsRev] = createSignal(0);
+	// The last derivation's drawn items and run answers, read again when only the turn's tail changes.
+	const [drawnRev, setDrawnRev] = createSignal(0);
+	let drawnNow:
+		| {
+				drawn: readonly ChatItem[];
+				consolidated: boolean;
+				runOf: ReadonlyMap<number, Run>;
+				waitRuns: ReadonlyMap<number, WaitRun>;
+		  }
+		| undefined;
 	// Kept between runs so an unchanged run keeps its object (rows of other runs never re-render).
 	let toolRuns = new Map<number, { raw: Run; view: Run }>();
 	let waitRuns = new Map<number, { raw: WaitRun; view: WaitRun }>();
@@ -374,6 +457,12 @@ export function createTranscriptIndex(
 		}
 		waitRuns = nextWaitRuns;
 
+		drawnNow = {
+			drawn,
+			consolidated: opts.consolidated,
+			runOf: toolIndex.runOf,
+			waitRuns: waitFull,
+		};
 		const consumedMap = new Map<number, true>();
 		for (const id of toolIndex.consumedAssistantIds) consumedMap.set(id, true);
 
@@ -383,6 +472,26 @@ export function createTranscriptIndex(
 			consumed.replace(consumedMap, () => true);
 			turnMeta.replace(new Map(meta), sameMeta);
 			if (hidden.replace(hiddenIds, () => true)) setHiddenRev((rev) => rev + 1);
+			setDrawnRev((rev) => rev + 1);
+		});
+	});
+
+	// Which run or card the tail leaves active. Reads the tail's own inputs, so a message
+	// starting re-asks this alone, not the derivation above.
+	createComputed(() => {
+		void drawnRev();
+		const now = drawnNow;
+		const state = tail();
+		const lead =
+			now === undefined || !state.turnActive
+				? undefined
+				: activeTail(now.drawn, now.consolidated, now.runOf, now.waitRuns, state);
+		const runs = new Map<number, true>();
+		const cards = new Map<number, true>();
+		if (lead !== undefined) (now!.consolidated ? runs : cards).set(lead, true);
+		batch(() => {
+			activeRuns.replace(runs, () => true);
+			activeCards.replace(cards, () => true);
 		});
 	});
 
@@ -408,6 +517,8 @@ export function createTranscriptIndex(
 		turnMeta: (id) => turnMeta.get(id),
 		hidden: (id) => hidden.get(id) === true,
 		hiddenRev,
+		activeRun: (id) => activeRuns.get(id) === true,
+		activeCard: (id) => activeCards.get(id) === true,
 		originOf(jobId) {
 			originsRev();
 			return ensureOrigins().get(jobId);

@@ -372,4 +372,112 @@ describe("createTranscriptIndex", () => {
 			dispose();
 		});
 	});
+
+	describe("the active tail of a turn", () => {
+		const IDLE = { turnActive: false, liveStarted: false, liveProse: false };
+		const TURN = { ...IDLE, turnActive: true };
+		const setup = (consolidated: boolean) => {
+			const [state, setState] = clientStore.createStore<{ items: ChatItem[] }>({ items: [] });
+			const [tail, setTail] = clientSolid.createSignal<IndexModule.TranscriptTail>(TURN);
+			const index = createTranscriptIndex(
+				() => state.items,
+				() => ({ ...OPTIONS, consolidated }),
+				tail,
+			);
+			const push = (item: ChatItem) => setState("items", state.items.length, item);
+			const settle = (at: number) =>
+				(setState as (...path: unknown[]) => void)("items", at, "status", "done");
+			return { index, push, settle, setTail, state };
+		};
+
+		test("Consolidated: the run stays active across calls, through prose-less messages, until prose follows", () => {
+			clientSolid.createRoot((dispose) => {
+				const { index, push, settle, setTail } = setup(true);
+				const first = tool("read");
+				const second = tool("bash");
+				// The run's row subscribes to its first call's answer: it hears the run start, and no change while it goes on.
+				const seen: boolean[] = [];
+				clientSolid.createComputed(() => seen.push(index.activeRun(first.id)));
+				push(user());
+				push(first);
+				expect(seen).toEqual([false, true]);
+				settle(1);
+				// The next message starts, still prose-less: the run is not over.
+				push(thinking());
+				expect(index.activeRun(first.id)).toBe(true);
+				push(second);
+				expect(index.activeRun(first.id)).toBe(true);
+				expect(index.activeRun(second.id)).toBe(false);
+				settle(3);
+				expect(index.activeRun(first.id)).toBe(true);
+				// The reply starts streaming: the run is over before its message lands.
+				setTail({ ...TURN, liveStarted: true, liveProse: true });
+				expect(index.activeRun(first.id)).toBe(false);
+				setTail(TURN);
+				expect(index.activeRun(first.id)).toBe(true);
+				push(prose());
+				expect(index.activeRun(first.id)).toBe(false);
+				// Settling and the second call changed nothing for the row: it heard true, false (live prose), true, false.
+				expect(seen).toEqual([false, true, false, true, false]);
+				dispose();
+			});
+		});
+
+		test("Full: only the most recent call's card is active, until an assistant message starts after it", () => {
+			clientSolid.createRoot((dispose) => {
+				const { index, push, settle, setTail } = setup(false);
+				const first = tool("read");
+				const second = tool("bash");
+				push(user());
+				push(first);
+				expect(index.activeCard(first.id)).toBe(true);
+				settle(1);
+				expect(index.activeCard(first.id)).toBe(true);
+				// The next message starts streaming: the settled card folds before its message lands.
+				setTail({ ...TURN, liveStarted: true });
+				expect(index.activeCard(first.id)).toBe(false);
+				setTail(TURN);
+				push(assistant());
+				expect(index.activeCard(first.id)).toBe(false);
+				push(second);
+				expect(index.activeCard(second.id)).toBe(true);
+				expect(index.activeCard(first.id)).toBe(false);
+				// A run is no unit in this layout.
+				expect(index.activeRun(first.id)).toBe(false);
+				dispose();
+			});
+		});
+
+		test("Full: a folded wait run's card is active at its first call", () => {
+			clientSolid.createRoot((dispose) => {
+				const { index, push } = setup(false);
+				const first = tool("wait");
+				const second = tool("wait");
+				push(user());
+				push(first);
+				push(assistant());
+				push(second);
+				expect(index.activeCard(first.id)).toBe(true);
+				expect(index.activeCard(second.id)).toBe(false);
+				dispose();
+			});
+		});
+
+		test("nothing is active once the turn is over", () => {
+			clientSolid.createRoot((dispose) => {
+				const consolidated = setup(true);
+				const full = setup(false);
+				for (const { index, push, settle, setTail } of [consolidated, full]) {
+					const call = tool("read");
+					push(user());
+					push(call);
+					settle(1);
+					expect(index.activeRun(call.id) || index.activeCard(call.id)).toBe(true);
+					setTail(IDLE);
+					expect(index.activeRun(call.id) || index.activeCard(call.id)).toBe(false);
+				}
+				dispose();
+			});
+		});
+	});
 });

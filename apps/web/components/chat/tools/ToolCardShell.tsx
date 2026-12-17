@@ -92,6 +92,14 @@ export function createRowToggle(open: () => boolean) {
 /** The tool call a card renders; `ToolCardShell` stamps it on the card root as `data-tool-call-id` so a jump from elsewhere in the transcript finds the card (`chat/tool-jump.ts`). */
 export const ToolCallIdContext = createContext<string>();
 
+/**
+ * Whether a call's card is the transcript's active one (`TranscriptIndex.activeCard`): the
+ * Full layout's most recent call, while its turn goes on and no assistant message has started
+ * after it. Collapsed density keeps that card open meanwhile, then folds it. A card drawn
+ * outside a transcript stream (an Activities panel, a story) has no answer and is never active.
+ */
+export const ActiveToolCardContext = createContext<(id: number) => boolean>();
+
 interface ToolShellProps {
 	/** Tool name: the header label, also the key for the category color and icon (chat/tool-kinds.ts). */
 	name: string;
@@ -167,9 +175,15 @@ export const ToolCardShell: Component<ToolShellProps> = (props) => {
 	// The status the card shows (a folded wait card passes its run's last call).
 	const rowStatus = (): ToolStatus | undefined =>
 		props.status ?? (item === undefined ? undefined : effectiveStatus(item));
-	// The open state without a user choice: Ctrl+O, and a running card except in
+	// The card the transcript's tail leaves active stays open past its run, so the user can read
+	// the result until the assistant's next message starts. Only Collapsed density folds cards,
+	// so only there is there anything to hold open.
+	const activeCard = useContext(ActiveToolCardContext);
+	const active = () => headerOnly() && item !== undefined && activeCard?.(item.id) === true;
+	// The open state without a user choice: Ctrl+O, and a running or active card except in
 	// concise mode, where a running call stays one row and its elapsed ticks.
-	const defaultOpen = () => state.toolsExpanded || (!concise() && props.status === "running");
+	const defaultOpen = () =>
+		state.toolsExpanded || (!concise() && (props.status === "running" || active()));
 	const isOpen = () => userOpen() ?? defaultOpen();
 	// The row's clock, intent and elapsed. The clock only needs a re-render when the
 	// call settles; a running call ticks once a second while the page is visible.

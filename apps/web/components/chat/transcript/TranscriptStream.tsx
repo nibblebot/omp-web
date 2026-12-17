@@ -1,6 +1,7 @@
 import {
 	createComputed,
 	createEffect,
+	createMemo,
 	For,
 	Match,
 	on,
@@ -21,6 +22,7 @@ import { setLiveThinkingOpen } from "../../../store/chat";
 import { createLazyOpen } from "../../ui/lazy-open";
 import { ArrowDownIcon } from "../../ui/icons";
 import { ToolCard } from "../tools/ToolCard";
+import { ActiveToolCardContext } from "../tools/ToolCardShell";
 import { WaitToolCard } from "../tools/WaitToolCard";
 import {
 	cacheMissMarker,
@@ -169,6 +171,13 @@ export const TranscriptStream: Component<{
 	// a row re-renders only when its own answer changes. Runs and turn metadata
 	// stay computed on the full list; a subagent's own stream (inside the panel's
 	// detail) keeps all its cards.
+	// The streaming message carries prose: it ends the run its text follows. Read as one boolean so
+	// the index hears it flip, not every delta.
+	const liveProse = createMemo(
+		() =>
+			state.live.active &&
+			state.live.blocks.some((block) => block.kind === "text" && block.text.trim() !== ""),
+	);
 	const index = createTranscriptIndex(
 		() => props.items,
 		() => ({
@@ -179,6 +188,12 @@ export const TranscriptStream: Component<{
 			proseOnlyThinking: proseOnlyThinking(),
 			usageItems: usageItems(),
 			cacheMiss: cacheMissMarker(),
+		}),
+		// Only the main stream follows the live turn: a subagent's own stream shows its calls as they stand.
+		() => ({
+			turnActive: session() && (state.streaming || state.awaitingAsyncWork),
+			liveStarted: session() && state.live.active,
+			liveProse: session() && liveProse(),
 		}),
 	);
 	// A long transcript opens at its tail and mounts the rest in time-sliced chunks
@@ -313,131 +328,134 @@ export const TranscriptStream: Component<{
 						contentRef(el);
 					}}
 				>
-					<For each={win.items()}>
-						{(item) => (
-							<Switch>
-								<Match when={presentable(item) && index.hidden(item.id)}>{null}</Match>
-								<Match when={item.kind === "user" && item}>
-									{(user) => (
-										<UserCard
-											user={user()}
-											onZoom={openLightbox}
-											branchable={session()}
-											fold={!session() && props.items[0]?.id === user().id}
-										/>
-									)}
-								</Match>
-								<Match when={item.kind === "assistant" && item}>
-									{(assistant) => (
-										<AssistantCard
-											assistant={assistant()}
-											thinking={!index.consumed(assistant().id)}
-											meta={index.turnMeta(assistant().id)}
-											turnActions={session()}
-											embeds={embeds(true)}
-										/>
-									)}
-								</Match>
-								<Match when={item.kind === "tool" && index.toolSlot(item.id)}>
-									{(slot) => (
-										<Show when={toolRunOf(slot())}>
-											{(run) => (
-												<ToolRunRow
-													run={run()}
-													waitRuns={{ get: index.waitRunLed }}
-													originOf={index.originOf}
-												/>
-											)}
-										</Show>
-									)}
-								</Match>
-								<Match
-									when={item.kind === "tool" && item.name === "wait" && index.waitSlot(item.id)}
-								>
-									{(slot) => (
-										<Show when={waitRunOf(slot())}>
-											{(run) => (
-												<WaitToolCard
-													calls={run().items}
-													notices={run().notices}
-													woken={run().woken}
+					<ActiveToolCardContext.Provider value={index.activeCard}>
+						<For each={win.items()}>
+							{(item) => (
+								<Switch>
+									<Match when={presentable(item) && index.hidden(item.id)}>{null}</Match>
+									<Match when={item.kind === "user" && item}>
+										{(user) => (
+											<UserCard
+												user={user()}
+												onZoom={openLightbox}
+												branchable={session()}
+												fold={!session() && props.items[0]?.id === user().id}
+											/>
+										)}
+									</Match>
+									<Match when={item.kind === "assistant" && item}>
+										{(assistant) => (
+											<AssistantCard
+												assistant={assistant()}
+												thinking={!index.consumed(assistant().id)}
+												meta={index.turnMeta(assistant().id)}
+												turnActions={session()}
+												embeds={embeds(true)}
+											/>
+										)}
+									</Match>
+									<Match when={item.kind === "tool" && index.toolSlot(item.id)}>
+										{(slot) => (
+											<Show when={toolRunOf(slot())}>
+												{(run) => (
+													<ToolRunRow
+														run={run()}
+														waitRuns={{ get: index.waitRunLed }}
+														active={index.activeRun(run().key)}
+														originOf={index.originOf}
+													/>
+												)}
+											</Show>
+										)}
+									</Match>
+									<Match
+										when={item.kind === "tool" && item.name === "wait" && index.waitSlot(item.id)}
+									>
+										{(slot) => (
+											<Show when={waitRunOf(slot())}>
+												{(run) => (
+													<WaitToolCard
+														calls={run().items}
+														notices={run().notices}
+														woken={run().woken}
+														originOf={index.originOf}
+														drawn={(card) => !index.hidden(card.id)}
+													/>
+												)}
+											</Show>
+										)}
+									</Match>
+									<Match when={item.kind === "tool" && !toolActivityHidden() && item}>
+										{(tool) => <ToolCard item={tool()} />}
+									</Match>
+									<Match when={item.kind === "bash" && item}>
+										{(bash) => (
+											<Show
+												when={bash().presentation !== undefined}
+												fallback={<UserCommandCard item={bash()} />}
+											>
+												<PresentedCard item={bash()}>
+													<UserCommandCard item={bash()} />
+												</PresentedCard>
+											</Show>
+										)}
+									</Match>
+									<Match when={item.kind === "compaction" && item}>
+										{(c) => <CompactionCard item={c()} />}
+									</Match>
+									<Match when={item.kind === "advisor" && item}>
+										{(a) => (
+											<Show
+												when={a().presentation !== undefined}
+												fallback={<AdvisorCard item={a()} />}
+											>
+												<PresentedCard item={a()}>
+													<AdvisorCard item={a()} />
+												</PresentedCard>
+											</Show>
+										)}
+									</Match>
+									<Match when={item.kind === "btw" && item}>
+										{(note) => <BtwNoteCard item={note()} />}
+									</Match>
+									<Match when={item.kind === "guestPrompt" && item}>
+										{(guest) => <GuestPromptCard item={guest()} />}
+									</Match>
+									<Match when={item.kind === "agentMessage" && item}>
+										{(message) => <AgentMessageCard item={message()} />}
+									</Match>
+									{/* Output that woke a wait draws in that wait run's card. */}
+									<Match when={item.kind === "jobNotify" && index.waitSlot(item.id)}>{null}</Match>
+									{/* Notify output is tool activity, as in the TUI: hidden with it. */}
+									<Match when={item.kind === "jobNotify" && !toolActivityHidden() && item}>
+										{(notify) => {
+											const card = () => (
+												<JobNotifyCard
+													item={notify()}
 													originOf={index.originOf}
 													drawn={(card) => !index.hidden(card.id)}
 												/>
-											)}
-										</Show>
-									)}
-								</Match>
-								<Match when={item.kind === "tool" && !toolActivityHidden() && item}>
-									{(tool) => <ToolCard item={tool()} />}
-								</Match>
-								<Match when={item.kind === "bash" && item}>
-									{(bash) => (
-										<Show
-											when={bash().presentation !== undefined}
-											fallback={<UserCommandCard item={bash()} />}
-										>
-											<PresentedCard item={bash()}>
-												<UserCommandCard item={bash()} />
-											</PresentedCard>
-										</Show>
-									)}
-								</Match>
-								<Match when={item.kind === "compaction" && item}>
-									{(c) => <CompactionCard item={c()} />}
-								</Match>
-								<Match when={item.kind === "advisor" && item}>
-									{(a) => (
-										<Show
-											when={a().presentation !== undefined}
-											fallback={<AdvisorCard item={a()} />}
-										>
-											<PresentedCard item={a()}>
-												<AdvisorCard item={a()} />
-											</PresentedCard>
-										</Show>
-									)}
-								</Match>
-								<Match when={item.kind === "btw" && item}>
-									{(note) => <BtwNoteCard item={note()} />}
-								</Match>
-								<Match when={item.kind === "guestPrompt" && item}>
-									{(guest) => <GuestPromptCard item={guest()} />}
-								</Match>
-								<Match when={item.kind === "agentMessage" && item}>
-									{(message) => <AgentMessageCard item={message()} />}
-								</Match>
-								{/* Output that woke a wait draws in that wait run's card. */}
-								<Match when={item.kind === "jobNotify" && index.waitSlot(item.id)}>{null}</Match>
-								{/* Notify output is tool activity, as in the TUI: hidden with it. */}
-								<Match when={item.kind === "jobNotify" && !toolActivityHidden() && item}>
-									{(notify) => {
-										const card = () => (
-											<JobNotifyCard
-												item={notify()}
-												originOf={index.originOf}
-												drawn={(card) => !index.hidden(card.id)}
-											/>
-										);
-										return (
-											<Show when={notify().presentation !== undefined} fallback={card()}>
-												<PresentedCard item={notify()}>{card()}</PresentedCard>
-											</Show>
-										);
-									}}
-								</Match>
-								<Match when={item.kind === "todoReminder" && item}>
-									{(reminder) => <TodoReminderCard item={reminder()} />}
-								</Match>
-								<Match when={item.kind === "customMessage" && item}>
-									{(message) => <CustomMessageCard item={message()} />}
-								</Match>
-								<Match when={item.kind === "notice" && item}>
-									{(notice) => <NoticeCard item={notice()} />}
-								</Match>
-							</Switch>
-						)}
-					</For>
+											);
+											return (
+												<Show when={notify().presentation !== undefined} fallback={card()}>
+													<PresentedCard item={notify()}>{card()}</PresentedCard>
+												</Show>
+											);
+										}}
+									</Match>
+									<Match when={item.kind === "todoReminder" && item}>
+										{(reminder) => <TodoReminderCard item={reminder()} />}
+									</Match>
+									<Match when={item.kind === "customMessage" && item}>
+										{(message) => <CustomMessageCard item={message()} />}
+									</Match>
+									<Match when={item.kind === "notice" && item}>
+										{(notice) => <NoticeCard item={notice()} />}
+									</Match>
+								</Switch>
+							)}
+						</For>
+					</ActiveToolCardContext.Provider>
 					<Show when={session() && state.live.active}>
 						<div class="msg-assistant live">
 							<For each={state.live.blocks}>
