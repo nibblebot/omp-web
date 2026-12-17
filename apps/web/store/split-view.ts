@@ -9,8 +9,11 @@ import { switchToSession } from "./roster";
 import { clearUserStopped } from "./user-stopped";
 import {
 	addSplitPane,
+	httpUrlForPreview,
 	isSplitPane,
 	MAX_SPLIT_PANES,
+	openUrlPreviewPane,
+	requestOpenUrlPreview,
 	retargetLastSplitPane,
 	splitPaneIds,
 } from "./split-pane";
@@ -34,4 +37,29 @@ export function openSplitPane(workspaceId: string): void {
 		return;
 	}
 	addSplitPane(workspaceId);
+}
+
+/**
+ * Open an http(s) terminal link in the sandboxed URL preview pane to the right
+ * of the main pane. Non-http(s) links are refused, so the terminal keeps its
+ * existing handling for them. Inside a split session pane the host opens the
+ * preview beside the whole row; below 1024px, where no split fits, the URL
+ * opens in a new tab as links always did.
+ */
+export function openUrlPreview(rawUrl: string): void {
+	const url = httpUrlForPreview(rawUrl);
+	if (url === null) return;
+	if (isSplitPane) {
+		if (typeof window !== "undefined" && window.parent !== window) {
+			requestOpenUrlPreview(url);
+			return;
+		}
+		if (typeof window !== "undefined") window.open(url, "_blank", "noopener,noreferrer");
+		return;
+	}
+	if (state.drawerViewport) {
+		if (typeof window !== "undefined") window.open(url, "_blank", "noopener,noreferrer");
+		return;
+	}
+	openUrlPreviewPane(url);
 }

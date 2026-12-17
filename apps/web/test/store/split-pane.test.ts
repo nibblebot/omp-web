@@ -74,4 +74,89 @@ describe("split pane store", () => {
 		} as Location);
 		expect(sp.splitPaneUrl("w 1")).toBe("/omp-web/demo/?token=abc&split-pane=1#/w/w%201");
 	});
+
+	test("URL preview accepts http(s) only, retargets in place, and closes", async () => {
+		const sp = await fresh();
+		for (const refused of [
+			"",
+			"   ",
+			"not a url",
+			"javascript:alert(1)",
+			"data:text/html,<b>x</b>",
+			"mailto:dev@example.com",
+			"ftp://example.com/file",
+			"file:///tmp/report.html",
+			"/tmp/report.html",
+			"../out/index.html",
+			"//evil.example/page",
+			"http://",
+		]) {
+			expect({ refused, opened: sp.openUrlPreviewPane(refused) }).toEqual({
+				refused,
+				opened: false,
+			});
+		}
+		expect(sp.urlPreviewPane()).toBeNull();
+
+		expect(sp.openUrlPreviewPane("  HTTP://Example.COM:3000/app?x=1  ")).toBe(true);
+		const first = sp.urlPreviewPane();
+		expect(first?.url).toBe("http://example.com:3000/app?x=1");
+		expect(sp.splitPanes()).toEqual([]);
+
+		expect(sp.openUrlPreviewPane("https://localhost:5173/")).toBe(true);
+		expect(sp.urlPreviewPane()).toEqual({ id: first!.id, url: "https://localhost:5173/" });
+		expect(sp.openUrlPreviewPane("https://localhost:5173/")).toBe(true);
+		expect(sp.urlPreviewPane()).toEqual({ id: first!.id, url: "https://localhost:5173/" });
+
+		sp.closeUrlPreviewPane();
+		expect(sp.urlPreviewPane()).toBeNull();
+	});
+
+	test("URL preview labels omit the scheme and keep the path and query", async () => {
+		const sp = await fresh();
+		expect(sp.urlPreviewLabel("http://localhost:3000/")).toBe("localhost:3000");
+		expect(sp.urlPreviewLabel("https://example.com/app?dev=1")).toBe("example.com/app?dev=1");
+	});
+
+	test("the URL preview iframe stays sandboxed without same-origin or top navigation", async () => {
+		const sp = await fresh();
+		expect(sp.URL_PREVIEW_SANDBOX).toContain("allow-scripts");
+		expect(sp.URL_PREVIEW_SANDBOX).not.toContain("allow-same-origin");
+		expect(sp.URL_PREVIEW_SANDBOX).not.toContain("allow-top-navigation");
+		expect(sp.URL_PREVIEW_SANDBOX).not.toContain("allow-popups");
+	});
+
+	test("resetSplitPanes clears the URL preview too", async () => {
+		const sp = await fresh();
+		sp.openUrlPreviewPane("https://example.com/");
+		sp.resetSplitPanes();
+		expect(sp.urlPreviewPane()).toBeNull();
+	});
+
+	test("a split pane document asks its host to open the URL preview", async () => {
+		setBrowserGlobal("location", {
+			origin: "http://localhost",
+			pathname: "/",
+			search: "?split-pane=1",
+			hash: "",
+		} as Location);
+		const posted: Array<{ message: unknown; origin: string }> = [];
+		setBrowserGlobal("window", {
+			parent: {
+				postMessage: (message: unknown, origin: string) => posted.push({ message, origin }),
+			},
+		} as unknown as Window & typeof globalThis);
+		const sp = await fresh();
+		sp.requestOpenUrlPreview("https://example.com/preview");
+		expect(posted).toEqual([
+			{
+				message: {
+					type: sp.SPLIT_PANE_MESSAGE,
+					event: "open-url",
+					url: "https://example.com/preview",
+				},
+				origin: "http://localhost",
+			},
+		]);
+	});
 });

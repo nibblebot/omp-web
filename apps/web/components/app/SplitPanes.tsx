@@ -12,6 +12,7 @@ import { state } from "../../state";
 import {
 	closeSplitPane,
 	closeSplitPaneById,
+	closeUrlPreviewPane,
 	isSplitPane,
 	pruneSplitPanes,
 	registerSplitPaneFrame,
@@ -19,7 +20,12 @@ import {
 	SPLIT_PANE_MESSAGE,
 	splitPaneUrl,
 	splitPanes,
+	URL_PREVIEW_SANDBOX,
+	urlPreviewLabel,
+	urlPreviewPane,
 } from "../../store/split-pane";
+import { openUrlPreview } from "../../store/split-view";
+import { ExternalLinkIcon, XIcon } from "../ui/icons";
 
 /**
  * Extra session panes to the right of the main pane (host window only). Each
@@ -46,7 +52,12 @@ export const SplitPanes: Component = () => {
 			if (event.origin !== location.origin) return;
 			const data: unknown = event.data;
 			if (typeof data !== "object" || data === null) return;
-			const message = data as { type?: unknown; event?: unknown; workspaceId?: unknown };
+			const message = data as {
+				type?: unknown;
+				event?: unknown;
+				workspaceId?: unknown;
+				url?: unknown;
+			};
 			if (message.type !== SPLIT_PANE_MESSAGE) return;
 			let paneId: string | undefined;
 			for (const [id, frame] of frames) {
@@ -58,6 +69,10 @@ export const SplitPanes: Component = () => {
 			if (paneId === undefined) return;
 			if (message.event === "close") {
 				closeSplitPaneById(paneId);
+				return;
+			}
+			if (message.event === "open-url") {
+				if (typeof message.url === "string") openUrlPreview(message.url);
 				return;
 			}
 			if (message.event !== "attached" || typeof message.workspaceId !== "string") return;
@@ -128,6 +143,43 @@ export const SplitPanes: Component = () => {
 					);
 				}}
 			</For>
+			<Show when={urlPreviewPane()}>
+				{(pane) => (
+					<section class="split-pane split-pane--url" aria-label="URL preview pane">
+						<header class="split-pane-url-header">
+							<span class="split-pane-url-title" title={pane().url}>
+								{urlPreviewLabel(pane().url)}
+							</span>
+							<a
+								class="split-pane-url-action"
+								href={pane().url}
+								target="_blank"
+								rel="noopener noreferrer"
+								title="Open in new tab"
+								aria-label="Open URL in new tab"
+							>
+								<ExternalLinkIcon />
+							</a>
+							<button
+								type="button"
+								class="split-pane-url-close"
+								onClick={() => closeUrlPreviewPane()}
+								title="Close URL preview"
+								aria-label="Close URL preview"
+							>
+								<XIcon />
+							</button>
+						</header>
+						<iframe
+							class="split-pane-frame"
+							title={`URL preview: ${urlPreviewLabel(pane().url)}`}
+							sandbox={URL_PREVIEW_SANDBOX}
+							referrerpolicy="no-referrer"
+							src={pane().url}
+						/>
+					</section>
+				)}
+			</Show>
 		</Show>
 	);
 };

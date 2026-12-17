@@ -27,6 +27,24 @@ export function runningTerminalSnapshot(cols = 80, rows = 24): TerminalSnapshot 
 	};
 }
 
+/** A running shell whose output prints an http(s) URL the terminal detects as a link. */
+export function linkedTerminalSnapshot(
+	cols = 80,
+	rows = 24,
+	url = "http://localhost:5173/",
+): TerminalSnapshot {
+	const screen = `demo@omp-web:~/project$ bun run dev\r\n${url}\r\ndemo@omp-web:~/project$ `;
+	const bytes = new TextEncoder().encode(screen);
+	return {
+		alive: true,
+		exitCode: null,
+		cols,
+		rows,
+		data: base64Text(screen),
+		offset: bytes.length,
+	};
+}
+
 /** A terminal whose shell exited cleanly. */
 export function exitedTerminalSnapshot(cols = 80, rows = 24): TerminalSnapshot {
 	return { alive: false, exitCode: 0, cols, rows, data: "", offset: 0 };

@@ -26,6 +26,12 @@ export const SPLIT_PANE_MESSAGE = "omp-split-pane";
 /** sessionStorage key holding the host's ordered pane workspace ids. */
 const SPLIT_PANES_KEY = "omp.splitPanes";
 
+/** sessionStorage key holding the URL preview pane's address. */
+const URL_PREVIEW_KEY = "omp.urlPreview";
+
+/** Sandbox for the URL preview iframe: scripts only, opaque origin, no top navigation. */
+export const URL_PREVIEW_SANDBOX = "allow-scripts";
+
 /**
  * True when this document is a split pane iframe. Read once at module load:
  * the URL never changes its role.
@@ -44,6 +50,36 @@ if (isSplitPane && typeof document !== "undefined") {
 export interface SplitPane {
 	id: string;
 	workspaceId: string;
+}
+
+/** One open URL preview pane: its stable id and the http(s) address it shows. */
+export interface UrlPreviewPane {
+	id: string;
+	url: string;
+}
+
+/** An http(s) address as the preview pane loads it; null for every other scheme or malformed input. */
+export function httpUrlForPreview(raw: string): string | null {
+	const trimmed = raw.trim();
+	if (trimmed === "") return null;
+	let parsed: URL;
+	try {
+		parsed = new URL(trimmed);
+	} catch {
+		return null;
+	}
+	return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.href : null;
+}
+
+/** Short label for a URL preview header: host and path, never the scheme. */
+export function urlPreviewLabel(url: string): string {
+	try {
+		const parsed = new URL(url);
+		const path = parsed.pathname === "/" ? "" : parsed.pathname;
+		return `${parsed.host}${path}${parsed.search}`;
+	} catch {
+		return url;
+	}
 }
 
 let paneSeq = 0;
@@ -70,7 +106,22 @@ function readStoredPanes(): SplitPane[] {
 	}
 }
 
+function readStoredUrlPreview(): UrlPreviewPane | null {
+	if (isSplitPane || typeof sessionStorage === "undefined") return null;
+	try {
+		const raw = sessionStorage.getItem(URL_PREVIEW_KEY);
+		if (raw === null) return null;
+		const url = httpUrlForPreview(raw);
+		return url === null ? null : { id: nextPaneId(), url };
+	} catch {
+		return null;
+	}
+}
+
 const [splitPanes, setSplitPanes] = createSignal<SplitPane[]>(readStoredPanes());
+const [urlPreviewPane, setUrlPreviewPane] = createSignal<UrlPreviewPane | null>(
+	readStoredUrlPreview(),
+);
 
 /** The host's pane iframes (pane id -> iframe element), for sending an open request. */
 const paneFrames = new Map<string, HTMLIFrameElement>();
@@ -90,7 +141,17 @@ function commit(panes: SplitPane[]): void {
 	persist(panes);
 }
 
-export { splitPanes };
+function persistUrlPreview(pane: UrlPreviewPane | null): void {
+	if (isSplitPane || typeof sessionStorage === "undefined") return;
+	try {
+		if (pane === null) sessionStorage.removeItem(URL_PREVIEW_KEY);
+		else sessionStorage.setItem(URL_PREVIEW_KEY, pane.url);
+	} catch {
+		// Storage full or blocked: the preview still works for this page.
+	}
+}
+
+export { splitPanes, urlPreviewPane };
 
 /** The workspace ids shown in the host's split panes, in pane order. */
 export function splitPaneIds(): string[] {
@@ -180,9 +241,30 @@ export function pruneSplitPanes(knownWorkspaceIds: readonly string[]): void {
 	commit(kept);
 }
 
+/** Open (or retarget) the single URL preview pane; false when `rawUrl` is not http(s). */
+export function openUrlPreviewPane(rawUrl: string): boolean {
+	const url = httpUrlForPreview(rawUrl);
+	if (url === null || isSplitPane) return false;
+	const current = urlPreviewPane();
+	if (current !== null && current.url === url) return true;
+	const next: UrlPreviewPane = { id: current?.id ?? nextPaneId(), url };
+	setUrlPreviewPane(next);
+	persistUrlPreview(next);
+	return true;
+}
+
+/** Close the URL preview pane (no-op when absent). */
+export function closeUrlPreviewPane(): void {
+	if (urlPreviewPane() === null) return;
+	setUrlPreviewPane(null);
+	persistUrlPreview(null);
+}
+
 /** Clear every pane and its stored copy (design system stories start fresh). */
 export function resetSplitPanes(): void {
 	paneFrames.clear();
+	setUrlPreviewPane(null);
+	persistUrlPreview(null);
 	commit([]);
 }
 
@@ -218,4 +300,10 @@ export function postPaneAttached(workspaceId: string): void {
 		{ type: SPLIT_PANE_MESSAGE, event: "attached", workspaceId },
 		location.origin,
 	);
+}
+
+/** Pane side: ask the host to open an http(s) URL in its URL preview pane. */
+export function requestOpenUrlPreview(url: string): void {
+	if (!isSplitPane || typeof window === "undefined") return;
+	window.parent?.postMessage({ type: SPLIT_PANE_MESSAGE, event: "open-url", url }, location.origin);
 }

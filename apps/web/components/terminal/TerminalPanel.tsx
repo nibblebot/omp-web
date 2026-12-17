@@ -8,6 +8,9 @@ import {
 	subscribeTerminalOutput,
 	type TerminalOutputChunk,
 } from "../../store/terminal";
+import { httpUrlForPreview } from "../../store/split-pane";
+import { openUrlPreview } from "../../store/split-view";
+import { terminalLinkAt } from "../../features/terminal-links";
 import { setState, state } from "../../state";
 
 /**
@@ -329,6 +332,18 @@ export const TerminalPanel: Component = () => {
 		updateOverlay();
 	});
 
+	const handleLinkClick = (event: MouseEvent): void => {
+		// Match ghostty-web's own link activation gesture (Ctrl/Cmd+click).
+		if (event.button !== 0 || (!event.ctrlKey && !event.metaKey) || term === null) return;
+		const link = terminalLinkAt(term, event);
+		if (link === null) return;
+		const url = httpUrlForPreview(link);
+		if (url === null) return;
+		event.preventDefault();
+		event.stopImmediatePropagation();
+		openUrlPreview(url);
+	};
+
 	const initialize = async (): Promise<void> => {
 		if (disposed) return;
 		setState("terminal", { status: "starting", exitCode: null, error: null });
@@ -371,6 +386,10 @@ export const TerminalPanel: Component = () => {
 	};
 
 	onMount(() => {
+		// Registered before initialize() opens the terminal, so this bubble listener
+		// runs ahead of ghostty-web's click handler and can suppress its window.open
+		// for http(s) links only; other schemes keep the renderer's behavior.
+		container.addEventListener("click", handleLinkClick);
 		void initialize();
 	});
 
@@ -378,6 +397,7 @@ export const TerminalPanel: Component = () => {
 		disposed = true;
 		attachSeq++;
 		if (inputFrame !== 0) cancelAnimationFrame(inputFrame);
+		container.removeEventListener("click", handleLinkClick);
 		unsubOutput?.();
 		unsubExit?.();
 		themeObserver?.disconnect();

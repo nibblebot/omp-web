@@ -24,6 +24,67 @@
 	display: block;
 	background: var(--bg);
 }
+/* URL preview pane: a small toolbar (address, open outside, dismiss) over the
+   sandboxed remote page. The frame fills the rest of the column. */
+.split-pane--url {
+	flex-direction: column;
+}
+.split-pane--url .split-pane-frame {
+	flex: 1 1 0;
+	height: auto;
+	min-height: 0;
+}
+.split-pane-url-header {
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: var(--space-2);
+	box-sizing: border-box;
+	min-height: var(--main-header-h);
+	padding: 0 var(--space-3) 0 var(--gutter);
+	border-bottom: 1px solid var(--border);
+	background: var(--panel);
+}
+.split-pane-url-title {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--muted);
+	font-family: var(--font-mono);
+	font-size: var(--fs-sm);
+}
+.split-pane-url-action,
+.split-pane-url-close {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 28px;
+	height: 28px;
+	padding: 0;
+	border: 0;
+	border-radius: var(--r-md);
+	background: none;
+	color: var(--muted);
+	cursor: pointer;
+}
+.split-pane-url-action {
+	text-decoration: none;
+}
+@media (hover: hover) {
+	.split-pane-url-action:hover,
+	.split-pane-url-close:hover {
+		background: var(--hover);
+		color: var(--text);
+	}
+}
+.split-pane-url-action:focus-visible,
+.split-pane-url-close:focus-visible {
+	outline: var(--focus-ring);
+	outline-offset: 2px;
+}
 
 /* Sidebar rows whose session is open in a split pane wear an accent rail on
    the left edge so the split is visible at a glance (the main session keeps
