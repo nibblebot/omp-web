@@ -132,6 +132,10 @@ async function spawnSession(
 		cwd: repoRoot,
 		env: {
 			...process.env,
+			// The SDK resolves plugins from HOME (~/.omp/plugins), not the agent dir:
+			// a plugin the operator installed would load into the session under test
+			// (and append its own entries to the journal).
+			HOME: tempDir("omp-session-home-"),
 			OMP_SESSION_PORT: "0",
 			OMP_SESSION_CWD: tmp,
 			PI_NO_TITLE: "1",

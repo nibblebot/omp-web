@@ -1193,6 +1193,23 @@ const server =
 			})
 		: null;
 
+// installProcessHandlers adds SIGINT/SIGTERM/SIGHUP handlers (run SDK cleanup,
+// then exitProcess(130/143/129)); they would preempt omp-session's graceful
+// shutdown with the default-disposition exit code. omp-session owns these
+// signals from bind onward, before the listening line below tells a launcher
+// the process is up and before the boot-session await, so a kill during
+// session creation cannot skip disposal: drop those handlers, run the same SDK
+// cleanup callbacks inside our shutdown (postmortemCleanup never exits), and
+// exit 0. The shutdown function is hoisted and every binding it touches is
+// already initialized. Ours are added before the SDK's are removed: Bun drops
+// a signal's native handler when its last listener goes, and a signal landing
+// before the next one is installed kills the process outright.
+for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+	const sdkListeners = process.listeners(sig);
+	process.on(sig, () => void shutdown());
+	for (const listener of sdkListeners) process.removeListener(sig, listener);
+}
+
 // ---------------------------------------------------------------------------
 // R6b: the OMP_SESSION| listening contract line goes to STDOUT immediately after
 // bind, BEFORE session creation. Only a session with a direct listener prints it
@@ -1209,21 +1226,6 @@ if (server !== null) {
 	console.log(`${OMP_SESSION_PREFIX}${JSON.stringify(listeningLine)}`);
 	console.error(`omp-session listening on http://localhost:${server.port}`);
 }
-
-// installProcessHandlers adds SIGINT/SIGTERM/SIGHUP handlers (run SDK cleanup,
-// then exitProcess(130/143/129)); they would preempt omp-session's graceful
-// shutdown with the default-disposition exit code. omp-session owns these
-// signals from bind onward (BEFORE the boot-session await below, so a kill
-// during session creation cannot skip disposal): drop those handlers, run the
-// same SDK cleanup callbacks inside our shutdown (postmortemCleanup never
-// exits), and exit 0. The shutdown function is hoisted and every binding it
-// touches is already initialized.
-for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
-	for (const listener of process.listeners(sig)) process.removeListener(sig, listener);
-}
-process.on("SIGINT", () => void shutdown());
-process.on("SIGTERM", () => void shutdown());
-process.on("SIGHUP", () => void shutdown());
 
 /**
  * Diagnostic note for a refused `--resume`: the SDK rejects a switch whose
