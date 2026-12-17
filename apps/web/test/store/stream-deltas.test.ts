@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
 import type { WireSessionEvent } from "#lib/wire/protocol";
-import { setState, state } from "../../state";
+import { setState, state, type ChatItem } from "../../state";
 import { createHistoryBuilder } from "../../chat/history-items";
-import { applyEvent } from "../../store/chat";
+import { applyEvent, setLiveThinkingOpen } from "../../store/chat";
 
 const assistantStart = {
 	type: "message_start",
@@ -183,6 +183,56 @@ describe("streamed deltas (slim message_update frames)", () => {
 			kind: "assistant",
 			blocks: [{ kind: "thinking", text: "hm", duration: 3100 }],
 		});
+	});
+
+	test("message_end keeps the open choice the user made on a streaming thinking block", async () => {
+		setState("settingsModel", {
+			tabs: [
+				{ id: "display", groups: [{ items: [{ path: "display.smoothStreaming", value: false }] }] },
+			],
+		} as never);
+		applyEvent(assistantStart);
+		applyEvent(delta(0, "Weighing the options", "thinking"));
+		applyEvent(delta(1, "Second thought", "thinking"));
+		await tick();
+		// Index 0 opened by hand, index 1 never touched; a call slot sits at index 2.
+		setLiveThinkingOpen(0, true);
+		expect(state.live.blocks[0]?.open).toBe(true);
+		expect(state.live.blocks[1]?.open).toBeUndefined();
+		applyEvent({
+			type: "message_end",
+			message: {
+				role: "assistant",
+				content: [
+					{ type: "thinking", thinking: "Weighing the options", duration: 900 },
+					{ type: "thinking", thinking: "Second thought", duration: 400 },
+					{ type: "text", text: "Done." },
+				],
+			} as unknown as AgentMessage,
+		});
+		const blocks = (state.items.at(-1) as Extract<ChatItem, { kind: "assistant" }>).blocks;
+		expect(blocks[0]).toMatchObject({ kind: "thinking", open: true });
+		expect(blocks[1]?.open).toBeUndefined();
+		expect(blocks[2]).toEqual({ kind: "text", text: "Done." });
+	});
+
+	test("a choice made on one message's thinking does not reach the next message", async () => {
+		applyEvent(assistantStart);
+		applyEvent(delta(0, "first", "thinking"));
+		await tick();
+		setLiveThinkingOpen(0, true);
+		applyEvent(assistantStart);
+		applyEvent({
+			type: "message_end",
+			message: {
+				role: "assistant",
+				content: [{ type: "thinking", thinking: "second" }],
+			} as unknown as AgentMessage,
+		});
+		expect(state.items.at(-1)).toMatchObject({ blocks: [{ kind: "thinking", text: "second" }] });
+		expect(
+			(state.items.at(-1) as Extract<ChatItem, { kind: "assistant" }>).blocks[0]?.open,
+		).toBeUndefined();
 	});
 
 	test("a late joiner primed mid-reply keeps the partial blocks and appends later deltas", async () => {

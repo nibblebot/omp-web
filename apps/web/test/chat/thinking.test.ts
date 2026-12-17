@@ -67,4 +67,9 @@ describe("thinkingHeader", () => {
 		expect(thinkingHeader(Number.NaN)).toBe("thinking");
 		expect(thinkingHeader(-1)).toBe("thinking");
 	});
+
+	test("a streaming block reads thinking… until its time arrives", () => {
+		expect(thinkingHeader(undefined, true)).toBe("thinking…");
+		expect(thinkingHeader(8400, true)).toBe("thinking · 8s");
+	});
 });

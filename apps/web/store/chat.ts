@@ -688,6 +688,27 @@ function setLiveThinkingDuration(contentIndex: number, duration: number): void {
 	setState("live", "blocks", contentIndex, "duration", duration);
 }
 
+/** Record the user's open/closed choice for the live thinking block at `contentIndex`; `message_end` carries it onto the settled block. */
+export function setLiveThinkingOpen(contentIndex: number, open: boolean): void {
+	const block = state.live.blocks[contentIndex];
+	if (block?.kind !== "thinking" || block.open === open) return;
+	setState("live", "blocks", contentIndex, "open", open);
+}
+
+/** The settled blocks of the message that ends the live one: `assistantBlocks`, with each thinking block keeping the open choice the user made while it streamed. */
+function settledBlocks(content: AssistantContent): Block[] {
+	const blocks: Block[] = [];
+	content.forEach((c, index) => {
+		const block = displayBlock(c);
+		if (block === undefined) return;
+		const live = state.live.active ? state.live.blocks[index] : undefined;
+		if (block.kind === "thinking" && live?.kind === "thinking" && live.open !== undefined)
+			block.open = live.open;
+		blocks.push(block);
+	});
+	return blocks;
+}
+
 /** Live blocks for a message seeded mid-stream, keyed by contentIndex (deltas address blocks by index); dense, with an empty block where the content shows nothing. */
 function liveBlocks(content: AssistantContent): Block[] {
 	return content.map((c) => displayBlock(c) ?? emptyLiveBlock());
@@ -932,7 +953,7 @@ export function applyEvent(e: WireSessionEvent): void {
 				pushItem({
 					kind: "assistant",
 					id: nextId++,
-					blocks: assistantBlocks(msg.content),
+					blocks: settledBlocks(msg.content),
 					usage: meta.usage,
 					ttft: meta.ttft,
 					duration: meta.duration,

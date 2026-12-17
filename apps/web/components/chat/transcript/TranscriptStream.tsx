@@ -8,18 +8,23 @@ import {
 	onMount,
 	Show,
 	Switch,
+	untrack,
 	type Component,
 	type JSX,
 } from "solid-js";
 import type { EmbedContext } from "../../../chat/embed-hosts";
 import { thinkingHeader } from "../../../chat/thinking-duration";
-import { openLightbox, state, type ChatItem } from "../../../state";
+import type { WireRefTable } from "../../../chat/wire-refs";
+import { openLightbox, state, type Block, type ChatItem } from "../../../state";
 import { downloadSessionFile } from "../../../store/downloads";
+import { setLiveThinkingOpen } from "../../../store/chat";
+import { createLazyOpen } from "../../ui/lazy-open";
 import { ArrowDownIcon } from "../../ui/icons";
 import { ToolCard } from "../tools/ToolCard";
 import { WaitToolCard } from "../tools/WaitToolCard";
 import {
 	cacheMissMarker,
+	expandThinkingBlocks,
 	hideThinkingBlock,
 	proseOnlyThinking,
 	renderEmbeds,
@@ -95,6 +100,41 @@ const cancelIdle = (handle: number): void => {
 /** The run a slot holds, or undefined for a member: a run draws at its first call. */
 const toolRunOf = (slot: ToolSlot): Run | undefined => (isRunMember(slot) ? undefined : slot);
 const waitRunOf = (slot: WaitSlot): WaitRun | undefined => (isRunMember(slot) ? undefined : slot);
+
+/**
+ * A thinking block of the live message. It starts as the settled card will draw it (open with
+ * `display.expandThinkingBlocks`, else folded under a `thinking…` summary), so a quick block never
+ * flashes its text open before the card folds it. A fold the user changes by hand is recorded on the
+ * block (`setLiveThinkingOpen`) and kept by the settled card at `message_end`. A folded body mounts
+ * on its first open, so a block nobody opens does no streaming work.
+ */
+const LiveThinkingBlock: Component<{
+	block: Block;
+	/** Content index of the block in the live message. */
+	index: number;
+	refs: WireRefTable;
+}> = (props) => {
+	const open = () => props.block.open ?? expandThinkingBlocks();
+	const { opened, onToggle, onClick } = createLazyOpen(untrack(open));
+	return (
+		<details
+			class="thinking-block"
+			open={open()}
+			onToggle={(event) => {
+				onToggle(event);
+				// The toggle that follows a setting change finds the open state already agreeing.
+				if (event.currentTarget.open !== open())
+					setLiveThinkingOpen(props.index, event.currentTarget.open);
+			}}
+			onClick={onClick}
+		>
+			<summary>{thinkingHeader(props.block.duration, true)}</summary>
+			<Show when={opened()}>
+				<StreamingBlock block={props.block} proseOnly refs={props.refs} />
+			</Show>
+		</details>
+	);
+};
 
 /**
  * The sticky-scrolling message stream over one list of chat items: the same
@@ -401,13 +441,10 @@ export const TranscriptStream: Component<{
 					<Show when={session() && state.live.active}>
 						<div class="msg-assistant live">
 							<For each={state.live.blocks}>
-								{(block) =>
+								{(block, index) =>
 									block.kind === "thinking" ? (
 										<Show when={!hideThinkingBlock()}>
-											<details class="thinking-block" open>
-												<summary>{thinkingHeader(block.duration)}</summary>
-												<StreamingBlock block={block} proseOnly refs={state.wireRefs} />
-											</details>
+											<LiveThinkingBlock block={block} index={index()} refs={state.wireRefs} />
 										</Show>
 									) : (
 										<StreamingBlock

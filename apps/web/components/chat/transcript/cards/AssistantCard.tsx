@@ -82,11 +82,13 @@ export const AssistantCard: Component<{
 							<Show when={thinkingView(block.text)} keyed>
 								{(formatted) => {
 									// A collapsed thinking block renders its text on first open.
-									const { opened, onToggle, onClick } = createLazyOpen(expandThinkingBlocks());
+									// A choice the user made while the block streamed (`Block.open`) outranks the setting.
+									const open = () => block.open ?? expandThinkingBlocks();
+									const { opened, onToggle, onClick } = createLazyOpen(open());
 									return (
 										<details
 											class="thinking-block"
-											open={expandThinkingBlocks()}
+											open={open()}
 											onToggle={onToggle}
 											onClick={onClick}
 										>

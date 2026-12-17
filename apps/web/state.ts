@@ -186,6 +186,11 @@ export type Block = {
 	text: string;
 	/** Thinking only: how long the model spent on the block (ms, `ThinkingContent.duration`), when the SDK measured it. */
 	duration?: number;
+	/**
+	 * Thinking only: the user's own open/closed choice for the block, made while it streamed and
+	 * carried onto the settled block. Absent follows `display.expandThinkingBlocks`.
+	 */
+	open?: boolean;
 };
 /** What the transcript pane shows for a session switch (see `state.transcriptPhase`). */
 export type TranscriptPhase = "idle" | "waking" | "attaching" | "loaded" | "failed";
