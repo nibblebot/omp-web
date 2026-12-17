@@ -27,6 +27,7 @@ import {
 } from "../../state";
 import { openCommandPalette } from "../../store/palette";
 import { isSplitPane, requestCloseSplitPane } from "../../store/split-pane";
+import { featureHeaderActions, type HeaderAction } from "../../features/registry";
 import { KebabMenu } from "../ui/KebabMenu";
 import {
 	PaletteIcon,
@@ -36,14 +37,6 @@ import {
 	SettingsIcon,
 	XIcon,
 } from "../ui/icons";
-
-/** One header action, shown as an icon button on wide screens and a menu row on phones. */
-interface HeaderAction {
-	label: string;
-	title: string;
-	icon: Component;
-	run: () => void;
-}
 
 const HEADER_ACTIONS: readonly HeaderAction[] = [
 	{
@@ -65,11 +58,13 @@ const HEADER_ACTIONS: readonly HeaderAction[] = [
  * Main pane header, shared by Chat (live session and the no-session pane) and
  * Analysis. Left: the sidebar open toggle (only while the current view's
  * sidebar is closed) and the title slot. Right: the goal badge and the Live
- * share badge when `session` is set, then the command palette (search) button, the
- * Appearance button (opens the AppearanceSheet) and the settings gear, always rightmost
- * (split panes keep only their close button; those three actions live in the main pane).
+ * share badge when `session` is set, any live-session feature actions (the
+ * terminal button), then the command palette (search) button, the Appearance
+ * button (opens the AppearanceSheet) and the settings gear, always rightmost.
+ * Split panes keep their close button, badges and live-session feature actions;
+ * those three global actions live in the main pane.
  * Below 768px the goal badge compacts first (shell.css); below 480px the badges wrap onto
- * their own row under the controls and the three action buttons fold into one "More
+ * their own row under the controls and the desktop action buttons fold into one "More
  * actions" menu so the session title keeps the room. The title shrinks last.
  *
  * On a live session in that phone layout the menu also carries what the one-row composer
@@ -89,6 +84,7 @@ export const MainHeader: Component<{
 	const buttons = createMemo(() => (sessionItems() ? activityButtons(currentSummaries()) : []));
 	const running = () => buttons().some((b) => !b.muted);
 	const [popover, setPopover] = createSignal<ActivitySectionId | undefined>();
+	const sessionActions = createMemo(() => (props.session ? featureHeaderActions() : []));
 	// A popover never outlives its section, the phone layout or the panel it points at.
 	createEffect(() => {
 		const section = popover();
@@ -131,6 +127,24 @@ export const MainHeader: Component<{
 				<Show when={props.session}>
 					<GoalBadge />
 					<LiveShareBadge />
+				</Show>
+				<Show when={sessionActions().length > 0}>
+					<div class="main-header-actions">
+						<For each={sessionActions()}>
+							{(action) => (
+								<button
+									type="button"
+									class="main-header-btn"
+									onClick={() => action.run()}
+									title={action.title}
+									aria-label={action.label}
+									aria-pressed={action.active?.()}
+								>
+									<action.icon />
+								</button>
+							)}
+						</For>
+					</div>
 				</Show>
 				<Show when={!isSplitPane}>
 					<div class="main-header-actions">
@@ -181,6 +195,22 @@ export const MainHeader: Component<{
 						</Show>
 						<Show when={sessionItems()}>
 							<div class="sidebar-menu-sep" role="separator" />
+							<For each={sessionActions()}>
+								{(action) => (
+									<button
+										type="button"
+										role="menuitem"
+										class="sidebar-menu-item"
+										onClick={() => {
+											setMoreOpen(false);
+											action.run();
+										}}
+									>
+										<action.icon />
+										{action.label}
+									</button>
+								)}
+							</For>
 							<button
 								type="button"
 								role="menuitem"

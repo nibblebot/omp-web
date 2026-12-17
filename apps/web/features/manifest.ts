@@ -125,7 +125,7 @@ export const FEATURES: readonly FeatureInfo[] = [
 		id: "terminal",
 		label: "Terminal",
 		description:
-			"Right-side terminal pane (/terminal): a real shell on the session's host in its workspace directory (inside a clone's sandbox for clones). Off by default because the shell has full control of that environment.",
+			"Right-side terminal pane from the transcript header button or /terminal: a real shell on the session's host in its workspace directory (inside a clone's sandbox for clones). Off by default because the shell has full control of that environment.",
 		status: "stable",
 		defaultEnabled: false,
 		commands: ["terminal"],

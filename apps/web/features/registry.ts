@@ -26,6 +26,18 @@ export interface FeatureCommand {
 	run(args: string): void;
 }
 
+/** A button a feature contributes to a live session transcript's MainHeader. */
+export interface HeaderAction {
+	/** Spoken name and menu label. */
+	label: string;
+	/** Hover tooltip. */
+	title: string;
+	icon: Component;
+	run(): void;
+	/** Toggle state for a control that stays lit while its surface is open. */
+	active?: () => boolean;
+}
+
 /** A right-dock panel shown by DockHost under the route's `<kind>` segment; features contribute theirs through `docks`. */
 export interface DockPanel {
 	title: string;
@@ -71,6 +83,8 @@ export interface FeatureModule {
 	overlays?: readonly Component[];
 	/** Right-dock panels by kind. Kinds are declared in `manifest.ts` (`docks`). */
 	docks?: Readonly<Record<string, DockPanel>>;
+	/** Live-session transcript header buttons, kept in split panes too. */
+	headerActions?: readonly HeaderAction[];
 	/** Slash commands handled locally. Names are declared in `manifest.ts`. */
 	commands?: Readonly<Record<string, FeatureCommand>>;
 	/** Analysis main view, mounted by App next to Chat. */
@@ -200,6 +214,11 @@ export function featureDock(kind: string): DockPanel | undefined {
 		if (mod.docks !== undefined && Object.hasOwn(mod.docks, kind)) return mod.docks[kind];
 	}
 	return undefined;
+}
+
+/** Live-session transcript header buttons from active features, in manifest order. */
+export function featureHeaderActions(): readonly HeaderAction[] {
+	return allActiveModules().flatMap((mod) => [...(mod.headerActions ?? [])]);
 }
 
 /** The feature owning a slash name, and its handler, when that feature is active. */

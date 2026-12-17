@@ -1,8 +1,9 @@
 import { ErrorBoundary, type Component } from "solid-js";
 import { lazyComponent } from "../components/ui/lazy";
-import { pushNotice } from "../state";
-import { openDock } from "../store/dock";
-import type { FeatureCommand, FeatureModule } from "./registry";
+import { TerminalIcon } from "../components/ui/icons";
+import { pushNotice, state } from "../state";
+import { dismissDock, openDock } from "../store/dock";
+import type { FeatureCommand, FeatureModule, HeaderAction } from "./registry";
 import "./terminal.css";
 
 /**
@@ -36,6 +37,11 @@ const TerminalDockBody: Component = () => (
 	</ErrorBoundary>
 );
 
+function toggleTerminal(): void {
+	if (state.dock?.kind === "terminal") dismissDock();
+	else openDock("terminal");
+}
+
 /** Bare `/terminal` opens the terminal panel in the right dock; it takes no arguments. */
 const terminal: FeatureCommand = {
 	detail: "Terminal pane",
@@ -45,8 +51,19 @@ const terminal: FeatureCommand = {
 	},
 };
 
+const terminalHeaderActions: readonly HeaderAction[] = [
+	{
+		label: "Terminal",
+		title: "Toggle terminal pane",
+		icon: TerminalIcon,
+		run: toggleTerminal,
+		active: () => state.dock?.kind === "terminal",
+	},
+];
+
 export default {
 	id: "terminal",
 	docks: { terminal: { title: "Terminal", body: TerminalDockBody, flush: true } },
+	headerActions: terminalHeaderActions,
 	commands: { terminal },
 } satisfies FeatureModule;

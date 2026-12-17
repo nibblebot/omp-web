@@ -115,6 +115,10 @@
 	cursor: pointer;
 	font: inherit;
 }
+.main-header-btn[aria-pressed="true"] {
+	background: var(--btn);
+	color: var(--text);
+}
 @media (hover: hover) {
 	.main-header-btn:not(:disabled):hover {
 		background: var(--hover);
