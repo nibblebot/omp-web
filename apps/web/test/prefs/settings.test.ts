@@ -246,7 +246,7 @@ describe("Appearance sheet ownership", () => {
 		expect(appearanceSettingGroup("display.toolActivity")).toBe("Transcript");
 		expect(appearanceSettingGroup("display.usage.items")).toBe("Status");
 		expect(appearanceSettingGroup("terminal.showImages")).toBe("Transcript");
-		// The web draws no step captions, so the Appearance sheet does not offer the row.
+		// Step captions are a settings sheet row (Display), not an Appearance sheet one.
 		expect(appearanceSettingGroup("display.stepSummaries")).toBeUndefined();
 		expect(appearanceSettingGroup("images.noAutoResize")).toBeUndefined();
 	});

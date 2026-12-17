@@ -28,6 +28,8 @@ export const LIVE_SETTING_TRACE: Readonly<Record<string, string>> = {
 	"display.toolActivity": "modes/interactive-mode.ts:3877 (cfgLiveUiSettings listener :2739)",
 	"display.usage.enabled": "modes/interactive-mode.ts:3884,3913",
 	"display.usage.items": "modes/interactive-mode.ts:3884,3914",
+	"display.stepSummaries":
+		"modes/controllers/event-controller.ts:2417 (apps/session/step-summaries.ts reads it per step)",
 	"display.cacheMissMarker": "modes/interactive-mode.ts:3910; modes/utils/ui-helpers.ts:743",
 	"display.collapseCompacted": "modes/interactive-mode.ts:3911; modes/utils/ui-helpers.ts:244",
 	"display.shellVisualization": "modes/interactive-mode.ts:3884,3909; tools/bash.ts:1865",

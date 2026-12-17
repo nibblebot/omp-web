@@ -2017,6 +2017,11 @@ export function presentationKey(
 	return block.type === "toolCall" ? `tool:${block.toolCallId}` : `msg:${block.timestamp}`;
 }
 
+/** Key of a step's caption in a history frame's `stepSummaries`: the step's assistant message `timestamp`. */
+export function stepSummaryKey(timestamp: number): string {
+	return String(timestamp);
+}
+
 /** One remembered-approval choice of an `approve` ui_request (mirrors the SDK's ExtensionApprovalGrant). */
 export interface UiApprovalGrant {
 	/** `folder`: the directory around the call; `target`: the exact file or URL. */
@@ -2093,11 +2098,15 @@ export type SessionScopedFrame =
 	// client accumulates until the `final` chunk completes the series.
 	// `presentations` (additive) covers the blocks of this frame's messages that an extension
 	// transcript presenter draws other than in full, keyed by `presentationKey`.
+	// `stepSummaries` (additive) holds the captions (`display.stepSummaries`) saved for the tool-calling
+	// steps among this frame's messages, keyed by `stepSummaryKey`; a session with the setting off, or
+	// that predates it, sends none.
 	| {
 			type: "history";
 			messages: AgentMessage[];
 			final?: boolean;
 			presentations?: Record<string, WireTranscriptPresentation>;
+			stepSummaries?: Record<string, string>;
 	  }
 	| { type: "state"; state: WebSessionState; stats?: WebSessionStats }
 	| { type: "event"; event: WireSessionEvent }
@@ -2145,7 +2154,12 @@ export type SessionScopedFrame =
 	// view is cut to glance size (`glanceJobWidgetView`, its stage to 80 characters); a job that settled drops out of
 	// the next frame, and `running: 0` with no entries clears. Sent at most once a second, only on change
 	// and only while a client is attached; ringed like `state`, and primed on attach while any job runs.
-	| { type: "job_widgets"; running: number; entries: WireJobWidgetEntry[] };
+	| { type: "job_widgets"; running: number; entries: WireJobWidgetEntry[] }
+	// The one-line caption of a tool-calling step (`display.stepSummaries`), written by the tiny model once
+	// the step ended and so sent after its `turn_end`, possibly while a later step runs. `timestamp` is the
+	// step's assistant message `timestamp` (the history frame's `stepSummaries` key, `stepSummaryKey`).
+	// Ringed and idempotent: a later frame for the same step replaces the caption.
+	| { type: "step_summary"; timestamp: number; summary: string };
 
 /**
  * Session-scoped frame types (SessionScopedFrame's `type` values). The fleet
@@ -2177,6 +2191,7 @@ export const SESSION_SCOPED_FRAME_LIST = [
 	"ui_request_end",
 	"collab_status",
 	"job_widgets",
+	"step_summary",
 ] as const satisfies readonly SessionScopedFrame["type"][];
 // Exhaustiveness pin (finding #63): addition-direction guard; a session-scoped
 // frame added to the union without a row above would otherwise be forwarded
@@ -2225,6 +2240,8 @@ const RINGED_FRAME_TYPES: Record<string, true> = {
 	collab_status: true,
 	// Absolute snapshot of the running jobs' widget glances: a resumed or late client gets the latest one.
 	job_widgets: true,
+	// A caption names its step, so a resumed client re-applies it and a late joiner reads it from history.
+	step_summary: true,
 	ready: true,
 	daemons: true,
 	error: true,

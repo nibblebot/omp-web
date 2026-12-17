@@ -27,6 +27,7 @@ import {
 	daemonsKey,
 	isRingedFrameType,
 	isSessionScopedFrameType,
+	stepSummaryKey,
 } from "#lib/wire/protocol";
 import type {
 	AvailableSlashCommand,
@@ -503,6 +504,8 @@ export const [state, setState] = createStore({
 	items: [] as ChatItem[],
 	/** Citation lookup of the attached session's branch (`chat/wire-refs.ts`); replaced by each history load. */
 	wireRefs: createWireRefTable(),
+	/** One-line captions of tool-calling steps (`display.stepSummaries`), by the step's assistant message `timestamp` (`stepSummaryKey`): the history load's, then `step_summary` frames; replaced by each history load. */
+	stepSummaries: {} as Record<string, string>,
 	live: { active: false, blocks: [] as Block[] },
 	/** Bash calls of the assistant message being written, drawn under its text as `pending` cards; they move into `items` when the message ends. */
 	liveCalls: [] as ToolItem[],
@@ -908,6 +911,8 @@ function worktreeRemovedToastText(name: string, path: string): string {
 let pendingHistory: AgentMessage[] | null = null;
 /** The `presentations` maps of the chunks in `pendingHistory`, merged; undefined while none carried one. */
 let pendingPresentations: HistoryPresentations | undefined;
+/** The `stepSummaries` maps of the chunks in `pendingHistory`, merged; undefined while none carried one. */
+let pendingStepSummaries: Record<string, string> | undefined;
 
 /**
  * The dialogs open on the session as its attach priming reported them (the priming `state`
@@ -922,11 +927,11 @@ let awaitingPrimingState = false;
 
 type HistoryPresentations = Record<string, WireTranscriptPresentation>;
 
-/** One map of a chunked series' presentations: a chunk without a map adds nothing. */
-function mergePresentations(
-	into: HistoryPresentations | undefined,
-	next: HistoryPresentations | undefined,
-): HistoryPresentations | undefined {
+/** One map of a chunked series' per-message answers (presentations, step captions): a chunk without a map adds nothing. */
+function mergeHistoryMaps<V>(
+	into: Record<string, V> | undefined,
+	next: Record<string, V> | undefined,
+): Record<string, V> | undefined {
 	if (next === undefined) return into;
 	return into === undefined ? { ...next } : Object.assign(into, next);
 }
@@ -945,8 +950,15 @@ function mergePresentations(
  */
 const seenFrameSeqs = new SeqWindow(CLIENT_RING_CAP);
 
-/** `presentations`: the history frame's extension presenter answers, keyed by `presentationKey`. */
-export function loadHistory(messages: AgentMessage[], presentations?: HistoryPresentations): void {
+/**
+ * `presentations`: the history frame's extension presenter answers, keyed by `presentationKey`.
+ * `stepSummaries`: its step captions, keyed by `stepSummaryKey`; they replace the ones the store holds.
+ */
+export function loadHistory(
+	messages: AgentMessage[],
+	presentations?: HistoryPresentations,
+	stepSummaries?: Record<string, string>,
+): void {
 	clearPendingDeltas();
 	// The rebuild wipes items pushed by any live-delivered delta since the
 	// snapshot; the ring replay re-delivers those frames, so forget what was
@@ -971,6 +983,7 @@ export function loadHistory(messages: AgentMessage[], presentations?: HistoryPre
 	setState({
 		items,
 		wireRefs: builder.wireRefs,
+		stepSummaries: stepSummaries ?? {},
 		live: { active: false, blocks: [] },
 		liveCalls: [],
 		retryInfo: null,
@@ -1555,6 +1568,7 @@ function resetSessionView(): void {
 		modelSynced: false,
 		items: [],
 		wireRefs: createWireRefTable(),
+		stepSummaries: {},
 		live: { active: false, blocks: [] },
 		liveCalls: [],
 		subagents: new ReactiveMap<string, SubagentInfo>() as Map<string, SubagentInfo>,
@@ -1782,6 +1796,7 @@ export function connect(): void {
 			// chunked-series accumulation from the previous attach/session.
 			pendingHistory = null;
 			pendingPresentations = undefined;
+			pendingStepSummaries = undefined;
 			// A fresh priming series starts; the replay-dedup window resets
 			// (seqs restart per connection, see seenFrameSeqs).
 			seenFrameSeqs.clear();
@@ -1867,24 +1882,28 @@ export function connect(): void {
 				// WITHOUT `final` (the original single-frame shape) is complete
 				// on its own. Reassemble before loadHistory; it rebuilds items
 				// from the whole transcript, so a partial load would lose data.
-				// Each chunk's `presentations` covers its own messages: the maps merge like the messages.
+				// Each chunk's `presentations` and `stepSummaries` cover its own messages: the maps merge like the messages.
 				if (frame.final === undefined) {
 					pendingHistory = null;
 					pendingPresentations = undefined;
-					loadHistory(frame.messages, frame.presentations);
+					pendingStepSummaries = undefined;
+					loadHistory(frame.messages, frame.presentations, frame.stepSummaries);
 				} else if (frame.final) {
 					const all =
 						pendingHistory === null ? frame.messages : pendingHistory.concat(frame.messages);
-					const presentations = mergePresentations(pendingPresentations, frame.presentations);
+					const presentations = mergeHistoryMaps(pendingPresentations, frame.presentations);
+					const stepSummaries = mergeHistoryMaps(pendingStepSummaries, frame.stepSummaries);
 					pendingHistory = null;
 					pendingPresentations = undefined;
-					loadHistory(all, presentations);
+					pendingStepSummaries = undefined;
+					loadHistory(all, presentations, stepSummaries);
 				} else {
 					pendingHistory =
 						pendingHistory === null
 							? frame.messages.slice()
 							: pendingHistory.concat(frame.messages);
-					pendingPresentations = mergePresentations(pendingPresentations, frame.presentations);
+					pendingPresentations = mergeHistoryMaps(pendingPresentations, frame.presentations);
+					pendingStepSummaries = mergeHistoryMaps(pendingStepSummaries, frame.stepSummaries);
 				}
 				break;
 			}
@@ -2181,6 +2200,10 @@ export function connect(): void {
 				break;
 			case "job_widgets":
 				applyJobWidgets(frame);
+				break;
+			case "step_summary":
+				// A step's caption, written after the step ended (its card is already in the transcript).
+				setState("stepSummaries", stepSummaryKey(frame.timestamp), frame.summary);
 				break;
 			case "error":
 				// Finding #28: an error frame is a GLOBAL uncorrelated broadcast

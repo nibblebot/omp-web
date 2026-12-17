@@ -73,6 +73,7 @@ import {
 import { cancelEntryUiRequests } from "./ui-context";
 import { handleSubagentLifecycle, handleSubagentProgress } from "./subagent-mirror";
 import { wireJobWidgets } from "./job-widgets";
+import { wireStepSummaries } from "./step-summaries";
 import { buildUiContext } from "./ui-context";
 import { scopeWidgetsToConversation } from "./browser-ui";
 import { watchExtensionAutocomplete } from "./extension-autocomplete";
@@ -405,6 +406,8 @@ export function createCollabSession(deps: CollabSessionDeps): CollabSession {
 		});
 		// Running background jobs' widget glances ride `job_widgets` frames while a client is attached.
 		wireJobWidgets(entry);
+		// Each tool-calling step gets a one-line caption while `display.stepSummaries` is on.
+		wireStepSummaries(entry);
 		// Attached transcripts redraw with the new answers whenever the extension transcript
 		// presenters change (the setting flips, an extension registers, disposes or is suspended).
 		entry.presentersUnlisten?.();
