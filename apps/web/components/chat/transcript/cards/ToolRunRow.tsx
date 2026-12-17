@@ -18,23 +18,29 @@ import { Markdown } from "../../../ui/Markdown";
 import { ToolCard } from "../../tools/ToolCard";
 import { WaitToolCard } from "../../tools/WaitToolCard";
 import { thinkingView } from "./AssistantCard";
+import { StepCaption } from "./StepCaption";
 
 /** One call of a run: a folded wait run is one card at its first call. */
 const RunCall: Component<{
 	item: ToolItem;
 	waitRuns: WaitRunLookup;
 	originOf?: (jobId: string) => ToolItem | undefined;
+	/** The steps whose captions draw under the call's card (`TranscriptIndex.stepCaptions`). */
+	stepCaptions?: (id: number) => readonly number[] | undefined;
 }> = (props) => (
-	<Show when={props.waitRuns.get(props.item.id)} fallback={<ToolCard item={props.item} />}>
-		{(run) => (
-			<WaitToolCard
-				calls={run().items}
-				notices={run().notices}
-				woken={run().woken}
-				originOf={props.originOf}
-			/>
-		)}
-	</Show>
+	<>
+		<Show when={props.waitRuns.get(props.item.id)} fallback={<ToolCard item={props.item} />}>
+			{(run) => (
+				<WaitToolCard
+					calls={run().items}
+					notices={run().notices}
+					woken={run().woken}
+					originOf={props.originOf}
+				/>
+			)}
+		</Show>
+		<StepCaption steps={props.stepCaptions?.(props.item.id)} />
+	</>
 );
 
 /**
@@ -53,6 +59,8 @@ export const ToolRunRow: Component<{
 	waitRuns: WaitRunLookup;
 	/** The tool item that started a job: wait cards point their job rows back at it. */
 	originOf?: (jobId: string) => ToolItem | undefined;
+	/** The steps whose captions draw under each call of the run (`TranscriptIndex.stepCaptions`). */
+	stepCaptions?: (id: number) => readonly number[] | undefined;
 }> = (props) => {
 	const [userOpen, setUserOpen] = createSignal<boolean | null>(null);
 	createEffect(
@@ -157,7 +165,14 @@ export const ToolRunRow: Component<{
 						</For>
 					</Show>
 					<For each={shownCalls()}>
-						{(item) => <RunCall item={item} waitRuns={props.waitRuns} originOf={props.originOf} />}
+						{(item) => (
+							<RunCall
+								item={item}
+								waitRuns={props.waitRuns}
+								originOf={props.originOf}
+								stepCaptions={props.stepCaptions}
+							/>
+						)}
 					</For>
 				</div>
 			</Show>

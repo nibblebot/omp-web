@@ -6,6 +6,7 @@ export { UserCard } from "./UserCard";
 export { UserCommandCard } from "./UserCommandCard";
 export { GuestPromptCard } from "./GuestPromptCard";
 export { AgentMessageCard } from "./AgentMessageCard";
+export { StepCaption } from "./StepCaption";
 export { ToolRunRow } from "./ToolRunRow";
 export { JobNotifyCard } from "./JobNotifyCard";
 export { CustomMessageCard } from "./CustomMessageCard";

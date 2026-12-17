@@ -38,6 +38,7 @@ import { hiddenWhileActivitiesOpen } from "./activity-cards";
 import { presentedHidden } from "./presentation";
 import { originJobIds } from "./background-job";
 import { indexToolRuns, type Run } from "./tool-runs";
+import { stepCaptionAnchors } from "./step-captions";
 import { sameTranscript } from "./transcript-window";
 import { buildTurnMeta, showsTurnUsage, type TurnMeta } from "./turn-usage";
 import { buildWaitRuns, type WaitFoldOptions, type WaitRun } from "./wait-runs";
@@ -84,6 +85,8 @@ export interface TranscriptIndex {
 	/** Whether a tool run consumed the assistant message: its thinking draws in the run row. */
 	consumed(id: number): boolean;
 	turnMeta(id: number): TurnMeta | undefined;
+	/** The `timestamp`s of the assistant messages whose steps end at the card the tool item draws, whose captions draw under it (chat/step-captions.ts). */
+	stepCaptions(id: number): readonly number[] | undefined;
 	/** Whether the item draws nothing: an extension presenter hid it, or the open Activities panel shows it instead. */
 	hidden(id: number): boolean;
 	/** Counts up whenever the set of hidden cards changes, so the stream can keep an unpinned viewport in place. */
@@ -226,6 +229,7 @@ export function createTranscriptIndex(
 	const waitSlots = createKeyed<WaitSlot>();
 	const consumed = createKeyed<true>();
 	const turnMeta = createKeyed<TurnMeta>();
+	const stepCaptions = createKeyed<readonly number[]>();
 	const hidden = createKeyed<true>();
 	const [hiddenRev, setHiddenRev] = createSignal(0);
 	const [originsRev, setOriginsRev] = createSignal(0);
@@ -374,6 +378,10 @@ export function createTranscriptIndex(
 		}
 		waitRuns = nextWaitRuns;
 
+		const stepCaptionMap = opts.toolActivityHidden
+			? new Map<number, number[]>()
+			: stepCaptionAnchors(drawn, (id) => waitFull.get(id)?.items[0]?.id ?? id);
+
 		const consumedMap = new Map<number, true>();
 		for (const id of toolIndex.consumedAssistantIds) consumedMap.set(id, true);
 
@@ -382,6 +390,7 @@ export function createTranscriptIndex(
 			waitSlots.replace(waitSlotMap, (a, b) => sameSlot(a, b, sameWaitRun));
 			consumed.replace(consumedMap, () => true);
 			turnMeta.replace(new Map(meta), sameMeta);
+			stepCaptions.replace(stepCaptionMap, sameValues);
 			if (hidden.replace(hiddenIds, () => true)) setHiddenRev((rev) => rev + 1);
 		});
 	});
@@ -406,6 +415,7 @@ export function createTranscriptIndex(
 		},
 		consumed: (id) => consumed.get(id) === true,
 		turnMeta: (id) => turnMeta.get(id),
+		stepCaptions: (id) => stepCaptions.get(id),
 		hidden: (id) => hidden.get(id) === true,
 		hiddenRev,
 		originOf(jobId) {

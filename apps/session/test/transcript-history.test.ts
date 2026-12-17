@@ -31,6 +31,7 @@ function sessionOf(sessionManager: SessionManager) {
 		settings,
 		isStreaming: false,
 		sessionManager,
+		obfuscator: undefined,
 		buildTranscriptSessionContext: (options: object) =>
 			sessionManager.buildSessionContext({ transcript: true, ...options }),
 	};
@@ -168,13 +169,10 @@ describe("settingWriteReloadsHistory", () => {
 	});
 
 	test("other settings, other methods, and missing args do not resync history", () => {
-		// The web applies these display rows to the transcript it already holds.
-		for (const [path, value] of [
-			["display.toolActivity", "hidden"],
-			["display.usage.enabled", false],
-			["display.usage.items", ["request.input"]],
-		] as const)
-			expect(settingWriteReloadsHistory("setSetting", [path, value])).toBe(false);
+		// The web applies this display row to the transcript it already holds.
+		expect(settingWriteReloadsHistory("setSetting", ["display.toolActivity", "hidden"])).toBe(
+			false,
+		);
 		expect(settingWriteReloadsHistory("getSettings", ["display.collapseCompacted"])).toBe(false);
 		expect(settingWriteReloadsHistory("setSetting", [])).toBe(false);
 		expect(settingWriteReloadsHistory("setSetting", undefined)).toBe(false);

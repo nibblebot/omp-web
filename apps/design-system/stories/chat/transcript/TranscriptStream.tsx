@@ -143,6 +143,25 @@ const toolRunItems: ChatItem[] = [
 	{ ...bashRunningTool, id: 9409, toolCallId: "call_tr_bash_run" },
 ];
 
+/** The steps of {@link toolRunItems} by assistant item id: the `timestamp` their captions are keyed by. */
+const stepTimestamps: Readonly<Record<number, number>> = { 9401: 1000, 9410: 2000, 9407: 3000 };
+
+/** {@link toolRunItems} with each tool-calling step's assistant message stamped. */
+const stepCaptionItems: ChatItem[] = toolRunItems.map((item) =>
+	item.kind === "assistant" && stepTimestamps[item.id] !== undefined
+		? { ...item, timestamp: stepTimestamps[item.id] }
+		: item,
+);
+
+/**
+ * The captions the session wrote (`display.stepSummaries`), as the store keeps them: by step timestamp.
+ * The last step is still running, so it has none yet.
+ */
+const stepCaptions: Record<string, string> = {
+	"1000": "COPY_FEEDBACK_MS defined in copy-button.ts, used by 3 files",
+	"2000": "Edit applied; tsc reports 2 type errors in CopyButton.tsx",
+};
+
 /** The session seed over the tool call turn, with the Appearance sheet's tool card choices applied. */
 function seedToolRuns(display: Partial<DisplayPrefs>): void {
 	setState({ ...screenSessionSeed, items: toolRunItems, live: idleLive, streaming: false });
@@ -367,6 +386,45 @@ export default defineStory({
 			description:
 				"Tool Layout Consolidated with Tool Cards Collapsed: each run starts closed as one summary row; a click opens it to header-only cards that open on their own click, and the running call stays open.",
 			seed: () => seedToolRuns({ toolCards: "collapsed", toolLayout: "consolidated" }),
+			render: () => (
+				<div class="ds-frame ds-frame-tall ds-frame-column">
+					<TranscriptStream items={state.items} variant="session" />
+				</div>
+			),
+		},
+		{
+			name: "Session: step captions",
+			description:
+				"`display.stepSummaries` in the Full layout: the tiny model's one-line caption of each tool-calling step draws under the step's last call (the read, then the failing bash call that ends the second step). The last step is still running and has none yet; the caption arrives as a `step_summary` frame and a reload primes it from history.",
+			seed: () => {
+				setState({
+					...screenSessionSeed,
+					items: stepCaptionItems,
+					live: idleLive,
+					streaming: false,
+					stepSummaries: stepCaptions,
+				});
+			},
+			render: () => (
+				<div class="ds-frame ds-frame-tall ds-frame-column">
+					<TranscriptStream items={state.items} variant="session" />
+				</div>
+			),
+		},
+		{
+			name: "Session: step captions, consolidated",
+			description:
+				"The same captions in the Consolidated layout: each caption follows its step's last call inside the open run, and a run that Tool Cards Collapsed leaves closed shows none until it is opened.",
+			seed: () => {
+				setState({
+					...screenSessionSeed,
+					items: stepCaptionItems,
+					live: idleLive,
+					streaming: false,
+					stepSummaries: stepCaptions,
+				});
+				setState("display", { toolLayout: "consolidated" });
+			},
 			render: () => (
 				<div class="ds-frame ds-frame-tall ds-frame-column">
 					<TranscriptStream items={state.items} variant="session" />

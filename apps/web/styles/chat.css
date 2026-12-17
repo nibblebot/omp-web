@@ -384,6 +384,22 @@
 		opacity: 0.25;
 	}
 }
+/* A tool-calling step's one-line caption (display.stepSummaries) under the step's last call: a
+   transcript row of its own, tucked up under the card it summarizes. */
+.step-caption {
+	color: var(--muted);
+	font-size: var(--fs-sm);
+	line-height: 1.4;
+	margin-top: calc(-1 * var(--space-3));
+	padding-inline: var(--space-3);
+	overflow-wrap: anywhere;
+}
+.chat-transcript-content > .step-caption {
+	contain-intrinsic-size: auto 1.5rem;
+}
+.run-row-content > .step-caption {
+	margin-top: 0;
+}
 .run-row-content {
 	display: flex;
 	flex-direction: column;

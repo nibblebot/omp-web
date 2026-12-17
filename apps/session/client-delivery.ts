@@ -18,6 +18,7 @@ import {
 	isRingedFrameType,
 	STREAMING_COMMAND_CAP,
 	STREAMING_COMMAND_INTERVAL_MS,
+	stepSummaryKey,
 	CLIENT_KEEPALIVE_MS,
 	CLIENT_RING_CAP,
 	CLIENT_RING_BYTES,
@@ -473,36 +474,56 @@ export type HistoryFrame = Extract<SessionScopedFrame, { type: "history" }>;
  *
  * `present` (only while an extension transcript presenter is registered) gives each message's
  * `presentations` entries; a frame carries the entries of its own messages, and their bytes count
- * toward its budget. No frame carries the field when no entry exists.
+ * toward its budget. No frame carries the field when no entry exists. `captions` (the step captions
+ * saved on the branch, by assistant message `timestamp`; only while `display.stepSummaries` is on)
+ * rides the same way as `stepSummaries`: a frame holds the captions of its own assistant messages.
  */
 export function historyFrames(
 	sessionMessages: AgentMessage[],
 	present?: MessagePresentations,
+	captions?: ReadonlyMap<number, string>,
 ): HistoryFrame[] {
 	// Strip first: a trace can be most of a message's bytes, and the size checks
 	// below must see what ships (a message over the ceiling only because of its
 	// trace would otherwise be clipped, output text included).
 	const messages = sessionMessages.map(messageWithoutShellTrace);
 	const entries = present === undefined ? undefined : messages.map(present);
+	/** The `stepSummaries` entry of an assistant message, when its step has a caption. */
+	const captionOf = (message: AgentMessage): [key: string, caption: string] | undefined => {
+		if (message.role !== "assistant") return undefined;
+		const caption = captions?.get(message.timestamp);
+		return caption === undefined ? undefined : [stepSummaryKey(message.timestamp), caption];
+	};
 	let all: Record<string, WireTranscriptPresentation> | undefined;
 	for (const own of entries ?? []) if (own !== undefined) all = Object.assign(all ?? {}, own);
-	const single: HistoryFrame =
-		all === undefined
-			? { type: "history", messages }
-			: { type: "history", messages, presentations: all };
+	let allCaptions: Record<string, string> | undefined;
+	for (const message of messages) {
+		const own = captionOf(message);
+		if (own !== undefined) (allCaptions ??= {})[own[0]] = own[1];
+	}
+	const single: HistoryFrame = {
+		type: "history",
+		messages,
+		...(all === undefined ? {} : { presentations: all }),
+		...(allCaptions === undefined ? {} : { stepSummaries: allCaptions }),
+	};
 	if (utf8Bytes(JSON.stringify(single)) <= HISTORY_CHUNK_BYTES) return [single];
 	const frames: HistoryFrame[] = [];
 	let batch: AgentMessage[] = [];
 	let batchPresentations: Record<string, WireTranscriptPresentation> | undefined;
+	let batchCaptions: Record<string, string> | undefined;
 	let batchBytes = 0;
 	const flush = (final: boolean): void => {
-		frames.push(
-			batchPresentations === undefined
-				? { type: "history", messages: batch, final }
-				: { type: "history", messages: batch, final, presentations: batchPresentations },
-		);
+		frames.push({
+			type: "history",
+			messages: batch,
+			final,
+			...(batchPresentations === undefined ? {} : { presentations: batchPresentations }),
+			...(batchCaptions === undefined ? {} : { stepSummaries: batchCaptions }),
+		});
 		batch = [];
 		batchPresentations = undefined;
+		batchCaptions = undefined;
 		batchBytes = 0;
 	};
 	for (const [index, message] of messages.entries()) {
@@ -521,10 +542,14 @@ export function historyFrames(
 		if (own !== undefined)
 			for (const key in own)
 				bytes += utf8Bytes(JSON.stringify(key)) + utf8Bytes(JSON.stringify(own[key])) + 2;
+		const caption = captionOf(message);
+		if (caption !== undefined)
+			bytes += utf8Bytes(JSON.stringify(caption[0])) + utf8Bytes(JSON.stringify(caption[1])) + 2;
 		// +1: the array separator each message adds to the frame.
 		if (batch.length > 0 && batchBytes + bytes + 1 > HISTORY_CHUNK_BYTES) flush(false);
 		batch.push(wire);
 		if (own !== undefined) batchPresentations = Object.assign(batchPresentations ?? {}, own);
+		if (caption !== undefined) (batchCaptions ??= {})[caption[0]] = caption[1];
 		batchBytes += bytes + 1;
 	}
 	if (batch.length > 0) flush(true);

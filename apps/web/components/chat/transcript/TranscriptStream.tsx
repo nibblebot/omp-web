@@ -54,6 +54,7 @@ import {
 	GuestPromptCard,
 	JobNotifyCard,
 	NoticeCard,
+	StepCaption,
 	ToolRunRow,
 	UserCard,
 	UserCommandCard,
@@ -306,6 +307,7 @@ export const TranscriptStream: Component<{
 													run={run()}
 													waitRuns={{ get: index.waitRunLed }}
 													originOf={index.originOf}
+													stepCaptions={index.stepCaptions}
 												/>
 											)}
 										</Show>
@@ -317,19 +319,27 @@ export const TranscriptStream: Component<{
 									{(slot) => (
 										<Show when={waitRunOf(slot())}>
 											{(run) => (
-												<WaitToolCard
-													calls={run().items}
-													notices={run().notices}
-													woken={run().woken}
-													originOf={index.originOf}
-													drawn={(card) => !index.hidden(card.id)}
-												/>
+												<>
+													<WaitToolCard
+														calls={run().items}
+														notices={run().notices}
+														woken={run().woken}
+														originOf={index.originOf}
+														drawn={(card) => !index.hidden(card.id)}
+													/>
+													<StepCaption steps={index.stepCaptions(item.id)} />
+												</>
 											)}
 										</Show>
 									)}
 								</Match>
 								<Match when={item.kind === "tool" && !toolActivityHidden() && item}>
-									{(tool) => <ToolCard item={tool()} />}
+									{(tool) => (
+										<>
+											<ToolCard item={tool()} />
+											<StepCaption steps={index.stepCaptions(tool().id)} />
+										</>
+									)}
 								</Match>
 								<Match when={item.kind === "bash" && item}>
 									{(bash) => (

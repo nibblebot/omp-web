@@ -6,10 +6,14 @@ import {
 	jobResults,
 } from "@oh-my-pi/pi-coding-agent/session/transcript/tool-execution";
 import { type HistoryFrame, historyFrames, messageWithoutShellTrace } from "./client-delivery";
+import { savedStepSummaries, STEP_SUMMARY_SETTINGS } from "./step-summaries";
 import { historyPresentations, sessionPresenters } from "./transcript-presenters";
 
 /** Settings whose write changes the transcript a fresh attach primes. */
-const HISTORY_SETTINGS: Record<string, true> = { "display.collapseCompacted": true };
+const HISTORY_SETTINGS: Record<string, true> = {
+	"display.collapseCompacted": true,
+	...STEP_SUMMARY_SETTINGS,
+};
 
 /** The session entries `jobResults` reads (a `job_result` custom entry holds its call's last frame). */
 type RecordedEntries = Parameters<typeof jobResults>[0];
@@ -63,6 +67,7 @@ function withJobResults(messages: AgentMessage[], entries: RecordedEntries): Age
  * Background jobs that settled after their calls returned ride the same frames
  * as their final tool results (`withJobResults`). While an extension transcript presenter is
  * registered, each frame carries the presenters' answers for its messages (`presentations`).
+ * With `display.stepSummaries` on, each carries the captions saved for its steps (`stepSummaries`).
  */
 export function transcriptHistoryFrames(
 	session: Pick<
@@ -72,6 +77,7 @@ export function transcriptHistoryFrames(
 		| "buildTranscriptSessionContext"
 		| "sessionManager"
 		| "extensionRunner"
+		| "obfuscator"
 	>,
 ): HistoryFrame[] {
 	const context = session.buildTranscriptSessionContext({
@@ -79,7 +85,11 @@ export function transcriptHistoryFrames(
 		keepInFlightToolCalls: session.isStreaming,
 	});
 	const messages = withJobResults(context.messages, session.sessionManager.getEntries());
-	return historyFrames(messages, historyPresentations(sessionPresenters(session), messages));
+	return historyFrames(
+		messages,
+		historyPresentations(sessionPresenters(session), messages),
+		savedStepSummaries(session),
+	);
 }
 
 /**
