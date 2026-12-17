@@ -43,14 +43,18 @@ const RunCall: Component<{
  * row lists the folded thinking and the run's calls as tool cards, drawn by the
  * Tool Cards density (Collapsed header-only, Expanded card bodies, in this layout
  * as in Full). Expanded density starts every run open; Collapsed starts it
- * closed. A click on the row toggles it either way. A call that is still running
- * shows under the row even while it is closed, and folds back in once it
+ * closed, except the active run (`active`), which stays open while its calls
+ * execute and folds once the run ends and the assistant's reply starts. A click
+ * on the row toggles it either way and keeps the choice. A call that is still
+ * running shows under the row even while it is closed, and folds back in once it
  * finishes. Ctrl+O (`toolsExpanded`) opens every run and every card; a click on
  * a row overrides it until the next Ctrl+O.
  */
 export const ToolRunRow: Component<{
 	run: Run;
 	waitRuns: WaitRunLookup;
+	/** The transcript's active run (`TranscriptIndex.activeRun`): it stays open, new calls appearing inside it, until the run ends and the assistant's reply starts. */
+	active?: boolean;
 	/** The tool item that started a job: wait cards point their job rows back at it. */
 	originOf?: (jobId: string) => ToolItem | undefined;
 }> = (props) => {
@@ -60,7 +64,9 @@ export const ToolRunRow: Component<{
 			defer: true,
 		}),
 	);
-	const open = () => userOpen() ?? (state.toolsExpanded || state.display.toolCards === "expanded");
+	const open = () =>
+		userOpen() ??
+		(state.toolsExpanded || state.display.toolCards === "expanded" || props.active === true);
 	// The thinking the folded assistants would have drawn: none while thinking is hidden.
 	const thinking = createMemo(() =>
 		hideThinkingBlock()

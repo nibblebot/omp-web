@@ -161,7 +161,7 @@ export const AppearanceSheet: Component<{ onClose: () => void }> = (props) => {
 					</SettingsRowLayout>
 					<SettingsRowLayout
 						label="Tool Cards"
-						description="Collapsed shows header-only cards; Expanded shows full card bodies. Tap a card's hidden-lines button to show all of its output; Ctrl+O on a keyboard shows everything."
+						description="Collapsed shows header-only cards, keeping the running call (and, while a turn goes on, the latest card or run) open until the assistant replies; Expanded shows full card bodies. Tap a card's hidden-lines button to show all of its output; Ctrl+O on a keyboard shows everything."
 						compact
 						stacked
 					>

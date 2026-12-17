@@ -143,6 +143,35 @@ const toolRunItems: ChatItem[] = [
 	{ ...bashRunningTool, id: 9409, toolCallId: "call_tr_bash_run" },
 ];
 
+/**
+ * A turn still in progress, between calls: reasoning, two settled calls with a message of
+ * reasoning between them, and the model about to answer. The tail is what the Collapsed density
+ * keeps open until the reply starts.
+ */
+const activeToolRunItems: ChatItem[] = [
+	{ kind: "user", id: 9450, text: "Find where COPY_FEEDBACK_MS is used." },
+	{
+		kind: "assistant",
+		id: 9451,
+		duration: 2400,
+		blocks: [{ kind: "thinking", text: "Read the button first, then grep for the constant." }],
+	},
+	{ ...readDoneTool, id: 9452, toolCallId: "call_ar_read" },
+	{
+		kind: "assistant",
+		id: 9453,
+		duration: 1200,
+		blocks: [{ kind: "thinking", text: "Now the usages." }],
+	},
+	{ ...grepDoneTool, id: 9454, toolCallId: "call_ar_grep" },
+];
+
+/** The session seed mid-turn over `activeToolRunItems`: streaming, no reply yet. */
+function seedActiveToolRun(display: Partial<DisplayPrefs>): void {
+	setState({ ...screenSessionSeed, items: activeToolRunItems, live: idleLive, streaming: true });
+	setState("display", display);
+}
+
 /** The session seed over the tool call turn, with the Appearance sheet's tool card choices applied. */
 function seedToolRuns(display: Partial<DisplayPrefs>): void {
 	setState({ ...screenSessionSeed, items: toolRunItems, live: idleLive, streaming: false });
@@ -367,6 +396,28 @@ export default defineStory({
 			description:
 				"Tool Layout Consolidated with Tool Cards Collapsed: each run starts closed as one summary row; a click opens it to header-only cards that open on their own click, and the running call stays open.",
 			seed: () => seedToolRuns({ toolCards: "collapsed", toolLayout: "consolidated" }),
+			render: () => (
+				<div class="ds-frame ds-frame-tall ds-frame-column">
+					<TranscriptStream items={state.items} variant="session" />
+				</div>
+			),
+		},
+		{
+			name: "Session: active tool run, consolidated, collapsed",
+			description:
+				"A turn in progress with Tool Cards Collapsed in the Consolidated layout: the run stays open while its calls execute (new calls appear inside it) and across the reasoning between them; it folds to its summary row only once the reply starts. A click on the row keeps the user's choice.",
+			seed: () => seedActiveToolRun({ toolCards: "collapsed", toolLayout: "consolidated" }),
+			render: () => (
+				<div class="ds-frame ds-frame-tall ds-frame-column">
+					<TranscriptStream items={state.items} variant="session" />
+				</div>
+			),
+		},
+		{
+			name: "Session: active tool run, full, collapsed",
+			description:
+				"A turn in progress with Tool Cards Collapsed in the Full layout: every card is header-only except the most recent call, which stays open after it settles and folds when the assistant's next message starts.",
+			seed: () => seedActiveToolRun({ toolCards: "collapsed", toolLayout: "full" }),
 			render: () => (
 				<div class="ds-frame ds-frame-tall ds-frame-column">
 					<TranscriptStream items={state.items} variant="session" />

@@ -482,6 +482,13 @@ const stories: Story[] = [
 				render: () => <ToolRunRow run={settledRun} waitRuns={noWaitRuns} />,
 			},
 			{
+				name: "Active run (collapsed cards)",
+				description:
+					"The transcript's active run with Tool Cards Collapsed: it stays open, its settled calls as header-only cards, until the run ends and the assistant's reply starts. A click on the row folds it and keeps that choice.",
+				seed: () => setState("display", { toolCards: "collapsed", toolLayout: "consolidated" }),
+				render: () => <ToolRunRow run={settledRun} waitRuns={noWaitRuns} active />,
+			},
+			{
 				name: "Running call under a closed run",
 				description:
 					"With Tool Cards Collapsed the run stays closed, but a call that is still running shows open under its row, and folds back in when it finishes.",
