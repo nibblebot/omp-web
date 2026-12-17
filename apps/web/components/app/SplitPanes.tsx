@@ -20,9 +20,8 @@ import {
 	SPLIT_PANE_MESSAGE,
 	splitPaneUrl,
 	splitPanes,
-	URL_PREVIEW_SANDBOX,
-	urlPreviewLabel,
 	urlPreviewPane,
+	urlPreviewSandbox,
 } from "../../store/split-pane";
 import { openUrlPreview } from "../../store/split-view";
 import { ExternalLinkIcon, XIcon } from "../ui/icons";
@@ -32,8 +31,8 @@ import { ExternalLinkIcon, XIcon } from "../ui/icons";
  * session pane is a same-origin iframe of the app in pane mode, attached to its
  * own session over its own browser socket; closing a pane unmounts its
  * document. Beside them, the single URL preview pane renders an http(s)
- * terminal link in a sandboxed iframe under a toolbar that dismisses it, opens
- * it in a new tab, or shows its host and path.
+ * terminal link in a sandboxed iframe under a toolbar that shows its full
+ * address and opens it in a new tab or dismisses it.
  *
  * Session panes keep a stable id across session changes: navigating inside a
  * pane (or a host retarget) posts `attached` or receives `open` over
@@ -152,7 +151,7 @@ export const SplitPanes: Component = () => {
 					<section class="split-pane split-pane--url" aria-label="URL preview pane">
 						<header class="split-pane-url-header">
 							<span class="split-pane-url-title" title={pane().url}>
-								{urlPreviewLabel(pane().url)}
+								{pane().url}
 							</span>
 							<a
 								class="split-pane-url-action"
@@ -176,8 +175,8 @@ export const SplitPanes: Component = () => {
 						</header>
 						<iframe
 							class="split-pane-frame"
-							title={`URL preview: ${urlPreviewLabel(pane().url)}`}
-							sandbox={URL_PREVIEW_SANDBOX}
+							title={`URL preview: ${pane().url}`}
+							sandbox={urlPreviewSandbox(pane().url)}
 							referrerpolicy="no-referrer"
 							src={pane().url}
 						/>

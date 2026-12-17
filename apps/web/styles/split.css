@@ -41,19 +41,19 @@
 	gap: var(--space-2);
 	box-sizing: border-box;
 	min-height: var(--main-header-h);
-	padding: 0 var(--space-3) 0 var(--gutter);
+	padding: var(--space-2) var(--space-3) var(--space-2) var(--gutter);
 	border-bottom: 1px solid var(--border);
 	background: var(--panel);
 }
 .split-pane-url-title {
 	flex: 1 1 auto;
 	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	overflow-wrap: anywhere;
 	color: var(--muted);
 	font-family: var(--font-mono);
 	font-size: var(--fs-sm);
+	line-height: 1.35;
+	user-select: text;
 }
 .split-pane-url-action,
 .split-pane-url-close {

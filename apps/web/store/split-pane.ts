@@ -32,8 +32,28 @@ const SPLIT_PANES_KEY = "omp.splitPanes";
 /** sessionStorage key holding the URL preview pane's address. */
 const URL_PREVIEW_KEY = "omp.urlPreview";
 
-/** Sandbox for the URL preview iframe: scripts only, opaque origin, no top navigation. */
-export const URL_PREVIEW_SANDBOX = "allow-scripts";
+/** Sandbox for a cross-origin URL preview: scripts and the page's own origin, no top navigation. */
+export const URL_PREVIEW_SANDBOX = "allow-scripts allow-same-origin";
+
+/** Sandbox for a preview of the app's own origin: opaque origin so it never gains app access. */
+export const URL_PREVIEW_SANDBOX_SAME_ORIGIN = "allow-scripts";
+
+/**
+ * Sandbox for the URL preview iframe. A page on another origin keeps its own
+ * origin so ES module scripts and fetch calls pass same-origin checks; it
+ * still cannot reach the app cross-origin or navigate the top window. A
+ * page on the app's own origin stays opaque so it never gains app access.
+ */
+export function urlPreviewSandbox(url: string): string {
+	if (typeof location !== "undefined") {
+		try {
+			if (new URL(url).origin === location.origin) return URL_PREVIEW_SANDBOX_SAME_ORIGIN;
+		} catch {
+			// Already validated when opened; fall through to the cross-origin sandbox.
+		}
+	}
+	return URL_PREVIEW_SANDBOX;
+}
 
 /**
  * True when this document is a split pane iframe. Read once at module load:
@@ -72,17 +92,6 @@ export function httpUrlForPreview(raw: string): string | null {
 		return null;
 	}
 	return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.href : null;
-}
-
-/** Short label for a URL preview header: host and path, never the scheme. */
-export function urlPreviewLabel(url: string): string {
-	try {
-		const parsed = new URL(url);
-		const path = parsed.pathname === "/" ? "" : parsed.pathname;
-		return `${parsed.host}${path}${parsed.search}`;
-	} catch {
-		return url;
-	}
 }
 
 let paneSeq = 0;

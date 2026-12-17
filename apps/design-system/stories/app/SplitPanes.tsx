@@ -58,7 +58,7 @@ export default defineStory({
 		{
 			name: "URL preview",
 			description:
-				"An http(s) terminal link opens in a sandboxed iframe pane with a toolbar to open it in a new tab or dismiss it; the fixture dashboard stands in for a dev server page.",
+				"An http(s) terminal link opens in a sandboxed iframe pane with a toolbar showing its full address and buttons to open it in a new tab or dismiss it; the fixture dashboard stands in for a dev server page.",
 			seed: () => {
 				openUrlPreviewPane(
 					`${location.origin}/ctl/sessions/story/download?path=fixtures%2Fembeds%2Fdashboard.html&inline=1`,

@@ -112,18 +112,27 @@ describe("split pane store", () => {
 		expect(sp.urlPreviewPane()).toBeNull();
 	});
 
-	test("URL preview labels omit the scheme and keep the path and query", async () => {
-		const sp = await fresh();
-		expect(sp.urlPreviewLabel("http://localhost:3000/")).toBe("localhost:3000");
-		expect(sp.urlPreviewLabel("https://example.com/app?dev=1")).toBe("example.com/app?dev=1");
-	});
-
-	test("the URL preview iframe stays sandboxed without same-origin or top navigation", async () => {
+	test("URL preview sandbox keeps module scripts working cross-origin without top navigation", async () => {
 		const sp = await fresh();
 		expect(sp.URL_PREVIEW_SANDBOX).toContain("allow-scripts");
-		expect(sp.URL_PREVIEW_SANDBOX).not.toContain("allow-same-origin");
+		expect(sp.URL_PREVIEW_SANDBOX).toContain("allow-same-origin");
 		expect(sp.URL_PREVIEW_SANDBOX).not.toContain("allow-top-navigation");
 		expect(sp.URL_PREVIEW_SANDBOX).not.toContain("allow-popups");
+		expect(sp.URL_PREVIEW_SANDBOX_SAME_ORIGIN).toBe("allow-scripts");
+	});
+
+	test("same-origin previews stay opaque while cross-origin previews keep their own origin", async () => {
+		const sp = await fresh();
+		setBrowserGlobal("location", {
+			origin: "http://localhost:4713",
+			pathname: "/",
+			search: "",
+			hash: "",
+		} as Location);
+		expect(sp.urlPreviewSandbox("http://localhost:26473/app?dev=1#hash")).toBe(
+			"allow-scripts allow-same-origin",
+		);
+		expect(sp.urlPreviewSandbox("http://localhost:4713/preview")).toBe("allow-scripts");
 	});
 
 	test("resetSplitPanes clears the URL preview too", async () => {
