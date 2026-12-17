@@ -33,6 +33,7 @@ const OTHER_SHORTCUTS: Array<[string, string]> = [
 	["Esc", "Abort the running turn"],
 	["Esc Esc", "Branch picker (empty prompt)"],
 	["Ctrl+O", "Expand all tool outputs"],
+	["Ctrl+click session", "Open it in a split pane beside the current session (Cmd+click on macOS)"],
 	["Ctrl+,", "Open Settings"],
 	["Ctrl+K", "Command palette"],
 	["Alt+A", "Open activities"],

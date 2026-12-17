@@ -26,8 +26,16 @@ import {
 	state,
 } from "../../state";
 import { openCommandPalette } from "../../store/palette";
+import { isSplitPane, requestCloseSplitPane } from "../../store/split-pane";
 import { KebabMenu } from "../ui/KebabMenu";
-import { PaletteIcon, PanelLeftIcon, PaperclipIcon, SearchIcon, SettingsIcon } from "../ui/icons";
+import {
+	PaletteIcon,
+	PanelLeftIcon,
+	PaperclipIcon,
+	SearchIcon,
+	SettingsIcon,
+	XIcon,
+} from "../ui/icons";
 
 /** One header action, shown as an icon button on wide screens and a menu row on phones. */
 interface HeaderAction {
@@ -88,7 +96,22 @@ export const MainHeader: Component<{
 	});
 	return (
 		<header class="main-header">
-			<Show when={!(state.view === "chat" ? state.sidebarVisible : state.txSidebarVisible)}>
+			<Show when={isSplitPane}>
+				<button
+					type="button"
+					class="main-header-btn"
+					onClick={() => requestCloseSplitPane()}
+					title="Close split pane"
+					aria-label="Close split pane"
+				>
+					<XIcon />
+				</button>
+			</Show>
+			<Show
+				when={
+					!isSplitPane && !(state.view === "chat" ? state.sidebarVisible : state.txSidebarVisible)
+				}
+			>
 				<button
 					type="button"
 					class="main-header-btn"

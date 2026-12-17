@@ -7,6 +7,8 @@ import type { WorkspaceSessionItem } from "../../../fleet-ui/workspace-sessions"
 import { closeDrawers, state } from "../../../state";
 import { switchToSession } from "../../../store/roster";
 import { formatRelativeSessionAge } from "../../../store/session-list";
+import { isInSplitPane, isSplitClick } from "../../../store/split-pane";
+import { openSplitPane } from "../../../store/split-view";
 import { pushToast } from "../../../store/toasts";
 import { isUserStopped } from "../../../store/user-stopped";
 import {
@@ -108,7 +110,7 @@ export const WorkspaceSessionRow: Component<{
 	});
 	const stopArm = useConfirmArm();
 
-	const open = () => {
+	const open = (event?: MouseEvent | KeyboardEvent) => {
 		const item = props.item;
 		if (item.kind === "starting" || activating()) return;
 		if (!state.connected) {
@@ -117,6 +119,12 @@ export const WorkspaceSessionRow: Component<{
 		}
 		const row = live();
 		if (row !== undefined) {
+			// Ctrl+click (Cmd+click on macOS) opens the session in a split pane
+			// instead of switching the main pane.
+			if (isSplitClick(event)) {
+				openSplitPane(row.workspaceId);
+				return;
+			}
 			closeDrawers();
 			void switchToSession(row.workspaceId);
 			return;
@@ -146,12 +154,15 @@ export const WorkspaceSessionRow: Component<{
 				active: selected() || activating() || starting(),
 				"workspace-session-row--live": live() !== undefined,
 				"workspace-session-row--ready": live()?.status === "ready",
+				"workspace-session-row--split": live() !== undefined && isInSplitPane(live()!.workspaceId),
 			}}
 			title={
 				starting()
 					? "Starting a new session"
 					: live() !== undefined
-						? title().text
+						? isInSplitPane(live()!.workspaceId)
+							? `${title().text}\nopen in a split pane`
+							: title().text
 						: `${title().text}\n${modified()}`
 			}
 		>

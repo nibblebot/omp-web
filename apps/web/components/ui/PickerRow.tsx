@@ -38,7 +38,7 @@ interface PickerRowProps {
 export interface ClickableRowProps {
 	role: "button" | undefined;
 	tabindex: 0 | -1;
-	onClick: (() => void) | undefined;
+	onClick: ((event: MouseEvent) => void) | undefined;
 	onKeyDown: (e: KeyboardEvent) => void;
 }
 
@@ -52,17 +52,20 @@ export interface ClickableRowProps {
  * semantics. `enabled` gates click, role, and tab order (a non-clickable
  * row stays out of the tab sequence but keeps its child controls).
  */
-export function useClickableRow(onActivate: () => void, enabled = true): ClickableRowProps {
+export function useClickableRow(
+	onActivate: (event: MouseEvent | KeyboardEvent) => void,
+	enabled = true,
+): ClickableRowProps {
 	return {
 		role: enabled ? "button" : undefined,
 		tabindex: enabled ? 0 : -1,
-		onClick: enabled ? onActivate : undefined,
+		onClick: enabled ? (event) => onActivate(event) : undefined,
 		onKeyDown: (e: KeyboardEvent) => {
 			// Only the row itself (not a nested control) activates.
 			if (!enabled || e.target !== e.currentTarget) return;
 			if (e.key === "Enter" || e.key === " ") {
 				e.preventDefault();
-				onActivate();
+				onActivate(e);
 			}
 		},
 	};

@@ -64,6 +64,7 @@ import {
 import { isLoopbackHostname } from "#lib/runtime/browser-guard";
 import { featurePreferences } from "./features/preferences";
 import { clearUnread, markUnread, pruneUnread } from "./fleet-ui/unread";
+import { isInSplitPane, isSplitPane } from "./store/split-pane";
 import type { UsageLike } from "./usage/usage";
 import { createHistoryBuilder } from "./chat/history-items";
 import { createWireRefTable, type WireRefTable } from "./chat/wire-refs";
@@ -747,11 +748,14 @@ export const [state, setState] = createStore({
 	// "analysis" (transcript sidebar + historical transcripts browser).
 	// Persisted in omp.view with silent migration; a boot-time #/s/<file> hash
 	// deep-links into Analysis (initialView above).
-	view: initialView(
-		typeof localStorage !== "undefined" ? localStorage.getItem(VIEW_KEY) : null,
-		typeof location !== "undefined" ? location.hash : "",
-		featurePreferences().analysis,
-	),
+	// A split pane iframe is a single transcript pane: it always boots into Chat.
+	view: isSplitPane
+		? "chat"
+		: initialView(
+				typeof localStorage !== "undefined" ? localStorage.getItem(VIEW_KEY) : null,
+				typeof location !== "undefined" ? location.hash : "",
+				featurePreferences().analysis,
+			),
 	// Phase 6: in-flight OAuth login prompts (unicast frames).
 	loginUrl: null as { url: string; launchUrl?: string; instructions?: string } | null,
 	loginCodeRequest: null as LoginPrompt | null,
@@ -2020,8 +2024,11 @@ export function connect(): void {
 					blocked: frame.blocked,
 				});
 				// The attached session never notifies or latches unread (its live
-				// signals are on-screen anyway).
+				// signals are on-screen anyway). A split pane has no sidebar and its
+				// host suppresses fleet-wide notifications too; a session shown in a
+				// host split pane is on-screen as well.
 				if (frame.workspaceId === state.currentWorkspaceId) break;
+				if (isSplitPane || isInSplitPane(frame.workspaceId)) break;
 				// Unread-on-completion: a detached turn's END is observable in
 				// realtime (in_progress → idle while unfocused). The precedence in
 				// session-activity hides an unread latch while the session still

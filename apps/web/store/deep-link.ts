@@ -28,6 +28,7 @@ import {
 import { pushToast } from "./toasts";
 import { watchAttachment } from "./transport";
 import { isUserStopped } from "./user-stopped";
+import { isSplitPane } from "./split-pane";
 
 /** Route restores in flight. While any runs, the attached session does not write the hash: the restore owns it. */
 let restoring = 0;
@@ -39,7 +40,8 @@ export const LAST_ROUTE_KEY = "omp.lastRoute";
 
 /** Remember the attached workspace/session for a launch with no hash (the installed app's `start_url`). Docks live in their own layout store. */
 function rememberRoute(route: Route): void {
-	if (typeof localStorage === "undefined") return;
+	// A split pane iframe shares the host's localStorage: never overwrite the host's last route.
+	if (isSplitPane || typeof localStorage === "undefined") return;
 	try {
 		if (route.kind === "workspace") {
 			localStorage.setItem(LAST_ROUTE_KEY, JSON.stringify({ workspaceId: route.workspaceId }));
@@ -81,6 +83,11 @@ function writeRoute(route: Route, mode: "push" | "replace", dockDepth = 0): void
 	rememberRoute(route);
 	if (typeof history === "undefined" || typeof location === "undefined") return;
 	const url = location.pathname + location.search + formatRoute(route);
+	// A split pane iframe shares the top-level history: rewrite its own entry in place, never push.
+	if (isSplitPane) {
+		history.replaceState(null, "", url);
+		return;
+	}
 	atBaseEntry(() => {
 		if (mode === "push") history.pushState(routeEntryState(dockDepth), "", url);
 		else {
@@ -246,7 +253,8 @@ export function restoreInitialRoute(): void {
 	if (initialRouteDone) return;
 	initialRouteDone = true;
 	if (location.hash === "" || location.hash === "#") {
-		restoreLastRoute();
+		// A pane always carries its workspace route; never fall back to the host's last route.
+		if (!isSplitPane) restoreLastRoute();
 		return;
 	}
 	void restoreRoute(parseRoute(location.hash));

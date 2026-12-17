@@ -9,6 +9,8 @@ import { PromptBox, QueueBar, SessionConfigBar, SessionTitle, Transcript } from 
 import { FleetSidebar } from "./components/fleet";
 import { ActivityBar } from "./components/activities/ActivityBar";
 import { ModalHost } from "./ModalHost";
+import { SplitPanes } from "./components/split/SplitPanes";
+import { isSplitPane } from "./store/split-pane";
 import { openActivities, reconcileMissingActivities } from "./store/activities";
 import { isActivitiesShortcut, pruneDockLayoutsToRoster } from "./store/dock";
 import {
@@ -21,6 +23,7 @@ import {
 	initAuth,
 	isSwitching,
 	isUserStopped,
+	resyncTheme,
 	setState,
 	setView,
 	state,
@@ -47,7 +50,9 @@ applyDisplayAttributes();
  */
 const ChatMode: Component = () => (
 	<>
-		<FleetSidebar />
+		<Show when={!isSplitPane}>
+			<FleetSidebar />
+		</Show>
 		{/* No live session (stopped/removed session, or none picked yet): the
 		    empty pane replaces the chat column. A switch in flight (or failed)
 		    and a vanished session's fade-out keep the chat column, which shows
@@ -82,6 +87,7 @@ const ChatMode: Component = () => (
 				</main>
 			</div>
 		</Show>
+		<SplitPanes />
 		<DockHost />
 	</>
 );
@@ -134,7 +140,14 @@ export const App: Component<{ booted?: boolean }> = (props) => {
 		window.addEventListener("hashchange", onHashChange);
 		onCleanup(() => window.removeEventListener("hashchange", onHashChange));
 		// Android Back closes the topmost popover, dialog or drawer before it navigates (popstate runs before hashchange).
-		onCleanup(installOverlayHistory());
+		// A split pane iframe shares the top-level history, so it never pushes sentinel entries.
+		if (!isSplitPane) onCleanup(installOverlayHistory());
+		// A split pane follows theme/font changes made in the host or another pane.
+		if (isSplitPane) {
+			const followTheme = () => resyncTheme();
+			window.addEventListener("storage", followTheme);
+			onCleanup(() => window.removeEventListener("storage", followTheme));
+		}
 		// Resume (foreground, bfcache, network back) redials the socket at once; offline holds the dials.
 		onCleanup(installLifecycle());
 		onCleanup(trackViewportHeight());

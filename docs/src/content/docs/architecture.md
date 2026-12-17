@@ -12,6 +12,8 @@ There are two protocol hops, versioned separately:
 | Browser to fleet | One WebSocket, `GET /ws`: frames down, commands up, acks and nacks | `OMP_PROTO` 6 | `lib/wire/browser-socket.ts`, `lib/wire/protocol.ts` |
 | Fleet to session (the callback pair) | One WebSocket, `GET /callback/ws`, dialed by the session; `POST /callback/bulk/<id>` for large transfers | `OMP_CALLBACK_PROTO` 2 | `lib/wire/callback-protocol.ts` |
 
+A split view pane (opened with Ctrl+click or Cmd+click on a sidebar session, up to three transcripts side by side above 1024px) is a same-origin iframe of the browser UI in pane mode (`?split-pane=1#/w/<workspaceId>`). It is its own document with its own `client` id, browser WebSocket and single-session store; the host window owns the pane list, the sidebar split markers and notifications, and each pane posts its close request to the host. A pane never pushes browser-history entries, remembers the last route, registers the service worker or posts notifications.
+
 ## Components
 
 ```mermaid
