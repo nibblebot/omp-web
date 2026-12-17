@@ -952,10 +952,10 @@ describe("client debug ring (transport observability)", () => {
 
 			ws.serverClose(1006);
 			expect(state.connected).toBe(false);
-			// reconnectDelayMs(0): uniform in [MIN/2, MIN] (RECONNECT_BACKOFF_MIN_MS = 1000).
+			// A loopback page's ceiling is LOOPBACK_RECONNECT_BACKOFF_MAX_MS (500): uniform in [250, 500].
 			const delay = state.reconnectDelay;
-			expect(delay).toBeGreaterThanOrEqual(500);
-			expect(delay).toBeLessThanOrEqual(1000);
+			expect(delay).toBeGreaterThanOrEqual(250);
+			expect(delay).toBeLessThanOrEqual(500);
 			const messages = state.debugLog.map((e) => e.message).join("\n");
 			expect(messages).toContain("stream closed");
 			expect(messages).toContain(`connection lost, retrying in ${delay}ms`);

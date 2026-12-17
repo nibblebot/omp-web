@@ -57,6 +57,11 @@ import {
 	parseServerMessage,
 	reconnectDelayMs,
 } from "#lib/wire/browser-socket";
+import {
+	LOOPBACK_RECONNECT_BACKOFF_MAX_MS,
+	RECONNECT_BACKOFF_MAX_MS,
+} from "#lib/wire/callback-protocol";
+import { isLoopbackHostname } from "#lib/runtime/browser-guard";
 import { featurePreferences } from "./features/preferences";
 import { clearUnread, markUnread, pruneUnread } from "./fleet-ui/unread";
 import type { UsageLike } from "./usage/usage";
@@ -1196,9 +1201,12 @@ function dialSocket(url: string): WebSocket | null {
 	}
 }
 
-/** Dial again after the jittered backoff delay. */
+/** Dial again after the jittered backoff delay; a loopback server is redialed within a second, so a restarted local fleet reaches an open page at once. */
 function scheduleReconnect(): void {
-	const delay = reconnectDelayMs(reconnectAttempt++);
+	const maxMs = isLoopbackHostname(location.hostname)
+		? LOOPBACK_RECONNECT_BACKOFF_MAX_MS
+		: RECONNECT_BACKOFF_MAX_MS;
+	const delay = reconnectDelayMs(reconnectAttempt++, Math.random, maxMs);
 	setState("reconnectDelay", delay);
 	pushDebug("warn", "transport", `connection lost, retrying in ${delay}ms`);
 	reconnectTimer = setTimeout(() => {

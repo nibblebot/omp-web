@@ -159,7 +159,11 @@ export function installTransportStubs(): void {
 	FakeWebSocket.instances.length = 0;
 	FakeWebSocket.autoAck = true;
 	FakeWebSocket.reply = null;
-	setBrowserGlobal("location", { search: "", origin: "http://localhost" } as Location);
+	setBrowserGlobal("location", {
+		search: "",
+		origin: "http://localhost",
+		hostname: "localhost",
+	} as Location);
 	setBrowserGlobal("window", {
 		setTimeout: (fn: () => void, ms?: number) => setTimeout(fn, ms),
 	} as unknown as Window & typeof globalThis);

@@ -225,6 +225,11 @@ describe("resume after a drop", () => {
 describe("reconnect ladder", () => {
 	test("the delay grows over failed dials and resets once a socket delivers its first message", () => {
 		vi.useFakeTimers();
+		setBrowserGlobal("location", {
+			search: "",
+			origin: "https://fleet.example",
+			hostname: "fleet.example",
+		} as Location);
 		let ws = openSocket();
 		ws.serverClose(1006);
 		const first = state.reconnectDelay;
@@ -242,6 +247,17 @@ describe("reconnect ladder", () => {
 		ws.ping(); // first message: the attempt count resets
 		ws.serverClose(1006);
 		expect(state.reconnectDelay).toBeLessThanOrEqual(1000);
+	});
+
+	test("a loopback page redials within half a second however many dials failed", () => {
+		vi.useFakeTimers();
+		let ws = openSocket();
+		for (let i = 0; i < 8; i++) {
+			ws.serverClose(1006);
+			expect(state.reconnectDelay).toBeLessThanOrEqual(500);
+			vi.advanceTimersByTime(state.reconnectDelay);
+			ws = current();
+		}
 	});
 
 	test("a malformed server message closes 4400 and reconnects with backoff", () => {

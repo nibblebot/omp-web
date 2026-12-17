@@ -259,6 +259,13 @@ export const WAKE_TIMEOUT_MS = 60_000;
 /** Reconnect backoff ramp, jittered (1 s → 30 s). */
 export const RECONNECT_BACKOFF_MIN_MS = 1_000;
 export const RECONNECT_BACKOFF_MAX_MS = 30_000;
+/**
+ * Backoff ceiling for a loopback peer (500 ms). A loopback dial while the peer
+ * is down is refused at once and costs nothing, while the 30 s ramp a fleet
+ * outage grows would keep sessions and open pages away from a restarted fleet
+ * for up to 45 s.
+ */
+export const LOOPBACK_RECONNECT_BACKOFF_MAX_MS = 500;
 /** Bulk transfer cap for POST /callback/bulk/<correlationId> (64 MiB). */
 export const BULK_MAX_BYTES = 64 * 1024 * 1024;
 /** Callback enrollment credential width (256-bit, hashed fleet-side). */

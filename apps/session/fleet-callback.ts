@@ -12,6 +12,7 @@ import {
 	CONNECTION_MAX_BYTES,
 	ENVELOPE_MAX_BYTES,
 	HEARTBEAT_INTERVAL_MS,
+	LOOPBACK_RECONNECT_BACKOFF_MAX_MS,
 	OMP_CALLBACK_PROTO,
 	PAIR_CREDIT_WINDOW_BYTES,
 	PAIR_READY_TIMEOUT_MS,
@@ -75,7 +76,9 @@ import { isLoopbackHost } from "#lib/platform/hosts";
  *     within the pair-ready timeout. The backlog is held until then.
  *   - A socket close or error, a refusal close, 30 s without an inbound
  *     envelope, or an outbound backlog that never drains within the silence
- *     deadline replaces the pair after jittered 1 s to 30 s backoff.
+ *     deadline replaces the pair after jittered 1 s to 30 s backoff (capped
+ *     at LOOPBACK_RECONNECT_BACKOFF_MAX_MS for a loopback fleet, so a
+ *     restarted local fleet sees its sessions again within a second).
  *   - The fleet emits 15 s `heartbeat` envelopes (streamId "transport"); the
  *     session mirrors 15 s heartbeats (streamId "control") while idle. Liveness
  *     is this envelope deadline, never WebSocket ping/pong.
@@ -484,7 +487,11 @@ export class FleetCallback {
 		this.#readyTimeoutMs = options.readyTimeoutMs ?? PAIR_READY_TIMEOUT_MS;
 		this.#bulkTimeoutMs = options.bulkTimeoutMs ?? WAKE_TIMEOUT_MS;
 		this.#backoffMinMs = options.backoffMinMs ?? RECONNECT_BACKOFF_MIN_MS;
-		this.#backoffMaxMs = options.backoffMaxMs ?? RECONNECT_BACKOFF_MAX_MS;
+		this.#backoffMaxMs =
+			options.backoffMaxMs ??
+			(isLoopbackHost(url.hostname.replace(/^\[|\]$/g, ""))
+				? LOOPBACK_RECONNECT_BACKOFF_MAX_MS
+				: RECONNECT_BACKOFF_MAX_MS);
 		this.#connectionBufferBytes = options.connectionBufferBytes ?? CONNECTION_MAX_BYTES;
 		this.#streamBufferBytes = options.streamBufferBytes ?? STREAM_MAX_BYTES;
 		this.#maxEnvelopeBytes = options.maxEnvelopeBytes ?? ENVELOPE_MAX_BYTES;

@@ -368,13 +368,15 @@ export function browserCloseFromCode(
 /**
  * Jittered reconnect delay for the `attempt`th consecutive failed dial
  * (0-based): exponential from RECONNECT_BACKOFF_MIN_MS, capped at
- * RECONNECT_BACKOFF_MAX_MS, uniform in [delay/2, delay]. Clients reset the
- * attempt count once a socket delivers its first message.
+ * `maxMs` (RECONNECT_BACKOFF_MAX_MS; LOOPBACK_RECONNECT_BACKOFF_MAX_MS for a
+ * loopback server), uniform in [delay/2, delay]. Clients reset the attempt
+ * count once a socket delivers its first message.
  */
-export function reconnectDelayMs(attempt: number, random: () => number = Math.random): number {
-	const ceiling = Math.min(
-		RECONNECT_BACKOFF_MAX_MS,
-		RECONNECT_BACKOFF_MIN_MS * 2 ** Math.max(0, attempt),
-	);
+export function reconnectDelayMs(
+	attempt: number,
+	random: () => number = Math.random,
+	maxMs: number = RECONNECT_BACKOFF_MAX_MS,
+): number {
+	const ceiling = Math.min(maxMs, RECONNECT_BACKOFF_MIN_MS * 2 ** Math.max(0, attempt));
 	return Math.round(ceiling / 2 + random() * (ceiling / 2));
 }
