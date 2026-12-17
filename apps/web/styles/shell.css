@@ -215,26 +215,26 @@
 /* Compact header: the goal badge narrows before the title gives up any more
    room. */
 @media (max-width: 767px) {
-	.main-header {
+	:where(:root:not([data-split-pane])) .main-header {
 		gap: var(--space-2);
 		padding-left: var(--space-4);
 	}
-	.main-header .goal-badge {
+	:where(:root:not([data-split-pane])) .main-header .goal-badge {
 		max-width: 9rem;
 	}
 	/* The objective would be clipped to nothing and squeeze the title; the
 	   full text stays in the badge's title tooltip and the goal dialog. */
-	.main-header .goal-badge-objective,
-	.main-header .goal-badge-budget {
+	:where(:root:not([data-split-pane])) .main-header .goal-badge-objective,
+	:where(:root:not([data-split-pane])) .main-header .goal-badge-budget {
 		display: none;
 	}
-	.main-header-btn {
+	:where(:root:not([data-split-pane])) .main-header-btn {
 		min-width: 44px;
 		min-height: 44px;
 	}
 	/* Project and workspace crumbs have no room here (they ellipsised to "o… / feat/…")
 	   and no tooltip on touch; the sidebar carries them. The session name takes the slot. */
-	.session-crumbs {
+	:where(:root:not([data-split-pane])) .session-crumbs {
 		display: none;
 	}
 }
@@ -243,42 +243,48 @@
    session name to a sliver. The empty ::before forces that break and is a zero-height line
    when there are no badges (align-content centers the first row in the 56px header). */
 @media (max-width: 479px) {
-	.main-header {
+	:where(:root:not([data-split-pane])) .main-header {
 		flex-wrap: wrap;
 		align-content: center;
 		/* No line gap: the break line below is empty when there are no badges. */
 		row-gap: 0;
 	}
-	.main-header-title {
+	:where(:root:not([data-split-pane])) .main-header-title {
 		flex: 1 1 0;
 	}
-	.main-header-end::before {
+	:where(:root:not([data-split-pane])) .main-header-end::before {
 		content: "";
 		order: 1;
 		flex: 0 0 100%;
 		height: 0;
 	}
-	.main-header-end > :is(.goal-badge, .live-share-badge) {
+	:where(:root:not([data-split-pane])) .main-header-end > :is(.goal-badge, .live-share-badge) {
 		order: 2;
 		margin-bottom: var(--space-2);
 	}
-	.main-header-actions {
+	:where(:root:not([data-split-pane])) .main-header-actions {
 		display: none;
 	}
-	.main-header-more {
+	:where(:root:not([data-split-pane])) .main-header-more {
 		display: block;
 	}
 }
 @media (max-width: 359px) {
-	.main-header .goal-badge {
+	:where(:root:not([data-split-pane])) .main-header .goal-badge {
 		display: none;
 	}
 }
 
 /* Touch: 44px targets for every header control. */
-@media (pointer: coarse), (max-width: 767px) {
+@media (pointer: coarse) {
 	/* The 44px title is a block: center its single line instead of top-aligning it. */
 	.main-header .session-name {
+		padding-block: 0;
+		line-height: 44px;
+	}
+}
+@media (max-width: 767px) {
+	:where(:root:not([data-split-pane])) .main-header .session-name {
 		padding-block: 0;
 		line-height: 44px;
 	}

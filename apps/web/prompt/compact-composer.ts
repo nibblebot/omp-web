@@ -1,11 +1,15 @@
 import { createSignal } from "solid-js";
+import { isSplitPane } from "../store/split-pane";
 
 /**
  * Phone width: the composer is one row (the text box and its Send/Stop buttons), and
  * Attach files and the activity buttons move into the header's More actions menu
  * (MainHeader). Matches the header's fold point; prompt.css and shell.css mirror it.
+ * A split pane follows the host window's breakpoint (panes render only at desktop
+ * widths), never its own narrow iframe width.
  */
-const media = typeof matchMedia === "function" ? matchMedia("(max-width: 479px)") : null;
+const media =
+	!isSplitPane && typeof matchMedia === "function" ? matchMedia("(max-width: 479px)") : null;
 const [compactComposer, setCompactComposer] = createSignal(media?.matches ?? false);
 media?.addEventListener?.("change", (e) => setCompactComposer(e.matches));
 

@@ -40,27 +40,27 @@
 /* Narrow column: one row (badges, model, thinking, ctx, cost). Tokens and the
    spacer drop here; the cost stays and the ctx segment opens the stats modal. */
 @media (max-width: 767px) {
-	.session-bar {
+	:where(:root:not([data-split-pane])) .session-bar {
 		flex-wrap: nowrap;
 		gap: var(--space-2);
 	}
-	.session-bar .status-spacer,
-	.session-bar .stats-tokens,
-	.session-bar .context-prefix {
+	:where(:root:not([data-split-pane])) .session-bar .status-spacer,
+	:where(:root:not([data-split-pane])) .session-bar .stats-tokens,
+	:where(:root:not([data-split-pane])) .session-bar .context-prefix {
 		display: none;
 	}
-	.model-segment {
+	:where(:root:not([data-split-pane])) .model-segment {
 		flex: 1 1 0;
 	}
 	/* The preset name is user-chosen text: shrink and ellipsize rather than spill into the thinking chip. */
-	.preset-segment {
+	:where(:root:not([data-split-pane])) .preset-segment {
 		flex: 0 1 auto;
 		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
-	.session-bar > .thinking-segment,
-	.session-bar > .stats-segment {
+	:where(:root:not([data-split-pane])) .session-bar > .thinking-segment,
+	:where(:root:not([data-split-pane])) .session-bar > .stats-segment {
 		flex: none;
 	}
 }
@@ -171,8 +171,13 @@
 	padding: var(--space-3) var(--space-4);
 	color: var(--muted-2);
 }
-@media (max-width: 767px), (pointer: coarse) {
+@media (pointer: coarse) {
 	.status-menu-item {
+		min-height: 44px;
+	}
+}
+@media (max-width: 767px) {
+	:where(:root:not([data-split-pane])) .status-menu-item {
 		min-height: 44px;
 	}
 }
@@ -218,7 +223,7 @@
 }
 /* Narrow column: the icon carries the state (its aria-label names it); the word drops with "ctx". */
 @media (max-width: 767px) {
-	.session-bar .cache-label {
+	:where(:root:not([data-split-pane])) .session-bar .cache-label {
 		display: none;
 	}
 }
@@ -356,7 +361,7 @@
 }
 /* Compact viewports: every width preset is full width. */
 @media (max-width: 767px) {
-	.app-main {
+	:where(:root:not([data-split-pane])) .app-main {
 		max-width: none;
 	}
 }

@@ -39,6 +39,8 @@
 				// A stored theme the cached CSS lacks (deleted file) renders the default.
 				if (css && css.indexOf(selector(id)) === -1) id = DEFAULT_ID;
 				var root = document.documentElement;
+				// Split pane documents follow the host window's desktop breakpoint.
+				if (new URLSearchParams(location.search).has("split-pane")) root.dataset.splitPane = "";
 				root.dataset.scheme = scheme;
 				root.dataset.themeVariant = id + "/" + scheme;
 				var bg = get("bg");

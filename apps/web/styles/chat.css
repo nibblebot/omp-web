@@ -622,7 +622,7 @@ pre {
 /* Phones fit ~37 monospace columns: wrap code blocks instead of hiding the rest behind a
    sideways drag (touch scrollbars are overlays, so nothing hints more is there). */
 @media (max-width: 767px) {
-	.md pre {
+	:where(:root:not([data-split-pane])) .md pre {
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
 	}
@@ -960,7 +960,7 @@ pre {
 }
 /* Touch (any coarse pointer, or a narrow window): 44px hit areas. The tool-run
    summary keeps its visual row height by cancelling the row's vertical padding. */
-@media (pointer: coarse), (max-width: 767px) {
+@media (pointer: coarse) {
 	.img-thumb,
 	.advisor-summary,
 	.code-copy-btn {
@@ -972,6 +972,24 @@ pre {
 		margin-block: calc(var(--space-2) * -1);
 	}
 	.msg-user-fold-toggle {
+		display: inline-flex;
+		align-items: center;
+		min-height: 44px;
+		margin-top: 0;
+	}
+}
+@media (max-width: 767px) {
+	:where(:root:not([data-split-pane])) .img-thumb,
+	:where(:root:not([data-split-pane])) .advisor-summary,
+	:where(:root:not([data-split-pane])) .code-copy-btn {
+		min-width: 44px;
+		min-height: 44px;
+	}
+	:where(:root:not([data-split-pane])) .run-row-summary {
+		min-height: 44px;
+		margin-block: calc(var(--space-2) * -1);
+	}
+	:where(:root:not([data-split-pane])) .msg-user-fold-toggle {
 		display: inline-flex;
 		align-items: center;
 		min-height: 44px;
@@ -1027,7 +1045,7 @@ pre {
 }
 /* Narrow windows give the toolbar 44px targets (base.css). */
 @media (max-width: 767px) {
-	.msg-user:has(.msg-action-btn) {
+	:where(:root:not([data-split-pane])) .msg-user:has(.msg-action-btn) {
 		min-width: min(100%, 16.5rem);
 	}
 }
@@ -1379,8 +1397,16 @@ pre.terminal.job-notify-lines {
 .job-notify-note[data-tone="warning"] {
 	color: var(--warning);
 }
-@media (pointer: coarse), (max-width: 767px) {
+@media (pointer: coarse) {
 	.job-notify-jump {
+		align-items: center;
+		justify-content: center;
+		min-width: 44px;
+		min-height: 44px;
+	}
+}
+@media (max-width: 767px) {
+	:where(:root:not([data-split-pane])) .job-notify-jump {
 		align-items: center;
 		justify-content: center;
 		min-width: 44px;
@@ -1611,8 +1637,13 @@ summary.wire-ref-chip:hover {
 	border-top: 1px solid var(--border);
 	font-size: var(--fs-micro);
 }
-@media (pointer: coarse), (max-width: 767px) {
+@media (pointer: coarse) {
 	.wire-ref-chip {
+		min-height: 32px;
+	}
+}
+@media (max-width: 767px) {
+	:where(:root:not([data-split-pane])) .wire-ref-chip {
 		min-height: 32px;
 	}
 }

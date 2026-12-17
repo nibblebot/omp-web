@@ -33,6 +33,13 @@ const SPLIT_PANES_KEY = "omp.splitPanes";
 export const isSplitPane: boolean =
 	typeof location !== "undefined" && new URLSearchParams(location.search).has(SPLIT_PANE_PARAM);
 
+// Pane documents follow the host's desktop breakpoint, not the iframe's own
+// width (see styles rule `:root:not([data-split-pane])`): mark the root before
+// the app renders so width-based responsive rules stay off in a pane.
+if (isSplitPane && typeof document !== "undefined") {
+	document.documentElement.dataset.splitPane = "";
+}
+
 /** One open split pane: its stable id and the session it currently shows. */
 export interface SplitPane {
 	id: string;

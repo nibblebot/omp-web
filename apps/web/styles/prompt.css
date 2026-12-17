@@ -627,13 +627,24 @@ button.stop {
 	}
 }
 
-/* Narrow window or any coarse pointer: composer textarea and buttons reach 44px. */
-@media (pointer: coarse), (max-width: 767px) {
+/* Coarse pointer leaves the controls reached; the width fold is for non-pane
+   documents, since split panes follow the host's desktop breakpoint. */
+@media (pointer: coarse) {
 	.prompt-box textarea {
 		min-height: 44px;
 	}
 	.prompt-attach,
 	.prompt-actions button {
+		min-width: 44px;
+		min-height: 44px;
+	}
+}
+@media (max-width: 767px) {
+	:where(:root:not([data-split-pane])) .prompt-box textarea {
+		min-height: 44px;
+	}
+	:where(:root:not([data-split-pane])) .prompt-attach,
+	:where(:root:not([data-split-pane])) .prompt-actions button {
 		min-width: 44px;
 		min-height: 44px;
 	}
@@ -684,17 +695,17 @@ button.queue-followup {
    attach picker offers the camera, history stays on Up). Wider touch screens keep all
    three beside the field. */
 @media (max-width: 479px) {
-	.prompt-editor-row > .prompt-attach {
+	:where(:root:not([data-split-pane])) .prompt-editor-row > .prompt-attach {
 		display: none;
 	}
 	/* The empty box stays one line however narrow the field gets: Chrome clips the
 	   placeholder rather than ellipsizing, so PromptComposer uses a short one here. */
-	.prompt-box textarea::placeholder {
+	:where(:root:not([data-split-pane])) .prompt-box textarea::placeholder {
 		white-space: nowrap;
 		overflow: hidden;
 	}
 	/* Holding Steer queues the message: no callout or selection on the long press. */
-	.prompt-actions .send {
+	:where(:root:not([data-split-pane])) .prompt-actions .send {
 		-webkit-touch-callout: none;
 		user-select: none;
 	}

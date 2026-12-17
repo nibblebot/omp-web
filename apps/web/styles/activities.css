@@ -577,7 +577,7 @@
 }
 
 /* Narrow or touch: section toggles, the Back strip and the search box reach 44px. */
-@media (max-width: 767px), (pointer: coarse) {
+@media (pointer: coarse) {
 	.activity-section-toggle,
 	.activity-detail-back,
 	.daemon-summary,
@@ -585,6 +585,18 @@
 		min-height: 44px;
 	}
 	.activity-search {
+		min-height: 44px;
+		font-size: max(1rem, 16px);
+	}
+}
+@media (max-width: 767px) {
+	:where(:root:not([data-split-pane])) .activity-section-toggle,
+	:where(:root:not([data-split-pane])) .activity-detail-back,
+	:where(:root:not([data-split-pane])) .daemon-summary,
+	:where(:root:not([data-split-pane])) .daemon-btn {
+		min-height: 44px;
+	}
+	:where(:root:not([data-split-pane])) .activity-search {
 		min-height: 44px;
 		font-size: max(1rem, 16px);
 	}
@@ -893,7 +905,7 @@
 	}
 }
 
-@media (max-width: 767px), (pointer: coarse) {
+@media (pointer: coarse) {
 	.activity-bar-button,
 	.activity-popover-popout,
 	.activity-popover-row,
@@ -901,6 +913,17 @@
 		min-height: 44px;
 	}
 	.activity-popover-popout {
+		min-width: 44px;
+	}
+}
+@media (max-width: 767px) {
+	:where(:root:not([data-split-pane])) .activity-bar-button,
+	:where(:root:not([data-split-pane])) .activity-popover-popout,
+	:where(:root:not([data-split-pane])) .activity-popover-row,
+	:where(:root:not([data-split-pane])) .activity-popover-more {
+		min-height: 44px;
+	}
+	:where(:root:not([data-split-pane])) .activity-popover-popout {
 		min-width: 44px;
 	}
 }

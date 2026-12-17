@@ -498,7 +498,7 @@ fieldset.ask-form-section {
 }
 
 /* Touch or narrow window: 44px targets and 16px text so a focused field never zooms the page. */
-@media (pointer: coarse), (max-width: 767px) {
+@media (pointer: coarse) {
 	.ask-form-input {
 		min-height: 44px;
 		font-size: max(1rem, 16px);
@@ -517,6 +517,29 @@ fieldset.ask-form-section {
 		align-items: center;
 	}
 	.ask-deck-pip {
+		width: 44px;
+		height: 44px;
+	}
+}
+@media (max-width: 767px) {
+	:where(:root:not([data-split-pane])) .ask-form-input {
+		min-height: 44px;
+		font-size: max(1rem, 16px);
+	}
+	:where(:root:not([data-split-pane])) .ask-form-textarea {
+		min-height: 88px;
+	}
+	:where(:root:not([data-split-pane])) .ask-form-note-toggle,
+	:where(:root:not([data-split-pane])) .ask-deck-button,
+	:where(:root:not([data-split-pane])) .ask-deck-note {
+		min-width: 44px;
+		min-height: 44px;
+	}
+	:where(:root:not([data-split-pane])) .ask-form-option {
+		min-height: 44px;
+		align-items: center;
+	}
+	:where(:root:not([data-split-pane])) .ask-deck-pip {
 		width: 44px;
 		height: 44px;
 	}
