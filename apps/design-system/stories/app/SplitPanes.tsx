@@ -1,5 +1,5 @@
 import type { Component } from "solid-js";
-import { SplitPanes } from "../../../web/components/split/SplitPanes";
+import { SplitPanes } from "../../../web/components/app/SplitPanes";
 import { addSplitPane } from "../../../web/store/split-pane";
 import { defineStory } from "../../registry";
 
@@ -26,7 +26,7 @@ const SplitStage: Component = () => (
 export default defineStory({
 	id: "app-split-panes",
 	title: "SplitPanes",
-	component: { file: "apps/web/components/split/SplitPanes.tsx", export: "SplitPanes" },
+	component: { file: "apps/web/components/app/SplitPanes.tsx", export: "SplitPanes" },
 	variants: [
 		{
 			name: "No panes",

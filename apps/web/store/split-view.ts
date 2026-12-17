@@ -6,6 +6,7 @@
  */
 import { closeDrawers, state } from "../state";
 import { switchToSession } from "./roster";
+import { clearUserStopped } from "./user-stopped";
 import {
 	addSplitPane,
 	isSplitPane,
@@ -25,6 +26,9 @@ export function openSplitPane(workspaceId: string): void {
 	}
 	// Already the main pane or already open in a pane: nothing to split.
 	if (workspaceId === state.currentWorkspaceId || splitPaneIds().includes(workspaceId)) return;
+	// Opening a user-stopped session wakes it, like a plain row click: the pane's
+	// route restore (or its retarget navigation) must not treat it as stopped.
+	clearUserStopped(workspaceId);
 	if (splitPaneIds().length >= MAX_SPLIT_PANES) {
 		retargetLastSplitPane(workspaceId);
 		return;

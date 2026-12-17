@@ -24,8 +24,6 @@
  * them (`unwindDockEntries`) instead of leaving entries that Back reopens.
  */
 
-import { isSplitPane } from "./split-pane";
-
 /** Marker keys in `history.state`. */
 interface EntryState {
 	/** 1-based depth of an overlay sentinel entry above the base entry. */
@@ -56,9 +54,7 @@ const traversals: Traversal[] = [];
 /** Callers waiting for every traversal to settle. */
 let waiters: (() => void)[] = [];
 
-// A split pane iframe shares the top-level history: it never pushes sentinel entries.
-const hasHistory = (): boolean =>
-	!isSplitPane && typeof history !== "undefined" && typeof location !== "undefined";
+const hasHistory = (): boolean => typeof history !== "undefined" && typeof location !== "undefined";
 
 function entryState(): EntryState {
 	const raw: unknown = history.state;

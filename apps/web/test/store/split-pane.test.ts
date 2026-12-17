@@ -42,6 +42,17 @@ describe("split pane store", () => {
 		expect(sp.splitPaneIds()).toEqual([]);
 	});
 
+	test("keeps a pane's id across in-pane navigation and closes by id", async () => {
+		const sp = await fresh();
+		sp.addSplitPane("a");
+		const id = sp.splitPanes()[0]!.id;
+		sp.setPaneWorkspace(id, "c");
+		expect(sp.splitPanes()).toEqual([{ id, workspaceId: "c" }]);
+		expect(sp.splitPaneIds()).toEqual(["c"]);
+		sp.closeSplitPaneById(id);
+		expect(sp.splitPanes()).toEqual([]);
+	});
+
 	test("classifies Ctrl/Cmd clicks only", async () => {
 		const sp = await fresh();
 		const click = (init: Partial<MouseEvent>) => ({ button: 0, ...init }) as MouseEvent;

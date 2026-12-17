@@ -5,9 +5,12 @@
  * construction, so a pane is its own document with its own browser socket and
  * attachment, while the host owns the pane list and the sidebar highlights.
  *
- * The store holds only the ordered workspace ids of the open panes; it is
- * session-scoped (sessionStorage) so a reload restores the split and a new tab
- * starts clean. The host writes it; a pane never does.
+ * A pane has a stable per-page id (the iframe's identity) and a workspaceId
+ * that may change: navigating inside the pane (palette, resume picker, session
+ * tree) or a host retarget reports the new workspace through `postPaneAttached`
+ * and `setPaneWorkspace`, so the iframe is never remounted for a session change.
+ * The list is session-scoped (sessionStorage) so a reload restores the split
+ * and a new tab starts clean. The host writes it; a pane never does.
  */
 import { createSignal } from "solid-js";
 
@@ -30,86 +33,149 @@ const SPLIT_PANES_KEY = "omp.splitPanes";
 export const isSplitPane: boolean =
 	typeof location !== "undefined" && new URLSearchParams(location.search).has(SPLIT_PANE_PARAM);
 
-function readStoredPanes(): string[] {
+/** One open split pane: its stable id and the session it currently shows. */
+export interface SplitPane {
+	id: string;
+	workspaceId: string;
+}
+
+let paneSeq = 0;
+const nextPaneId = (): string => `pane-${++paneSeq}`;
+
+function readStoredPanes(): SplitPane[] {
 	if (isSplitPane || typeof sessionStorage === "undefined") return [];
 	try {
 		const raw = sessionStorage.getItem(SPLIT_PANES_KEY);
 		if (raw === null) return [];
 		const parsed: unknown = JSON.parse(raw);
 		if (!Array.isArray(parsed)) return [];
-		const ids: string[] = [];
+		const panes: SplitPane[] = [];
+		const seen = new Set<string>();
 		for (const value of parsed) {
-			if (typeof value !== "string" || value === "" || ids.includes(value)) continue;
-			ids.push(value);
-			if (ids.length >= MAX_SPLIT_PANES) break;
+			if (typeof value !== "string" || value === "" || seen.has(value)) continue;
+			seen.add(value);
+			panes.push({ id: nextPaneId(), workspaceId: value });
+			if (panes.length >= MAX_SPLIT_PANES) break;
 		}
-		return ids;
+		return panes;
 	} catch {
 		return [];
 	}
 }
 
-const [splitPaneIds, setSplitPaneIds] = createSignal<string[]>(readStoredPanes());
+const [splitPanes, setSplitPanes] = createSignal<SplitPane[]>(readStoredPanes());
 
-function persist(ids: readonly string[]): void {
+/** The host's pane iframes (pane id -> iframe element), for sending an open request. */
+const paneFrames = new Map<string, HTMLIFrameElement>();
+
+function persist(panes: readonly SplitPane[]): void {
 	if (isSplitPane || typeof sessionStorage === "undefined") return;
 	try {
-		if (ids.length === 0) sessionStorage.removeItem(SPLIT_PANES_KEY);
-		else sessionStorage.setItem(SPLIT_PANES_KEY, JSON.stringify(ids));
+		if (panes.length === 0) sessionStorage.removeItem(SPLIT_PANES_KEY);
+		else sessionStorage.setItem(SPLIT_PANES_KEY, JSON.stringify(panes.map((p) => p.workspaceId)));
 	} catch {
 		// Storage full or blocked: the split still works for this page.
 	}
 }
 
-function commit(ids: string[]): void {
-	setSplitPaneIds(ids);
-	persist(ids);
+function commit(panes: SplitPane[]): void {
+	setSplitPanes(panes);
+	persist(panes);
 }
 
-export { splitPaneIds };
+export { splitPanes };
+
+/** The workspace ids shown in the host's split panes, in pane order. */
+export function splitPaneIds(): string[] {
+	return splitPanes().map((pane) => pane.workspaceId);
+}
 
 /** True when `workspaceId` is shown in one of the host's split panes. */
 export function isInSplitPane(workspaceId: string): boolean {
 	return splitPaneIds().includes(workspaceId);
 }
 
+/** Register the iframe of a pane so the host can ask it to navigate. */
+export function registerSplitPaneFrame(paneId: string, frame: HTMLIFrameElement | null): void {
+	if (frame === null) paneFrames.delete(paneId);
+	else paneFrames.set(paneId, frame);
+}
+
 /** Add a pane for `workspaceId`; false when full or already open. */
 export function addSplitPane(workspaceId: string): boolean {
-	const ids = splitPaneIds();
-	if (workspaceId === "" || ids.includes(workspaceId) || ids.length >= MAX_SPLIT_PANES)
+	const panes = splitPanes();
+	if (
+		workspaceId === "" ||
+		panes.some((pane) => pane.workspaceId === workspaceId) ||
+		panes.length >= MAX_SPLIT_PANES
+	)
 		return false;
-	commit([...ids, workspaceId]);
+	commit([...panes, { id: nextPaneId(), workspaceId }]);
 	return true;
 }
 
 /** Close the pane showing `workspaceId` (no-op when absent). */
 export function closeSplitPane(workspaceId: string): void {
-	const ids = splitPaneIds();
-	if (!ids.includes(workspaceId)) return;
-	commit(ids.filter((id) => id !== workspaceId));
+	const panes = splitPanes();
+	const pane = panes.find((p) => p.workspaceId === workspaceId);
+	if (pane !== undefined) closeSplitPaneById(pane.id);
+}
+
+/** Close one pane by its stable id (no-op when absent). */
+export function closeSplitPaneById(paneId: string): void {
+	const panes = splitPanes();
+	if (!panes.some((pane) => pane.id === paneId)) return;
+	paneFrames.delete(paneId);
+	commit(panes.filter((pane) => pane.id !== paneId));
+}
+
+/** Record the session a pane attached to after navigating inside it. */
+export function setPaneWorkspace(paneId: string, workspaceId: string): void {
+	const panes = splitPanes();
+	const index = panes.findIndex((pane) => pane.id === paneId);
+	if (index < 0 || panes[index]!.workspaceId === workspaceId) return;
+	const next = [...panes];
+	next[index] = { ...panes[index]!, workspaceId };
+	commit(next);
 }
 
 /**
  * Retarget the last pane to another session (the limit case): keeps the count
- * bounded and replaces the least recently opened pane instead of refusing.
+ * bounded and replaces the least recently opened pane instead of refusing. The
+ * pane navigates over `postMessage` (never by changing its `src`, which would
+ * reload the document).
  */
 export function retargetLastSplitPane(workspaceId: string): boolean {
-	const ids = splitPaneIds();
-	if (ids.length === 0 || workspaceId === "" || ids.includes(workspaceId)) return false;
-	commit([...ids.slice(0, -1), workspaceId]);
+	const panes = splitPanes();
+	if (
+		panes.length === 0 ||
+		workspaceId === "" ||
+		panes.some((pane) => pane.workspaceId === workspaceId)
+	)
+		return false;
+	const last = panes[panes.length - 1]!;
+	const next: SplitPane[] = [...panes.slice(0, -1), { ...last, workspaceId }];
+	commit(next);
+	paneFrames
+		.get(last.id)
+		?.contentWindow?.postMessage(
+			{ type: SPLIT_PANE_MESSAGE, event: "open", workspaceId },
+			location.origin,
+		);
 	return true;
 }
 
 /** Drop panes whose sessions are no longer in the roster. */
 export function pruneSplitPanes(knownWorkspaceIds: readonly string[]): void {
-	const ids = splitPaneIds();
-	const kept = ids.filter((id) => knownWorkspaceIds.includes(id));
-	if (kept.length === ids.length) return;
+	const panes = splitPanes();
+	const kept = panes.filter((pane) => knownWorkspaceIds.includes(pane.workspaceId));
+	if (kept.length === panes.length) return;
 	commit(kept);
 }
 
 /** Clear every pane and its stored copy (design system stories start fresh). */
 export function resetSplitPanes(): void {
+	paneFrames.clear();
 	commit([]);
 }
 
@@ -136,4 +202,13 @@ export function isSplitClick(event: MouseEvent | KeyboardEvent | undefined): boo
 export function requestCloseSplitPane(): void {
 	if (!isSplitPane || typeof window === "undefined") return;
 	window.parent?.postMessage({ type: SPLIT_PANE_MESSAGE, event: "close" }, location.origin);
+}
+
+/** Pane side: report the session this pane attached to after navigating or on first attach. */
+export function postPaneAttached(workspaceId: string): void {
+	if (!isSplitPane || typeof window === "undefined") return;
+	window.parent?.postMessage(
+		{ type: SPLIT_PANE_MESSAGE, event: "attached", workspaceId },
+		location.origin,
+	);
 }

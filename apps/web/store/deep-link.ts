@@ -83,9 +83,10 @@ function writeRoute(route: Route, mode: "push" | "replace", dockDepth = 0): void
 	rememberRoute(route);
 	if (typeof history === "undefined" || typeof location === "undefined") return;
 	const url = location.pathname + location.search + formatRoute(route);
-	// A split pane iframe shares the top-level history: rewrite its own entry in place, never push.
+	// A split pane iframe shares the top-level history: rewrite its own entry in
+	// place, never push (overlay sentinels above it still get popped and restored).
 	if (isSplitPane) {
-		history.replaceState(null, "", url);
+		atBaseEntry(() => history.replaceState(null, "", url));
 		return;
 	}
 	atBaseEntry(() => {

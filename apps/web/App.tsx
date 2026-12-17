@@ -9,8 +9,9 @@ import { PromptBox, QueueBar, SessionConfigBar, SessionTitle, Transcript } from 
 import { FleetSidebar } from "./components/fleet";
 import { ActivityBar } from "./components/activities/ActivityBar";
 import { ModalHost } from "./ModalHost";
-import { SplitPanes } from "./components/split/SplitPanes";
-import { isSplitPane } from "./store/split-pane";
+import { SplitPanes } from "./components/app/SplitPanes";
+import { postPaneAttached, SPLIT_PANE_MESSAGE, isSplitPane } from "./store/split-pane";
+import { switchToSession } from "./store/roster";
 import { openActivities, reconcileMissingActivities } from "./store/activities";
 import { isActivitiesShortcut, pruneDockLayoutsToRoster } from "./store/dock";
 import {
@@ -140,13 +141,28 @@ export const App: Component<{ booted?: boolean }> = (props) => {
 		window.addEventListener("hashchange", onHashChange);
 		onCleanup(() => window.removeEventListener("hashchange", onHashChange));
 		// Android Back closes the topmost popover, dialog or drawer before it navigates (popstate runs before hashchange).
-		// A split pane iframe shares the top-level history, so it never pushes sentinel entries.
-		if (!isSplitPane) onCleanup(installOverlayHistory());
-		// A split pane follows theme/font changes made in the host or another pane.
+		onCleanup(installOverlayHistory());
+		// A split pane follows theme/font changes made in the host or another pane,
+		// and takes a host retarget request (an open request for another session).
 		if (isSplitPane) {
 			const followTheme = () => resyncTheme();
 			window.addEventListener("storage", followTheme);
 			onCleanup(() => window.removeEventListener("storage", followTheme));
+			const onSplitMessage = (event: MessageEvent) => {
+				if (event.origin !== location.origin || event.source !== window.parent) return;
+				const data: unknown = event.data;
+				if (typeof data !== "object" || data === null) return;
+				const message = data as { type?: unknown; event?: unknown; workspaceId?: unknown };
+				if (
+					message.type !== SPLIT_PANE_MESSAGE ||
+					message.event !== "open" ||
+					typeof message.workspaceId !== "string"
+				)
+					return;
+				void switchToSession(message.workspaceId);
+			};
+			window.addEventListener("message", onSplitMessage);
+			onCleanup(() => window.removeEventListener("message", onSplitMessage));
 		}
 		// Resume (foreground, bfcache, network back) redials the socket at once; offline holds the dials.
 		onCleanup(installLifecycle());
@@ -239,6 +255,11 @@ export const App: Component<{ booted?: boolean }> = (props) => {
 			() => pruneDockLayoutsToRoster(),
 		),
 	);
+	// A split pane reports its attached session to the host, so the host's pane
+	// list (sidebar highlight, duplicate closing, retarget) follows in-pane navigation.
+	createEffect(() => {
+		if (isSplitPane && state.currentWorkspaceId !== "") postPaneAttached(state.currentWorkspaceId);
+	});
 	// Tab title names the attached session.
 	createEffect(() => {
 		const title = state.currentWorkspaceId === "" ? "" : displayTitle(state.sessionName);
