@@ -495,5 +495,5 @@ export const LIVE_SETTING_TRACE: Readonly<Record<string, string>> = {
 	"secrets.enabled": "sdk.ts:5498,5050 (+cfgSystemPromptInputs listener sdk.ts:6203)",
 	"auth.unpausedProviders": "config/model-settings.ts:124; session/auth-broker-config.ts:323",
 	"usage.refreshInterval":
-		"session/auth-broker-config.ts:318,326 (fleet auth storage settings sync)",
+		"session/auth-broker-config.ts:318,326 (fleet and session auth storage settings sync)",
 };
