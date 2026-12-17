@@ -64,6 +64,53 @@ describe("streamed deltas (slim message_update frames)", () => {
 		expect(state.live.blocks[1]).toMatchObject({ kind: "thinking", text: "thinking" });
 	});
 
+	test("a mid-message restart replaces the thinking drawn so far instead of repeating its start", async () => {
+		setState("settingsModel", {
+			tabs: [
+				{ id: "display", groups: [{ items: [{ path: "display.smoothStreaming", value: false }] }] },
+			],
+		} as never);
+		const restart = (message?: unknown): WireSessionEvent =>
+			({
+				type: "message_update",
+				assistantMessageEvent: { type: "start", ...(message ? { message } : {}) },
+			}) as WireSessionEvent;
+		applyEvent(assistantStart);
+		applyEvent(delta(0, "Reading the ", "thinking"));
+		await tick();
+		applyEvent(delta(0, "spl", "thinking"));
+		// The restart lands while a delta of the dropped attempt is still buffered.
+		applyEvent(restart());
+		applyEvent(delta(0, "Reading the code", "thinking"));
+		await tick();
+		expectDenseLiveBlocks(1);
+		expect(state.live.blocks[0]).toMatchObject({ kind: "thinking", text: "Reading the code" });
+
+		// A restart that carries its partial starts from that content.
+		applyEvent(restart({ role: "assistant", content: [{ type: "thinking", thinking: "Read" }] }));
+		applyEvent(delta(0, "ing", "thinking"));
+		await tick();
+		expect(state.live.blocks[0]).toMatchObject({ kind: "thinking", text: "Reading" });
+	});
+
+	test("a priming message_start drops deltas it already holds", async () => {
+		setState("settingsModel", {
+			tabs: [
+				{ id: "display", groups: [{ items: [{ path: "display.smoothStreaming", value: false }] }] },
+			],
+		} as never);
+		applyEvent(assistantStart);
+		applyEvent(delta(0, "Reading", "thinking"));
+		// A re-prime lands before the buffered delta flushed; its content already holds it.
+		applyEvent({
+			type: "message_start",
+			message: { role: "assistant", content: [{ type: "thinking", thinking: "Reading" }] },
+		} as unknown as WireSessionEvent);
+		applyEvent(delta(0, " on", "thinking"));
+		await tick();
+		expect(state.live.blocks[0]).toMatchObject({ kind: "thinking", text: "Reading on" });
+	});
+
 	test("message_end commits the full message and ends the live turn", async () => {
 		applyEvent(assistantStart);
 		applyEvent(delta(0, "partial"));

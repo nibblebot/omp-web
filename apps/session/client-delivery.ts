@@ -906,7 +906,14 @@ export function toWireEvent(handle: string, event: AgentSessionEvent): WireSessi
 					},
 				};
 			}
-			if (sub.type === "start" || sub.type === "done" || sub.type === "error") {
+			if (sub.type === "start") {
+				// A restart: the browser redraws the message from this partial, as a late joiner is primed.
+				return {
+					type: "message_update",
+					assistantMessageEvent: { type: "start", message: primedMessage(handle, sub.partial) },
+				};
+			}
+			if (sub.type === "done" || sub.type === "error") {
 				return { type: "message_update", assistantMessageEvent: { type: sub.type } };
 			}
 			if (sub.type === "thinking_end") {

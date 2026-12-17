@@ -833,6 +833,8 @@ export function applyEvent(e: WireSessionEvent): void {
 					...(stamp !== undefined ? { timestamp: stamp } : {}),
 				});
 			} else if (msg.role === "assistant") {
+				// The message's content is authoritative (a re-prime already holds any delta still buffered).
+				pendingDeltas.clear();
 				setState({
 					live: { active: true, blocks: liveBlocks(msg.content) },
 					liveCalls: liveCallsOf(msg.content),
@@ -843,6 +845,18 @@ export function applyEvent(e: WireSessionEvent): void {
 		case "message_update": {
 			const ev = e.assistantMessageEvent;
 			switch (ev.type) {
+				case "start": {
+					// The provider restarted the message (a retry, a recovered stream): what was drawn,
+					// and deltas still buffered, belong to the dropped attempt. New block objects remount
+					// the live render, so no splitter or tail keeps the old text.
+					pendingDeltas.clear();
+					const content = ev.message?.content ?? [];
+					setState({
+						live: { active: true, blocks: liveBlocks(content) },
+						liveCalls: liveCallsOf(content),
+					});
+					break;
+				}
 				case "text_start":
 					ensureLiveBlock(ev.contentIndex, "text");
 					break;

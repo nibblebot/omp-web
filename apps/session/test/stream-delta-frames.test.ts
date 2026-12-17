@@ -114,6 +114,19 @@ describe("toWireEvent", () => {
 		});
 	});
 
+	test("a mid-message restart carries the restart's partial", () => {
+		const partial = assistant("again");
+		const restart: AgentSessionEvent = {
+			type: "message_update",
+			message: partial,
+			assistantMessageEvent: { type: "start", partial },
+		};
+		expect(toWireEvent("s1", restart)).toEqual({
+			type: "message_update",
+			assistantMessageEvent: { type: "start", message: partial },
+		});
+	});
+
 	test("message_end keeps the full settled message", () => {
 		const event: AgentSessionEvent = { type: "message_end", message: assistant("final text") };
 		expect(toWireEvent("s1", event)).toBe(event);

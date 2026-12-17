@@ -1679,7 +1679,13 @@ export type WireAssistantMessageEvent =
 			>;
 			contentIndex: number;
 	  }
-	| { type: WireTurnMarker };
+	/**
+	 * A `start` on the wire is a provider restarting the message mid-stream (a retry, a recovered
+	 * stream; the first start goes out as `message_start`). `message` is the restart's partial, which
+	 * replaces everything drawn so far; a session older than the field sends it bare (start over empty).
+	 */
+	| { type: "start"; message?: AssistantMessage }
+	| { type: Exclude<WireTurnMarker, "start"> };
 
 /** Characters of a streaming bash command the wire carries (the card shows a row-capped head). */
 export const STREAMING_COMMAND_CAP = 4096;
