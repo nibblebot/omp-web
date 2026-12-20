@@ -1459,6 +1459,7 @@ describe("READ_ONLY classification", () => {
 		signOutProvider: true,
 		shake: true,
 		steer: true,
+		steerAside: true,
 		subagentAbort: true,
 		subagentSteer: true,
 		switchModel: true,
@@ -1501,6 +1502,12 @@ describe("READ_ONLY classification", () => {
 		expect(Object.keys(web.readOnly).filter((name) => !(name in web.methods))).toEqual([]);
 		expect(Object.keys(MUTATING).filter((name) => !(name in web.methods))).toEqual([]);
 		expect(Object.keys(MUTATING).filter((name) => name in web.readOnly)).toEqual([]);
+	});
+
+	test("steerAside answers a message for the main session, so it is a readiness-gated mutation", () => {
+		const web = webMethods();
+		expect(web.notReadyGated).toHaveProperty("steerAside");
+		expect(web.readOnly).not.toHaveProperty("steerAside");
 	});
 
 	test("btwInject sends a message to the main session, so it is a readiness-gated mutation", () => {

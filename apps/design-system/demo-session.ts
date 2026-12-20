@@ -409,6 +409,9 @@ function sessionCalls(): CallHandlers {
 		getIntegrationMentions: () => ({ entries: screenIntegrationMentions }),
 		getPromptCacheStatus: () => promptCacheFixture("warm"),
 		getQueuedMessages: () => ({ steering: [], followUp: [] }),
+		// `steeringTarget: aside` is never on in the demo's settings, so the call never comes; if it does,
+		// the demo has no side turns to run and the message steers the canned run as usual.
+		steerAside: () => ({ taken: false }),
 		// The saved /handoff --local brief: the fake edge answers the download route from
 		// fixtures/embeds by basename, so a visitor's Download brief button saves the sample.
 		downloadHandoffBrief: () => ({

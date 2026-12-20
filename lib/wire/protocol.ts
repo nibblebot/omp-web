@@ -402,6 +402,25 @@ export interface AbortAnswer {
 	editorImages?: ImageArg[];
 }
 
+/**
+ * Answer of `steerAside` (args `[text, images?]`): whether the session's aside took the message
+ * (`steeringTarget: aside`, the agent working, no side turn refused it). A taken message is answered
+ * by a /btw side turn that streams as `btw_record` frames and steers the agent only with what it must
+ * act on; `id` names it for a later {@link AsideHandBack}. When not taken, the caller steers as usual.
+ */
+export type AsideAnswer = { taken: false } | { taken: true; id: string };
+
+/**
+ * A message the aside took and gave back unjudged: the agent was stopped (or failed) before the
+ * session could pass it on, so it returns to the composer that sent it (`aside_handback` frame).
+ * The `id` is the one `steerAside` answered.
+ */
+export interface AsideHandBack {
+	id: string;
+	text: string;
+	images?: ImageArg[];
+}
+
 // ---------------------------------------------------------------------------
 // Settings panel (TUI /settings parity). The server builds the model from the
 // shared settings-schema metadata; the client renders it verbatim.
@@ -1061,6 +1080,9 @@ export interface RegisteredProject {
 export type WebMethodName =
 	| "prompt"
 	| "steer"
+	// `steeringTarget: aside`: a message sent while the agent works, answered right away by a /btw side
+	// turn. Args `[text, images?]`; answers `AsideAnswer`. A mutation (not read-only), readiness-gated.
+	| "steerAside"
 	| "followUp"
 	// `input.continueShortcuts`: a submit that is exactly one configured shortcut
 	// continues the agent without a message (`AgentSession.resume`), interrupting a
@@ -2191,6 +2213,9 @@ export type SessionScopedFrame =
 	// upserts the transcript note of `record.id` from it; `streamId` (the asking call's stream
 	// id) lets the asking tab tell its own record from another tab's. Ringed, idempotent.
 	| { type: "btw_record"; record: WireBtwRecord; streamId?: number }
+	// Messages the aside took (`steerAside`) that the stopped agent never got (additive): each tab
+	// puts the ones whose `id` it was answered back in its composer. Ringed; a tab forgets an id it handled.
+	| { type: "aside_handback"; messages: AsideHandBack[] }
 	// A queued slash command starts running: its typed text is echoed into the transcript.
 	| { type: "command_echo"; text: string }
 	// Unicast answer to a "call" command.
@@ -2256,6 +2281,7 @@ export const SESSION_SCOPED_FRAME_LIST = [
 	"python_chunk",
 	"ephemeral_delta",
 	"btw_record",
+	"aside_handback",
 	"command_echo",
 	"call_result",
 	"available_commands",
@@ -2307,6 +2333,7 @@ const RINGED_FRAME_TYPES: Record<string, true> = {
 	python_chunk: true,
 	ephemeral_delta: true,
 	btw_record: true,
+	aside_handback: true,
 	command_echo: true,
 	settings_changed: true,
 	skills_changed: true,

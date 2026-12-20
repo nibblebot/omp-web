@@ -35,6 +35,7 @@ import {
 	type ModalName,
 } from "../state";
 import { settingValue } from "../store/settings";
+import { asideSteeringApplies, steerViaAside } from "../store/aside";
 import {
 	openModelDialog,
 	runModelPresetCommand,
@@ -798,6 +799,17 @@ export function dispatchInput(text: string, images: ImageArg[] | undefined, mode
 			// steer on an idle session errors server-side; Enter falls back to prompt.
 			const method = mode === "followup" ? "followUp" : state.streaming ? "steer" : "prompt";
 			const payload = images && images.length > 0 ? images : undefined;
+			// `steeringTarget: aside`: a plain message sent while the agent works is answered by the
+			// session's aside (a /btw side turn) instead of steering it; it steers as usual when no side
+			// turn takes the message, or queued annotations ride the prompt.
+			if (
+				method === "steer" &&
+				state.review.queuedAnnotationIds.length === 0 &&
+				asideSteeringApplies(state.streaming, false)
+			) {
+				void steerViaAside(trimmed, payload).catch(showError);
+				return;
+			}
 			// Annotations queue only while the Git Review feature is on; its store loads with the first queued send.
 			if (state.review.queuedAnnotationIds.length)
 				void import("../store/review")

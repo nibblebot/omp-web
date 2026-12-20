@@ -22,11 +22,12 @@
 // Secrets/tokens never appear in DTOs/logs here. stdout stays reserved for
 // OMP_SESSION| lines; log via stderr only.
 
-import type { AssistantMessage } from "@oh-my-pi/pi-ai";
+import type { AssistantMessage, ImageContent, Message } from "@oh-my-pi/pi-ai";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import {
 	BtwHistoryStore,
 	getBtwCopyText,
+	getBtwInject,
 	getBtwLatestTurn,
 	getBtwRecordInject,
 	getBtwTurnKey,
@@ -37,6 +38,7 @@ import {
 import { cfgBtwInject } from "@oh-my-pi/pi-coding-agent/modes/settings";
 import {
 	beginBtwTurn,
+	btwPromptMessage,
 	patchLatestBtwTurn,
 	runBtwTurn,
 } from "@oh-my-pi/pi-coding-agent/session/btw-turn";
@@ -219,11 +221,36 @@ interface ActiveTurn {
 	partial: string;
 }
 
+/**
+ * A turn answering a message sent while the agent works (`steeringTarget: aside`): the SDK's
+ * working span turn (`working: true`), asked with the inject instruction whatever `btw.inject` says,
+ * whose closed `<inject>` block steers main the moment it closes.
+ */
+export interface BtwAsideTurn {
+	/**
+	 * The span's earlier turns as they ran (prompt, tool rounds, reply): replayed ahead of this one
+	 * and extended with it once it completes, so each answer follows up on the last.
+	 */
+	replay: Message[];
+	/** The question's images: they reach the side turn, and main with the request they belong to. */
+	images?: ImageContent[];
+	/**
+	 * The answer's block closed (once per turn, while the rest of the answer may still stream, or
+	 * once the turn completed when the final text differs): `key` is the turn's inject key, `text`
+	 * the block. Send it with {@link BtwHistoryService.sendHeldInject}.
+	 */
+	onBlock: (block: { key: string; text: string; recordId: string }) => void;
+}
+
 export interface BtwTurnOptions {
 	/** Streamed answer text, with the id of the record the turn belongs to. */
 	onDelta?: (text: string, recordId: string) => void;
 	/** The record's saved state after each checkpoint of this turn: running once it opens, then its settled state. */
 	onRecord?: (record: BtwRecordDto) => void;
+	/** The turn opened: its running record is saved and a model call is about to start. */
+	onStart?: (record: BtwRecordDto) => void;
+	/** Set for a span turn answering a message sent while the agent works. */
+	aside?: BtwAsideTurn;
 	signal?: AbortSignal;
 }
 
@@ -370,7 +397,11 @@ export class BtwHistoryService {
 		this.#starting = true;
 		try {
 			await manager.ensureOnDisk();
-			if (manager.getSessionId() !== this.#sessionId || manager.getLeafId() !== initialLeafId) {
+			// A span turn is asked while main works, so its leaf moves under it: only the session binds it.
+			if (
+				manager.getSessionId() !== this.#sessionId ||
+				(!options.aside && manager.getLeafId() !== initialLeafId)
+			) {
 				throw new Error("The session changed while opening BTW history.");
 			}
 		} finally {
@@ -379,9 +410,25 @@ export class BtwHistoryService {
 		// The SDK's `#injectEnabled`, read once per question so the prompt instruction and the
 		// block's sendability agree. The web asks only about the attached main session (there is
 		// no focused-subagent composer), and a session process hosts its own turns (never a collab guest).
-		const inject = cfgBtwInject.get(session.settings);
+		const aside = options.aside;
+		// A span's blocks are how its messages reach main: always asked for, whatever `btw.inject` says.
+		const inject = aside !== undefined || cfgBtwInject.get(session.settings);
 		const leafId = manager.getLeafId();
-		const { record, history, conversationKey } = beginBtwTurn(trimmed, leafId, previous);
+		const { record, history, conversationKey } = beginBtwTurn(
+			trimmed,
+			leafId,
+			previous,
+			aside?.images,
+		);
+		const turnKey = getBtwTurnKey(record);
+		const startedAt = getBtwLatestTurn(record).createdAt;
+		// A span turn's block steers main once: while it streams, or at the end when the final text differs.
+		let blockSent = false;
+		const blockClosed = (text: string): void => {
+			if (blockSent || !aside) return;
+			blockSent = true;
+			aside.onBlock({ key: turnKey, text, recordId: record.id });
+		};
 		const abort = new AbortController();
 		const onExternalAbort = (): void => {
 			abort.abort(options.signal?.reason);
@@ -398,14 +445,23 @@ export class BtwHistoryService {
 				await this.#settleRunning(record.id, { status: "cancelled", updatedAt: Date.now() });
 				throw new Error("BTW turn aborted before it started.");
 			}
-			const { replyText, assistantMessage } = await runBtwTurn(session, {
+			options.onStart?.(toBtwRecordDto(this.findRecord(record.id) ?? record));
+			const { replyText, assistantMessage, messages } = await runBtwTurn(session, {
 				question: trimmed,
+				images: aside?.images,
 				history,
+				// A span carries its earlier turns whole, lookups included, not only their saved text.
+				...(aside?.replay.length ? { replay: [...aside.replay] } : {}),
 				inject,
+				working: aside !== undefined,
 				conversationKey,
 				onTextDelta: (delta) => {
 					active.partial += delta;
 					options.onDelta?.(delta, record.id);
+					if (aside && !blockSent) {
+						const block = getBtwInject(active.partial);
+						if (block !== undefined) blockClosed(block);
+					}
 				},
 				signal: abort.signal,
 			});
@@ -419,9 +475,15 @@ export class BtwHistoryService {
 					record.id,
 					assistantMessageWithReplyText(assistantMessage, replyText),
 				);
+				aside?.replay.push(
+					btwPromptMessage(trimmed, aside.images, { inject, working: true }, startedAt),
+					...messages,
+				);
+				const block = getBtwRecordInject(settled);
 				// Only an answer asked with the inject instruction can be sent, even if the setting is turned on later.
-				if (inject && getBtwRecordInject(settled) !== undefined) {
-					injects.set(getBtwTurnKey(settled), "ready");
+				if (inject && block !== undefined) {
+					if (aside) blockClosed(block);
+					else injects.set(getBtwTurnKey(settled), "ready");
 				}
 			}
 			const result = toBtwRecordDto(settled ?? this.findRecord(record.id)!);
@@ -632,12 +694,48 @@ export class BtwHistoryService {
 		return toBtwRecordDto(this.findRecord(recordId) ?? record);
 	}
 
+	/**
+	 * Steers main with the block a span turn holds, as soon as it closed (the SDK's `#steerHeld`): a
+	 * `btw → main` custom message carrying the question's images, a steer while the agent runs.
+	 * `onChange` hears each change of the turn's inject state (`sending`, then `sent`, or back to
+	 * pending when nothing reached main), so the record is republished; a failed send stays pending
+	 * for the note's own inject action. Resolves whether it went.
+	 */
+	async sendHeldInject(
+		session: AgentSession,
+		block: { key: string; text: string; recordId: string },
+		options: {
+			images?: ImageContent[];
+			onChange: () => void;
+			onLateError?: (error: unknown) => void;
+		},
+	): Promise<boolean> {
+		injects.set(block.key, "sending");
+		options.onChange();
+		try {
+			await this.#sendInject(session, block.key, block.text, options.onLateError, options.images);
+			return true;
+		} catch {
+			if (injects.get(block.key) === "sending") injects.set(block.key, "ready");
+			return false;
+		} finally {
+			options.onChange();
+		}
+	}
+
+	/** The record as a reader sees it now, for republishing after an inject state change. */
+	currentRecord(recordId: string): BtwRecordDto | undefined {
+		const record = this.findRecord(recordId);
+		return record && toBtwRecordDto(this.#withPartial(record));
+	}
+
 	/** Resolves once the session admits `text`; rejects when it was dropped or refused before admission. */
 	#sendInject(
 		session: AgentSession,
 		key: string,
 		text: string,
 		onLateError: ((error: unknown) => void) | undefined,
+		images?: ImageContent[],
 	): Promise<void> {
 		const lastUserMessage = () =>
 			session.messages.findLast(
@@ -653,7 +751,7 @@ export class BtwHistoryService {
 			.promptCustomMessage(
 				{
 					customType: BTW_INJECT_MESSAGE_TYPE,
-					content: text,
+					content: images?.length ? [{ type: "text", text }, ...images] : text,
 					display: true,
 					attribution: "user",
 				},

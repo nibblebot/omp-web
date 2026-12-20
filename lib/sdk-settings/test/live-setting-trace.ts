@@ -115,6 +115,7 @@ export const LIVE_SETTING_TRACE: Readonly<Record<string, string>> = {
 	interruptMode: "session/agent-session.ts:4015",
 	// Read at each /btw question (BtwController.#injectEnabled); the web adapter reads it per question too.
 	"btw.inject": "modes/controllers/btw-controller.ts:336",
+	steeringTarget: "modes/controllers/input-controller.ts:1993 (read per submit)",
 	"loop.mode": "modes/interactive-mode.ts:3010",
 	"loop.conditionTimeoutMs": "modes/interactive-mode.ts:3182",
 	"input.bareSlashCommands": "modes/controllers/input-controller.ts:2036",

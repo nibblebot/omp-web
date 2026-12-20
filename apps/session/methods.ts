@@ -34,6 +34,7 @@ import { isUserRequestEntry } from "@oh-my-pi/pi-coding-agent/session/transcript
 import { cfgTaskAgentModelOverrides } from "@oh-my-pi/pi-coding-agent/task/settings";
 import type {
 	AbortAnswer,
+	AsideAnswer,
 	IntegrationMentionEntry,
 	ModelBrowserEntry,
 	ModelBrowserPage,
@@ -111,6 +112,12 @@ import {
 	waitVibeWorkers,
 } from "./vibe-service";
 import { serviceFor, type BtwPageCursor, type BtwTurnOptions } from "./btw-history-adapter";
+import {
+	asideSteeringFor,
+	newAsideMessageId,
+	type AsideHost,
+	type AsideMessage,
+} from "./aside-steering";
 import {
 	abortCompactionRun,
 	cancelPendingColdCompactionRun,
@@ -208,6 +215,49 @@ function btwStreamHooks(
 				...(streamId !== undefined ? { streamId } : {}),
 			});
 		},
+	};
+}
+
+/**
+ * Sends a message the aside held to main as the user's own (`steeringTarget: aside`): a steer while it
+ * runs, a new turn when idle, templates unexpanded. Resolves once the session admitted it; rejects when
+ * it was dropped or refused before admission. A failure after admission is an error frame.
+ */
+function sendAsideVerbatim(entry: SessionEntry, message: AsideMessage): Promise<void> {
+	noteUserInput(message.text, message.images);
+	const { promise, resolve, reject } = Promise.withResolvers<void>();
+	let admitted = false;
+	entry.session
+		.prompt(message.text, {
+			images: message.images,
+			streamingBehavior: "steer",
+			expandPromptTemplates: false,
+			throwOnDrop: true,
+			onPromptAdmitted: () => {
+				admitted = true;
+				resolve();
+			},
+		})
+		.then(
+			() => resolve(),
+			(err: unknown) => {
+				if (admitted) broadcast({ type: "error", error: String(err) });
+				else reject(err instanceof Error ? err : new Error(String(err)));
+			},
+		);
+	return promise;
+}
+
+/** What the session's aside steering uses of the entry: its /btw history, frames, and main. */
+function asideHost(entry: SessionEntry): AsideHost {
+	return {
+		session: entry.session,
+		service: () => serviceFor(entry.session),
+		streamHooks: () => btwStreamHooks(entry, undefined),
+		publishRecord: (record) => broadcastTo(entry.handle, { type: "btw_record", record }),
+		handBack: (messages) => broadcastTo(entry.handle, { type: "aside_handback", messages }),
+		sendVerbatim: (message) => sendAsideVerbatim(entry, message),
+		error: (error) => broadcast({ type: "error", error }),
 	};
 }
 
@@ -392,6 +442,7 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 	const NOT_READY_GATED: Partial<Record<WebMethodName, true>> = {
 		prompt: true,
 		steer: true,
+		steerAside: true,
 		followUp: true,
 		resumeAgent: true,
 		resumeQueue: true,
@@ -589,6 +640,22 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 		steer: async (entry, a) => {
 			noteUserInput(a[0] as string, a[1] as Images);
 			return entry.session.steer(a[0] as string, a[1] as Images);
+		},
+		// `steeringTarget: aside`: the aside answers a message sent while the agent works (a /btw side turn
+		// that steers the agent only with what it must act on). `taken: false` means nothing took it
+		// (aside off, the agent idle, a /btw question running): the browser steers as usual.
+		steerAside: async (entry, a) => {
+			const text = typeof a[0] === "string" ? a[0] : "";
+			const images = a[1] as Images;
+			const id = newAsideMessageId();
+			const taken = await asideSteeringFor(asideHost(entry)).ask({
+				id,
+				text,
+				...(images?.length ? { images } : {}),
+			});
+			if (!taken) return { taken: false } satisfies AsideAnswer;
+			noteUserInput(text, images);
+			return { taken: true, id } satisfies AsideAnswer;
 		},
 		// `input.continueShortcuts`: the submitted text was exactly a configured shortcut, so it is
 		// not a message. `resume()` interrupts a running turn first and continues from current state.

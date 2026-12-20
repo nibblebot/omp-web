@@ -81,6 +81,7 @@ import { chooseRelayUrl, decideAutoStart } from "./collab-policy";
 import { createCollabSession } from "./collab-session";
 import { createDaemonBroker } from "./daemon-broker";
 import { gitCapability } from "./capabilities";
+import { retireAside } from "./aside-steering";
 import { retireComposerPrediction } from "./composer-methods";
 import { createWebMethods } from "./methods";
 import { BOOT_HANDLE, type SessionEntry } from "./session-entry";
@@ -750,7 +751,11 @@ async function handleCommand(cmd: ClientCommand): Promise<void> {
 				const replacesSession = SESSION_REPLACING_METHODS.some(
 					(replacing) => replacing === cmd.method,
 				);
-				if (replacesSession) retireComposerPrediction(entry);
+				if (replacesSession) {
+					retireComposerPrediction(entry);
+					// Messages the aside still holds for the old session go back to the composer.
+					retireAside(entry.session);
+				}
 				await sessionChangeGate.track(cmd.method, async () => {
 					const run = (): Promise<unknown> =>
 						cmd.method === "login"

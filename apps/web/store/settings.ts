@@ -73,6 +73,8 @@ export const BOOT_SETTING_PATHS: readonly string[] = [
 	"error.notify",
 	"ask.notify",
 	"btw.inject",
+	// A plain message sent while the agent works goes to the aside when this row says `aside`.
+	"steeringTarget",
 	// The sidebar usage widget's auto-refresh period follows this row.
 	"usage.refreshInterval",
 	// The session tree pane opens on the list this row names.

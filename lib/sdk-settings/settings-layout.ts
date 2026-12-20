@@ -136,8 +136,6 @@ export const HIDDEN_SETTING_PATHS: Readonly<Record<string, true>> = {
 	"composer.bar": true,
 	// The terminal's stalled-request status line.
 	"display.requestStatusDelaySeconds": true,
-	// Read only by the terminal input controller (aside steering through /btw).
-	steeringTarget: true,
 	"speech.enabled": true,
 	"speech.mode": true,
 	"speech.enhanced": true,

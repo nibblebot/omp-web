@@ -154,6 +154,7 @@ import {
 	createBtwState,
 	type BtwNoteItem,
 } from "./store/slices/btw";
+import { applyAsideHandBack } from "./store/aside";
 import {
 	applyBtwNoteDelta,
 	applyBtwRecordFrame,
@@ -1985,6 +1986,9 @@ export function connect(): void {
 			}
 			case "btw_record":
 				applyBtwRecordFrame(frame);
+				break;
+			case "aside_handback":
+				applyAsideHandBack(frame.messages);
 				break;
 			case "call_result":
 				settleCallResult(frame);
