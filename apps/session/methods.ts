@@ -69,9 +69,11 @@ import { webSessionStats } from "./session-stats";
 import {
 	dropHeldQueue,
 	holdQueuedMessages,
+	type QueueHost,
 	resumeHeldQueue,
 	takeQueuedMessage,
 } from "./queue-hold";
+import { entryAudios, withAudios } from "./queued-audio";
 import { createPluginMethods } from "./plugin-methods";
 import { resolveSessionMainFile, MaterializeSessionError } from "./session-materialize";
 import os from "node:os";
@@ -370,13 +372,50 @@ async function withdrawUnstartedTurn(entry: SessionEntry): Promise<AbortAnswer> 
 	const prompt = session.sessionManager.getBranch().findLast((item) => isUserRequestEntry(item));
 	let editorText: string | undefined;
 	let editorImages: AbortAnswer["editorImages"];
+	// The SDK's draft carries images only; the prompt's clips go back to the composer from its entry.
+	let editorAudios: AbortAnswer["editorAudios"];
 	if (prompt) {
+		editorAudios = entryAudios(prompt);
 		const result = await session.navigateTree(prompt.id, { summarize: false, requireIdle: true });
 		editorText = result.editorText;
 		editorImages = result.editorImages;
 	}
 	await broadcastHistory(entry.handle, transcriptHistoryFrames(session));
-	return { withdrawn: true, editorText, editorImages };
+	return { withdrawn: true, editorText, editorImages, ...(editorAudios ? { editorAudios } : {}) };
+}
+
+/**
+ * The slice of a session the held-queue helpers drive. The clips of queued messages are read from the
+ * raw queue messages (the SDK's own restore shape holds images only), so this also exposes them in
+ * the order `clearQueue({ forInterrupt })` withdraws them: live steers and batches on their way
+ * first, then the queue, user-authored messages only.
+ */
+function queueHost(session: AgentSession): QueueHost {
+	const userAuthored = (messages: readonly AgentMessage[]) =>
+		messages.filter(isUserAuthoredQueuedMessage);
+	return {
+		clearQueue: (options) => session.clearQueue(options),
+		takeQueuedMessage: (text, queue) => session.takeQueuedMessage(text, queue),
+		steer: (text, images, options) => session.steer(text, images, options),
+		followUp: (text, images, options) => session.followUp(text, images, options),
+		withdrawableQueues: () => ({
+			steering: userAuthored([
+				...session.agent.peekLiveSteeredMessages(),
+				...session.agent.peekDeliveringMessages("steering"),
+				...session.agent.peekSteeringQueue(),
+			]),
+			followUp: userAuthored([
+				...session.agent.peekDeliveringMessages("followUp"),
+				...session.agent.peekFollowUpQueue(),
+			]),
+		}),
+		peekQueue: (queue) =>
+			userAuthored(
+				queue === "steering"
+					? session.agent.peekSteeringQueue()
+					: session.agent.peekFollowUpQueue(),
+			),
+	};
 }
 
 export function createWebMethods(deps: WebMethodsDeps): WebMethods {
@@ -726,8 +765,13 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 				commandsPaused: entry.queuedCommands.paused,
 			};
 		},
-		popLastQueuedMessage: async (entry) =>
-			entry.session.popLastQueuedMessage() ?? entry.pausedQueue.pop()?.message,
+		popLastQueuedMessage: async (entry) => {
+			// The SDK pops the last user-authored message of steering, else of follow-up; read its clips first.
+			const host = queueHost(entry.session);
+			const raw = host.peekQueue!("steering").at(-1) ?? host.peekQueue!("followUp").at(-1);
+			const popped = entry.session.popLastQueuedMessage();
+			return popped ? withAudios(popped, raw) : entry.pausedQueue.pop()?.message;
+		},
 		clearQueue: async (entry) => {
 			entry.pausedQueue.length = 0;
 			entry.queuedCommands.commands.length = 0;
@@ -739,7 +783,7 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 			const withdraw = entry.session.isStreaming && !turnProducedOutput(entry.session);
 			// Stop always cancels a pending ask, even when the SDK's signal never reaches it.
 			cancelEntryUiRequests(entry);
-			holdQueuedMessages(entry.session, entry.pausedQueue);
+			holdQueuedMessages(queueHost(entry.session), entry.pausedQueue);
 			// Stop also holds queued slash commands until Resume queue.
 			entry.queuedCommands.paused = true;
 			getAutonomyAdapter(entry).stopForHostAbort();
@@ -753,12 +797,12 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 		},
 		resumeQueue: async (entry) => {
 			entry.queuedCommands.paused = false;
-			const result = await resumeHeldQueue(entry.session, entry.pausedQueue);
+			const result = await resumeHeldQueue(queueHost(entry.session), entry.pausedQueue);
 			await drainQueued(entry);
 			return result;
 		},
 		takeQueued: async (entry, a) =>
-			takeQueuedMessage(entry.session, entry.pausedQueue, a[0] as QueuedMessageRef),
+			takeQueuedMessage(queueHost(entry.session), entry.pausedQueue, a[0] as QueuedMessageRef),
 		queueCommand: async (entry, a) => {
 			const images = (a[1] ?? undefined) as Images;
 			const audios = (a[2] ?? undefined) as Audios;
@@ -822,15 +866,21 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 				entry.session.promoteQueuedMessage(ref.text);
 				return;
 			}
-			const message = takeQueuedMessage(entry.session, entry.pausedQueue, ref);
+			const message = takeQueuedMessage(queueHost(entry.session), entry.pausedQueue, ref);
 			if (!message) return;
+			const { audios } = message;
 			if (ref.paused !== undefined) {
-				if (entry.session.isStreaming) await entry.session.steer(message.text, message.images);
-				else void deps.collab.fireAndForgetPrompt(entry, message.text, message.images);
+				if (entry.session.isStreaming)
+					await entry.session.steer(
+						message.text,
+						message.images,
+						audios?.length ? { audios } : undefined,
+					);
+				else void deps.collab.fireAndForgetPrompt(entry, message.text, message.images, audios);
 				return;
 			}
 			await interruptToDeliver(entry);
-			void deps.collab.fireAndForgetPrompt(entry, message.text, message.images);
+			void deps.collab.fireAndForgetPrompt(entry, message.text, message.images, audios);
 		},
 		// newSession/clearSession/freshSession/deleteSession land via the lifecycle spread below.
 		switchSession: (entry, a) => changeSession(entry, "switchSession", a[0] as string),

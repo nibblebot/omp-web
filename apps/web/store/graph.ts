@@ -1,7 +1,8 @@
-import type { ImageArg } from "#lib/wire/protocol";
+import type { AudioArg, ImageArg } from "#lib/wire/protocol";
 import { createSignal } from "solid-js";
 import { call, connectionState, isSwitching, pushNotice, setPromptInsert, state } from "../state";
 import { splitTextAttachments } from "../prompt/attachments";
+import { modelAcceptsAudio, restoredAudios, toAudioArgs } from "../prompt/audio";
 import { dispatchInput } from "../prompt/commands";
 import { composerContent, stashUnsent, type ComposerContent } from "./drafts";
 import { openDock } from "./dock";
@@ -96,6 +97,7 @@ export type NavigateOutcome =
 			kind: "navigated";
 			editorText?: string;
 			editorImages?: ImageArg[];
+			editorAudios?: AudioArg[];
 			summaryId?: string;
 			previousLeafId?: string | null;
 			rewoundTurns?: number;
@@ -110,6 +112,7 @@ interface NavigateTreeResult {
 	revision: string;
 	editorText?: string;
 	editorImages?: ImageArg[];
+	editorAudios?: AudioArg[];
 	cancelled?: boolean;
 	aborted?: boolean;
 	summaryEntry?: { id: string };
@@ -263,11 +266,13 @@ export async function navigateToEntry(
 	noteTranscriptReplaced();
 	// A switch while the call ran: the answer belongs to the session the page left.
 	if (owner !== attachedSession()) return { kind: "cancelled" };
-	if (data.editorText !== undefined || data.editorImages !== undefined) {
-		// Prior text/image draft restore: lands in the composer in place of its draft, unsent.
+	const pickedAudios = restoredAudios(data.editorAudios);
+	if (data.editorText !== undefined || data.editorImages !== undefined || pickedAudios.length > 0) {
+		// Prior text/image/audio draft restore: lands in the composer in place of its draft, unsent.
 		setPromptInsert({
 			text: data.editorText ?? "",
 			...(data.editorImages && data.editorImages.length > 0 ? { images: data.editorImages } : {}),
+			...(pickedAudios.length > 0 ? { audios: pickedAudios } : {}),
 			replace: true,
 		});
 	}
@@ -277,7 +282,10 @@ export async function navigateToEntry(
 		// The target rewound past a prompt: its text replaced the composer, so an Undo
 		// brings the draft the user held before the pick back too. Any other target
 		// leaves the composer alone.
-		const restoreDraft = data.editorText !== undefined || (data.editorImages?.length ?? 0) > 0;
+		const restoreDraft =
+			data.editorText !== undefined ||
+			(data.editorImages?.length ?? 0) > 0 ||
+			pickedAudios.length > 0;
 		pushToast(
 			rewoundTurns > 0
 				? `Rewound ${rewoundTurns} turn${rewoundTurns === 1 ? "" : "s"}`
@@ -301,6 +309,7 @@ export async function navigateToEntry(
 		kind: "navigated",
 		editorText: data.editorText,
 		editorImages: data.editorImages,
+		editorAudios: data.editorAudios,
 		summaryId: data.summaryEntry?.id,
 		previousLeafId: data.previousLeafId,
 		rewoundTurns,
@@ -437,17 +446,27 @@ export async function runTurnAction(act: "edit" | "retry", turn: TurnRef): Promi
 	if (owner !== attachedSession()) return;
 	const text = result.editorText ?? "";
 	const images = result.editorImages ?? [];
-	if (act === "retry") {
-		if (text.trim() || images.length > 0) dispatchInput(text, images, "enter");
+	const audios = restoredAudios(result.editorAudios);
+	// A clip the model now in use cannot hear is not resent behind the user's back: it goes back to the composer like an Edit.
+	const deaf = audios.length > 0 && !modelAcceptsAudio(state.model);
+	if (act === "retry" && !deaf) {
+		if (text.trim() || images.length > 0 || audios.length > 0)
+			dispatchInput(text, images, "enter", toAudioArgs(audios));
 		pushToast("Retrying the turn");
 		return;
 	}
-	if (result.editorText !== undefined || images.length > 0) {
+	if (deaf)
+		pushNotice(
+			"info",
+			"The prompt carries audio and this model does not take it: it is back in the composer, unsent.",
+		);
+	if (result.editorText !== undefined || images.length > 0 || audios.length > 0) {
 		// Attached files went out inlined in the prompt; they come back as chips.
 		const { text: body, files } = splitTextAttachments(text);
 		setPromptInsert({
 			text: body,
 			...(images.length > 0 ? { images } : {}),
+			...(audios.length > 0 ? { audios } : {}),
 			...(files.length > 0 ? { files } : {}),
 			replace: true,
 		});

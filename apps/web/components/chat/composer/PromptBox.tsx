@@ -5,7 +5,14 @@ import { isImeKey, resolveEnterAction } from "../../../prompt/key-input";
 import { PromptHistory } from "../../../prompt/history";
 import type { ImageArg } from "#lib/wire/protocol";
 import { composeTextAttachments, type TextAttachment } from "../../../prompt/attachments";
-import { audioSendRefusal, toAudioArgs, type AudioAttachment } from "../../../prompt/audio";
+import {
+	audioSendRefusal,
+	draftWeight,
+	toAudioArgs,
+	type AudioAttachment,
+} from "../../../prompt/audio";
+import { base64Chars } from "#lib/wire/audio-limits";
+import { messageTooLarge, messageTooLargeNotice } from "#lib/wire/command-limits";
 import {
 	connectionState,
 	dequeueLastQueued,
@@ -101,6 +108,13 @@ export const PromptBox: Component = () => {
 				"error",
 				"Remove the attached audio to run this command; audio only goes with messages.",
 			);
+			return;
+		}
+		// The command cap refuses an oversize message after the draft is gone: ask first, so it stays here to be trimmed.
+		const weight = draftWeight(composeTextAttachments(text, attached), imgs, clips);
+		const audioChars = base64Chars(weight.audioBytes);
+		if (messageTooLarge(weight.otherBytes, audioChars)) {
+			pushNotice("error", messageTooLargeNotice(weight.otherBytes, audioChars));
 			return;
 		}
 		// A message can close the waiting ask form: the session gets the form's latest answers first.

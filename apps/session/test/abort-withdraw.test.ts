@@ -34,7 +34,11 @@ afterEach(() => {
 	resyncs = 0;
 });
 
+const editorAudio = { type: "audio" as const, data: "UklGRg==", mimeType: "audio/wav" };
+
 interface Options {
+	/** Content of the prompt entry on the branch, instead of the plain text. */
+	promptContent?: unknown;
 	streaming?: boolean;
 	messages?: AgentMessage[];
 	streamMessage?: AgentMessage | null;
@@ -71,7 +75,11 @@ function setup(options: Options = {}) {
 						id: "u1",
 						parentId: null,
 						timestamp: new Date(1).toISOString(),
-						message: { role: "user", content: promptText, timestamp: 1 },
+						message: {
+							role: "user",
+							content: options.promptContent ?? promptText,
+							timestamp: 1,
+						},
 					},
 				];
 	const session = {
@@ -85,6 +93,12 @@ function setup(options: Options = {}) {
 			getSessionId: () => "sess-abort",
 			getBranch: () => branch,
 			getEntries: () => [],
+		},
+		agent: {
+			peekLiveSteeredMessages: () => [],
+			peekDeliveringMessages: () => [],
+			peekSteeringQueue: () => [],
+			peekFollowUpQueue: () => [],
 		},
 		buildTranscriptSessionContext: () => ({ messages: [] }),
 		subscribe: () => () => undefined,
@@ -138,6 +152,19 @@ describe("Stop on an unstarted turn", () => {
 			["steer", "steer me"],
 			["follow-up", "follow me"],
 		]);
+	});
+
+	test("returns the withdrawn prompt's audio, which the SDK's draft does not carry", async () => {
+		const t = setup({
+			promptContent: [{ type: "text", text: "the question" }, editorAudio],
+		});
+		const answer = await t.methods.abort!(t.entry, []);
+		expect(answer).toEqual({
+			withdrawn: true,
+			editorText: "the question",
+			editorImages,
+			editorAudios: [editorAudio],
+		});
 	});
 
 	test("a continue shortcut with no prompt on the branch still stops and resyncs", async () => {

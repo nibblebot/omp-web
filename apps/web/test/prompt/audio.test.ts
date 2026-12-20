@@ -1,14 +1,17 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { MAX_AUDIO_BYTES } from "#lib/wire/audio-limits";
+import { base64Chars, MAX_AUDIO_BYTES } from "#lib/wire/audio-limits";
+import { MAX_IMAGE_BYTES } from "#lib/wire/image-limits";
 import type { AudioArg, ClientCommand } from "#lib/wire/protocol";
 import { dispatchInput } from "../../prompt/commands";
 import {
 	audioBlob,
 	audioMimeType,
 	audioSendRefusal,
+	draftWeight,
 	isAudioFile,
 	modelAcceptsAudio,
 	readAudioPayload,
+	restoredAudios,
 	toAudioArgs,
 	validateAudio,
 	type AudioAttachment,
@@ -56,42 +59,62 @@ describe("audio type gate", () => {
 	});
 });
 
+const empty = { audioBytes: 0, otherBytes: 0 };
+
 describe("validateAudio", () => {
 	test("accepts a WAV for a model that takes audio and reports the wire type", () => {
-		expect(validateAudio("memo.wav", "audio/x-wav", 4000, 0, hearing)).toEqual({
+		expect(validateAudio("memo.wav", "audio/x-wav", 4000, empty, hearing)).toEqual({
 			ok: true,
 			mimeType: "audio/wav",
 		});
 	});
 
 	test("refuses an unsupported audio type by name", () => {
-		const result = validateAudio("memo.m4a", "audio/mp4", 4000, 0, hearing);
+		const result = validateAudio("memo.m4a", "audio/mp4", 4000, empty, hearing);
 		expect(result.ok).toBe(false);
 		expect(!result.ok && result.reason).toContain("WAV or MP3");
 	});
 
 	test("explains a model that does not take audio, naming the model", () => {
-		const result = validateAudio("memo.wav", "audio/wav", 4000, 0, deaf);
+		const result = validateAudio("memo.wav", "audio/wav", 4000, empty, deaf);
 		expect(result.ok).toBe(false);
 		expect(!result.ok && result.reason).toContain("anthropic/claude-opus-5-5 does not take audio");
 	});
 
 	test("refuses an empty file", () => {
-		const result = validateAudio("memo.wav", "audio/wav", 0, 0, hearing);
+		const result = validateAudio("memo.wav", "audio/wav", 0, empty, hearing);
 		expect(!result.ok && result.reason).toContain("empty");
 	});
 
 	test("refuses a clip that passes the per-message budget together with the attached ones", () => {
-		expect(validateAudio("a.mp3", "audio/mpeg", MAX_AUDIO_BYTES, 0, hearing).ok).toBe(true);
+		expect(validateAudio("a.mp3", "audio/mpeg", MAX_AUDIO_BYTES, empty, hearing).ok).toBe(true);
 		const result = validateAudio(
 			"b.mp3",
 			"audio/mpeg",
 			1_000_000,
-			MAX_AUDIO_BYTES - 999_999,
+			{ audioBytes: MAX_AUDIO_BYTES - 999_999, otherBytes: 0 },
 			hearing,
 		);
 		expect(result.ok).toBe(false);
 		expect(!result.ok && result.reason).toContain("per-message limit");
+	});
+
+	test("refuses a clip that fits the audio budget but not one command beside a full-size image", () => {
+		// A 10 MB image is 13.3 MB of base64; 20 MB of audio is 26.7 MB: together over the 32 MiB cap.
+		const fullImage = { audioBytes: 0, otherBytes: base64Chars(MAX_IMAGE_BYTES) };
+		const result = validateAudio("long.mp3", "audio/mpeg", MAX_AUDIO_BYTES, fullImage, hearing);
+		expect(result.ok).toBe(false);
+		expect(!result.ok && result.reason).toContain("32 MiB");
+		expect(validateAudio("short.mp3", "audio/mpeg", 10_000_000, fullImage, hearing).ok).toBe(true);
+	});
+
+	test("sizes a draft as the command it becomes", () => {
+		const weight = draftWeight(
+			"héllo",
+			[{ data: "AAAA" }],
+			[{ data: "AAAAAAAA" }, { data: "AAAA" }],
+		);
+		expect(weight).toEqual({ audioBytes: 9, otherBytes: 6 + 4 });
 	});
 });
 
@@ -113,6 +136,13 @@ describe("send gate and wire form", () => {
 		expect(toAudioArgs([clip])).toEqual([
 			{ type: "audio", data: "UklGRg==", mimeType: "audio/wav" },
 		]);
+	});
+
+	test("restored clips get stable names", () => {
+		expect(restoredAudios([{ type: "audio", data: "AA==", mimeType: "audio/mpeg" }])).toEqual([
+			{ type: "audio", data: "AA==", mimeType: "audio/mpeg", name: "Audio clip 1" },
+		]);
+		expect(restoredAudios(undefined)).toEqual([]);
 	});
 
 	test("a clip's base64 round-trips through the preview blob", async () => {

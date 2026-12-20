@@ -50,8 +50,8 @@ import {
 } from "../../../prompt/paste";
 import { importTextAttachment, type TextAttachment } from "../../../prompt/attachments";
 import {
-	attachedAudioBytes,
 	AUDIO_ACCEPT,
+	draftWeight,
 	isAudioFile,
 	modelAcceptsAudio,
 	readAudioPayload,
@@ -376,11 +376,12 @@ export const PromptComposer: Component<PromptComposerProps> = (props) => {
 	let reservedAudioBytes = 0;
 	/** Attach a WAV or MP3 when the model takes audio and the clip fits; the refusal otherwise. */
 	const attachAudio = async (file: File): Promise<void> => {
+		const weight = draftWeight(props.message(), images(), audios());
 		const check = validateAudio(
 			file.name,
 			file.type,
 			file.size,
-			attachedAudioBytes(audios()) + reservedAudioBytes,
+			{ ...weight, audioBytes: weight.audioBytes + reservedAudioBytes },
 			state.model,
 		);
 		if (!check.ok) {

@@ -7,18 +7,26 @@
 
 /**
  * Total decoded audio bytes one message may carry. Base64 grows a clip by a third, so 20 MB rides as
- * about 26.7 MB inside the 32 MiB command cap (`MAX_COMMAND_BYTES`), leaving room for the text and
- * for an image. The composer refuses an attach that would pass it; the session refuses a queued
- * message over it, so a message the composer accepted is never refused by the queue holding it.
+ * about 26.7 MB inside the 32 MiB command cap (`MAX_COMMAND_BYTES`). That leaves room for the text
+ * but not for a full-size image beside it, so the composer also checks the whole message against the
+ * command cap (`messageTooLarge`) when it attaches and when it sends. The composer refuses an attach
+ * that would pass this limit; the session refuses a queued message over it, so a message the
+ * composer accepted is never refused by the queue holding it.
  */
 export const MAX_AUDIO_BYTES = 20_000_000;
+
+/** Base64 characters of `bytes` raw bytes. */
+export function base64Chars(bytes: number): number {
+	return 4 * Math.ceil(bytes / 3);
+}
 
 /** Audio types the composer attaches: the SDK's native Responses and Chat Completions inputs, WAV and MP3. */
 export const AUDIO_MIME_RE = /^audio\/(wav|mpeg)$/;
 
-/** Decoded byte length of a base64 audio payload. */
+/** Decoded byte length of a base64 audio payload, without its `=` padding. */
 export function audioDecodedBytes(base64: string): number {
-	return Math.floor((base64.length * 3) / 4);
+	const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
+	return Math.floor((base64.length * 3) / 4) - padding;
 }
 
 /** Decoded bytes of every clip in `audios`. */

@@ -1,4 +1,10 @@
-import { audioDecodedBytes, MAX_AUDIO_BYTES, totalAudioBytes } from "#lib/wire/audio-limits";
+import {
+	audioDecodedBytes,
+	base64Chars,
+	MAX_AUDIO_BYTES,
+	totalAudioBytes,
+} from "#lib/wire/audio-limits";
+import { messageTooLarge, utf8ByteLength } from "#lib/wire/command-limits";
 import type { AudioArg } from "#lib/wire/protocol";
 
 /**
@@ -70,18 +76,25 @@ export type AudioValidation =
 	| { ok: true; mimeType: "audio/wav" | "audio/mpeg" }
 	| { ok: false; reason: string };
 
+/** What the draft already holds: its clips (decoded bytes) and the rest of the message (text bytes plus the images' base64 characters). */
+export interface DraftWeight {
+	audioBytes: number;
+	otherBytes: number;
+}
+
 /**
  * Gate for one picked, dropped or pasted clip: a WAV or MP3, a model that takes audio, not empty,
- * and within the per-message audio budget together with the clips already attached
- * (`attachedBytes`, decoded).
+ * within the per-message audio budget together with the clips already attached, and small enough
+ * that the whole message (text, images and audio, as base64) still fits one command.
  */
 export function validateAudio(
 	name: string,
 	type: string,
 	bytes: number,
-	attachedBytes: number,
+	attached: DraftWeight,
 	model: AudioModel | undefined,
 ): AudioValidation {
+	const attachedBytes = attached.audioBytes;
 	const mimeType = audioMimeType(name, type);
 	if (!mimeType)
 		return {
@@ -96,6 +109,11 @@ export function validateAudio(
 			ok: false,
 			reason: `"${name}" is too large to send (${megabytes(attachedBytes + bytes)} of audio, over the ${megabytes(MAX_AUDIO_BYTES)} per-message limit). Attach a shorter clip.`,
 		};
+	if (messageTooLarge(attached.otherBytes, base64Chars(attachedBytes + bytes)))
+		return {
+			ok: false,
+			reason: `"${name}" does not fit in one message with the text and images already attached (the limit is 32 MiB in all). Attach a shorter clip or remove an image.`,
+		};
 	return { ok: true, mimeType };
 }
 
@@ -109,9 +127,25 @@ export function audioSendRefusal(
 	return refusal ? `${refusal} Remove the attached audio to send without it.` : undefined;
 }
 
-/** Decoded bytes of the clips in the tray. */
-export function attachedAudioBytes(audios: readonly AudioAttachment[]): number {
-	return totalAudioBytes(audios);
+/** The draft's weight as the command it becomes: clips on one side, the text and the images' base64 on the other. */
+export function draftWeight(
+	text: string,
+	images: ReadonlyArray<{ data: string }>,
+	audios: ReadonlyArray<{ data: string }>,
+): DraftWeight {
+	let otherBytes = utf8ByteLength(text);
+	for (const image of images) otherBytes += image.data.length;
+	return { audioBytes: totalAudioBytes(audios), otherBytes };
+}
+
+/** The tray's clips for audio the session hands back (a withdrawn or rewound prompt, a queued message), which carries no file names. */
+export function restoredAudios(audios: readonly AudioArg[] | undefined): AudioAttachment[] {
+	return (audios ?? []).map(({ type, data, mimeType }, i) => ({
+		type,
+		data,
+		mimeType,
+		name: `Audio clip ${i + 1}`,
+	}));
 }
 
 /** Wire form of the tray: file names stay in the browser. */

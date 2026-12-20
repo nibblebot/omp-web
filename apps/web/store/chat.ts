@@ -4,6 +4,7 @@ import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
 import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session-events";
 import type {
 	AbortAnswer,
+	AudioArg,
 	ImageArg,
 	QueuedCommandRef,
 	QueuedMessageRef,
@@ -14,6 +15,7 @@ import type {
 	WireTranscriptPresentation,
 } from "#lib/wire/protocol";
 import { extractText, scanImages } from "#lib/wire/tool-result";
+import { restoredAudios } from "../prompt/audio";
 import {
 	argumentOf,
 	commandOf,
@@ -1352,11 +1354,17 @@ function startNewSessionNow(): Promise<void> {
 }
 
 /** Prompt insert for a restored queued message: text files come back as chips, not inlined `<file>` blocks. */
-function restoredInsert(msg: { text: string; images?: ImageArg[] }): PromptInsert {
+function restoredInsert(msg: {
+	text: string;
+	images?: ImageArg[];
+	audios?: AudioArg[];
+}): PromptInsert {
 	const { text, files } = splitTextAttachments(msg.text);
+	const audios = restoredAudios(msg.audios);
 	return {
 		text,
 		...(msg.images && msg.images.length > 0 ? { images: msg.images } : {}),
+		...(audios.length > 0 ? { audios } : {}),
 		...(files.length > 0 ? { files } : {}),
 	};
 }
@@ -1365,7 +1373,9 @@ function restoredInsert(msg: { text: string; images?: ImageArg[] }): PromptInser
 export function dequeueLastQueued(): void {
 	void call("popLastQueuedMessage")
 		.then((restored) => {
-			const msg = restored as { text: string; images?: ImageArg[] } | undefined;
+			const msg = restored as
+				| { text: string; images?: ImageArg[]; audios?: AudioArg[] }
+				| undefined;
 			if (msg) setPromptInsert(restoredInsert(msg));
 		})
 		.catch(reportError);
@@ -1381,8 +1391,9 @@ export function stopTurn(): Promise<void> {
 			const withdrawn = answer as AbortAnswer | undefined;
 			if (!withdrawn?.withdrawn) return;
 			const images = withdrawn.editorImages ?? [];
+			const audios = restoredAudios(withdrawn.editorAudios);
 			// A continue shortcut has no prompt to take back: the transcript still resyncs, the draft stays.
-			if (withdrawn.editorText === undefined && images.length === 0) return;
+			if (withdrawn.editorText === undefined && images.length === 0 && audios.length === 0) return;
 			const restored = splitTextAttachments(withdrawn.editorText ?? "");
 			const later = composerContent();
 			setPromptInsert({
@@ -1396,7 +1407,9 @@ export function stopTurn(): Promise<void> {
 				...(images.length > 0 || later.images.length > 0
 					? { images: [...images, ...later.images] }
 					: {}),
-				...(later.audios && later.audios.length > 0 ? { audios: later.audios } : {}),
+				...(audios.length > 0 || (later.audios?.length ?? 0) > 0
+					? { audios: [...audios, ...(later.audios ?? [])] }
+					: {}),
 				...(restored.files.length > 0 || later.files.length > 0
 					? { files: [...restored.files, ...later.files] }
 					: {}),
@@ -1417,7 +1430,9 @@ export function resumeQueuedMessages(): Promise<void> {
 export function editQueuedMessage(ref: QueuedMessageRef): Promise<void> {
 	return call("takeQueued", [ref])
 		.then((restored) => {
-			const msg = restored as { text: string; images?: ImageArg[] } | undefined;
+			const msg = restored as
+				| { text: string; images?: ImageArg[]; audios?: AudioArg[] }
+				| undefined;
 			if (msg) setPromptInsert(restoredInsert(msg));
 		})
 		.catch(reportError);

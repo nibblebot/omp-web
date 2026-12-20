@@ -407,6 +407,8 @@ export interface AbortAnswer {
 	withdrawn: true;
 	editorText?: string;
 	editorImages?: ImageArg[];
+	/** The withdrawn prompt's audio clips (additive); the SDK's draft restores images only. */
+	editorAudios?: AudioArg[];
 }
 
 /**
