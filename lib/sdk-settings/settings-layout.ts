@@ -50,7 +50,7 @@ export const TAB_SECTION_ORDER: Readonly<Record<string, readonly string[]>> = {
 export const ADVANCED_GROUP = "Advanced";
 
 /**
- * Rows that never appear on the web (101): terminal-only rows and rows for a feature the web has
+ * Rows that never appear on the web (99): terminal-only rows and rows for a feature the web has
  * no counterpart for yet. A comment gives the reason where the path does not.
  */
 export const HIDDEN_SETTING_PATHS: Readonly<Record<string, true>> = {
