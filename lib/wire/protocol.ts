@@ -2074,11 +2074,16 @@ export interface UiApprovalGrant {
  * whole multi-line prompt, a title line then details with whitespace preserved.
  * `session` is the label of the approve-for-this-session choice, absent when the call
  * must be approved each time; `grants` are the always-ask-cached choices in display order.
+ * `toolCallId` names the tool call the prompt gates and `parentToolCallId` the eval or bash
+ * call that dispatched it, so the bar can scroll to that call's card (absent on a session
+ * whose SDK does not name them).
  */
 export interface UiApprovalParams {
 	full: string;
 	session?: string;
 	grants?: UiApprovalGrant[];
+	toolCallId?: string;
+	parentToolCallId?: string;
 }
 
 /**

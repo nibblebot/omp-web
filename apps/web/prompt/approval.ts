@@ -1,4 +1,5 @@
 import type { UiApprovalAnswer, UiApprovalParams } from "#lib/wire/protocol";
+import { jumpToToolCard } from "../chat/tool-jump";
 
 /** One answer the approval bar offers, in display order. */
 export interface ApprovalChoice {
@@ -31,6 +32,29 @@ export function approvalChoices(params: UiApprovalParams): ApprovalChoice[] {
 		})),
 		{ label: "Deny", answer: "deny" },
 	];
+}
+
+/**
+ * Whether the bar can reach the call it gates: the call itself, or the eval or bash call that
+ * dispatched it.
+ */
+export function hasApprovedCall(params: UiApprovalParams): boolean {
+	return Boolean(params.toolCallId || params.parentToolCallId);
+}
+
+/**
+ * Scroll to the card of the call an approval gates. A call dispatched from eval or a bash
+ * command draws no card of its own, so the jump falls back to the dispatching call's card.
+ * False when neither card is in the transcript.
+ */
+export async function showApprovedCall(
+	params: UiApprovalParams,
+	jump: (toolCallId: string) => Promise<boolean> = jumpToToolCard,
+): Promise<boolean> {
+	for (const id of [params.toolCallId, params.parentToolCallId]) {
+		if (id && (await jump(id))) return true;
+	}
+	return false;
 }
 
 /** A prompt is a title line, then the tool call's details (whitespace preserved). */
