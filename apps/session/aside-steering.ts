@@ -14,7 +14,6 @@
 //   - A turn that cannot start (a /btw question running, no model) takes nothing: the caller steers.
 // Main moving to another session (a replacing call) hands the span back as stopped.
 
-import { randomUUID } from "node:crypto";
 import type { ImageContent, Message } from "@oh-my-pi/pi-ai";
 import { cfgSteeringTarget } from "@oh-my-pi/pi-coding-agent/modes/settings";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
@@ -23,7 +22,7 @@ import { toError } from "@oh-my-pi/pi-utils";
 import type { AsideHandBack } from "#lib/wire/protocol";
 import type { BtwHistoryService, BtwRecordDto, BtwTurnOptions } from "./btw-history-adapter";
 
-/** A message sent while main works, as the browser composed it. `id` is how the sending tab recognizes a hand-back. */
+/** A message sent while main works, as the browser composed it. `id` is the sending tab's own, so it recognizes a hand-back even one that lands before `steerAside` answers. */
 export interface AsideMessage {
 	id: string;
 	text: string;
@@ -65,6 +64,8 @@ interface Span {
 	readonly sessionId: string;
 	/** The topic's record, once its first turn started. */
 	recordId: string | undefined;
+	/** The history the topic lives in: a session replacement moves `serviceFor` to the new session, but this span's turn stays the old one's to cancel. */
+	service: BtwHistoryService | undefined;
 	/** A turn of the topic is starting or answering; new messages queue. */
 	answering: boolean;
 	/** A turn is starting: a hand-back waits for it, so the message it carries keeps its place. */
@@ -104,6 +105,7 @@ export class AsideSteering {
 		this.#span ??= {
 			sessionId,
 			recordId: undefined,
+			service: undefined,
 			answering: false,
 			starting: false,
 			current: undefined,
@@ -134,12 +136,12 @@ export class AsideSteering {
 		span.ended = outcome;
 		this.#handBack(span);
 		const current = span.current;
-		if (current) void this.#cancel(current.recordId);
+		if (current) void this.#cancel(span, current.recordId);
 	}
 
-	async #cancel(recordId: string): Promise<void> {
+	async #cancel(span: Span, recordId: string): Promise<void> {
 		try {
-			await (await this.#host.service()).cancelBtwTurn(recordId);
+			await span.service?.cancelBtwTurn(recordId);
 		} catch {
 			// Already settled, or another writer's turn: nothing of this span's to stop.
 		}
@@ -154,7 +156,7 @@ export class AsideSteering {
 			pending.push(current.message);
 			// Its turn is cancelled below; the block it never sent must not also reach main as an error fallback.
 			current.steered = true;
-			void this.#cancel(current.recordId);
+			void this.#cancel(span, current.recordId);
 		}
 		pending.push(...span.queue.splice(0));
 		if (pending.length === 0) return;
@@ -188,6 +190,7 @@ export class AsideSteering {
 		} catch {
 			return false;
 		}
+		span.service = service;
 		const opened = Promise.withResolvers<boolean>();
 		let began = false;
 		const turn = service.startBtwTurn(host.session, message.text, {
@@ -333,9 +336,4 @@ export function asideSteeringFor(host: AsideHost): AsideSteering {
 /** The session's aside steering when it was ever used, for a session replacement to retire. */
 export function retireAside(session: AgentSession): void {
 	spans.get(session)?.endRun("stopped");
-}
-
-/** A fresh id for a message the browser sent through `steerAside`. */
-export function newAsideMessageId(): string {
-	return randomUUID();
 }

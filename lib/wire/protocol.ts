@@ -403,17 +403,20 @@ export interface AbortAnswer {
 }
 
 /**
- * Answer of `steerAside` (args `[text, images?]`): whether the session's aside took the message
- * (`steeringTarget: aside`, the agent working, no side turn refused it). A taken message is answered
- * by a /btw side turn that streams as `btw_record` frames and steers the agent only with what it must
- * act on; `id` names it for a later {@link AsideHandBack}. When not taken, the caller steers as usual.
+ * Answer of `steerAside` (args `[id, text, images?]`; `id` is the browser's own name for the message):
+ * whether the session's aside took it (`steeringTarget: aside`, the agent working, no side turn
+ * refused it). A taken message is answered by a /btw side turn that streams as `btw_record` frames
+ * and steers the agent only with what it must act on. When not taken, the caller steers as usual.
  */
-export type AsideAnswer = { taken: false } | { taken: true; id: string };
+export interface AsideAnswer {
+	taken: boolean;
+}
 
 /**
  * A message the aside took and gave back unjudged: the agent was stopped (or failed) before the
  * session could pass it on, so it returns to the composer that sent it (`aside_handback` frame).
- * The `id` is the one `steerAside` answered.
+ * The `id` is the one the sending browser named the message with in `steerAside`; the frame can land
+ * before that call answers (a Stop while the side turn starts), so the browser remembers the id first.
  */
 export interface AsideHandBack {
 	id: string;
@@ -1081,7 +1084,8 @@ export type WebMethodName =
 	| "prompt"
 	| "steer"
 	// `steeringTarget: aside`: a message sent while the agent works, answered right away by a /btw side
-	// turn. Args `[text, images?]`; answers `AsideAnswer`. A mutation (not read-only), readiness-gated.
+	// turn. Args `[id, text, images?]` (`id`: the browser's name for the message, echoed by `aside_handback`);
+	// answers `AsideAnswer`. A mutation (not read-only), readiness-gated.
 	| "steerAside"
 	| "followUp"
 	// `input.continueShortcuts`: a submit that is exactly one configured shortcut
@@ -2214,7 +2218,7 @@ export type SessionScopedFrame =
 	// id) lets the asking tab tell its own record from another tab's. Ringed, idempotent.
 	| { type: "btw_record"; record: WireBtwRecord; streamId?: number }
 	// Messages the aside took (`steerAside`) that the stopped agent never got (additive): each tab
-	// puts the ones whose `id` it was answered back in its composer. Ringed; a tab forgets an id it handled.
+	// puts the ones whose `id` it named back in its composer. Ringed; a tab forgets an id it handled.
 	| { type: "aside_handback"; messages: AsideHandBack[] }
 	// A queued slash command starts running: its typed text is echoed into the transcript.
 	| { type: "command_echo"; text: string }

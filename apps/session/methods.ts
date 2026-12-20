@@ -112,12 +112,7 @@ import {
 	waitVibeWorkers,
 } from "./vibe-service";
 import { serviceFor, type BtwPageCursor, type BtwTurnOptions } from "./btw-history-adapter";
-import {
-	asideSteeringFor,
-	newAsideMessageId,
-	type AsideHost,
-	type AsideMessage,
-} from "./aside-steering";
+import { asideSteeringFor, type AsideHost, type AsideMessage } from "./aside-steering";
 import {
 	abortCompactionRun,
 	cancelPendingColdCompactionRun,
@@ -645,9 +640,12 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 		// that steers the agent only with what it must act on). `taken: false` means nothing took it
 		// (aside off, the agent idle, a /btw question running): the browser steers as usual.
 		steerAside: async (entry, a) => {
-			const text = typeof a[0] === "string" ? a[0] : "";
-			const images = a[1] as Images;
-			const id = newAsideMessageId();
+			// The browser names its message (args `[id, text, images?]`), so a hand-back that lands
+			// before this call answers still finds the id it remembered.
+			const id = typeof a[0] === "string" ? a[0] : "";
+			if (id === "") throw new Error("steerAside needs a message id.");
+			const text = typeof a[1] === "string" ? a[1] : "";
+			const images = a[2] as Images;
 			const taken = await asideSteeringFor(asideHost(entry)).ask({
 				id,
 				text,
@@ -655,7 +653,7 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 			});
 			if (!taken) return { taken: false } satisfies AsideAnswer;
 			noteUserInput(text, images);
-			return { taken: true, id } satisfies AsideAnswer;
+			return { taken: true } satisfies AsideAnswer;
 		},
 		// `input.continueShortcuts`: the submitted text was exactly a configured shortcut, so it is
 		// not a message. `resume()` interrupts a running turn first and continues from current state.

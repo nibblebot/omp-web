@@ -10,7 +10,12 @@ import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-sessi
 import { BTW_INJECT_MESSAGE_TYPE } from "@oh-my-pi/pi-coding-agent/session/messages";
 import { cleanupTempDirs, tempDir } from "#lib/testkit/temp-dir.testkit";
 import type { AsideHandBack } from "#lib/wire/protocol";
-import { AsideSteering, type AsideHost, type AsideMessage } from "../aside-steering";
+import {
+	AsideSteering,
+	asideSteeringFor,
+	type AsideHost,
+	type AsideMessage,
+} from "../aside-steering";
 import { serviceFor, type BtwRecordDto } from "../btw-history-adapter";
 
 afterAll(cleanupTempDirs);
@@ -37,6 +42,8 @@ function fixture(
 		streaming?: boolean;
 		model?: boolean;
 		failTurns?: boolean;
+		/** Holds every `ensureOnDisk` (a side turn opening) until it resolves. */
+		diskGate?: Promise<void>;
 	} = {},
 ) {
 	const artifactsDir = tempDir("omp-aside-");
@@ -44,6 +51,8 @@ function fixture(
 	const scripts: Script[] = [];
 	const ephemeralCalls: EphemeralArgs[] = [];
 	const injected: Array<{ customType: string; content: unknown }> = [];
+	const runStateListeners: Array<(state: "running" | "idle") => void> = [];
+	const eventListeners: Array<(event: unknown) => void> = [];
 	const session = {
 		model: options.model === false ? undefined : { api: "test-api", provider: "test", id: "m" },
 		settings: Settings.isolated({ steeringTarget: options.target ?? "aside" }),
@@ -55,7 +64,17 @@ function fixture(
 			getSessionId: () => sessionId,
 			getLeafId: () => "leaf",
 			getArtifactsDir: () => artifactsDir,
-			ensureOnDisk: async () => {},
+			ensureOnDisk: async () => {
+				await options.diskGate;
+			},
+		},
+		subscribeRunState: (listener: (state: "running" | "idle") => void) => {
+			runStateListeners.push(listener);
+			return () => {};
+		},
+		subscribe: (listener: (event: unknown) => void) => {
+			eventListeners.push(listener);
+			return () => {};
 		},
 		runEphemeralTurn: async (args: EphemeralArgs) => {
 			ephemeralCalls.push(args);
@@ -91,7 +110,7 @@ function fixture(
 	const errors: string[] = [];
 	const watchers = new Set<() => void>();
 	const changed = (): void => {
-		for (const watcher of [...watchers]) watcher();
+		for (const watcher of watchers) watcher();
 	};
 	/** Resolves once `condition` holds, checked after every event the host sees. */
 	const until = (condition: () => boolean): Promise<void> => {
@@ -130,8 +149,11 @@ function fixture(
 		error: (message) => errors.push(message),
 	};
 	return {
+		host,
 		aside: new AsideSteering(host),
-		session: session as unknown as { isStreaming: boolean },
+		runStateListeners,
+		eventListeners,
+		session: session as unknown as { isStreaming: boolean; isRunActive: boolean },
 		scripts,
 		ephemeralCalls,
 		injected,
@@ -250,5 +272,70 @@ describe("aside steering span", () => {
 		expect(await f.aside.ask(message("a", "please also lint"))).toBe(true);
 		await f.until(() => f.verbatim.length === 1);
 		expect(f.verbatim.map((sent) => sent.text)).toEqual(["please also lint"]);
+	});
+
+	test("a Stop that lands while its side turn is starting still hands the message back", async () => {
+		const disk = Promise.withResolvers<void>();
+		const f = fixture({ diskGate: disk.promise });
+		f.scripts.push({ deltas: [], reply: "x", release: new Promise<void>(() => {}) });
+		const asking = f.aside.ask(message("a", "first"));
+		// The turn is still opening when the run is stopped.
+		f.aside.endRun("stopped");
+		disk.resolve();
+		expect(await asking).toBe(true);
+		await f.until(() => f.handedBack.length === 1);
+		expect(f.handedBack).toEqual([{ id: "a", text: "first" }]);
+		expect(f.verbatim).toEqual([]);
+		// Its side turn was stopped too: nothing is left running to answer it.
+		await f.until(() => settledAs(f, "cancelled", 1));
+	});
+
+	describe("run subscriptions", () => {
+		test("a new run starting hands back what a run that never ended still held", async () => {
+			const f = fixture();
+			const aside = asideSteeringFor(f.host);
+			expect(aside).toBe(asideSteeringFor(f.host));
+			f.scripts.push({ deltas: [], reply: "x", release: new Promise<void>(() => {}) });
+			expect(await aside.ask(message("a"))).toBe(true);
+			for (const listener of f.runStateListeners) listener("running");
+			await f.until(() => f.handedBack.length === 1);
+			expect(f.handedBack.map((handed) => handed.id)).toEqual(["a"]);
+		});
+
+		test("agent_end finishes the run (messages go to main) unless it was aborted or failed (back to the composer)", async () => {
+			const end = (stopReason: string) => ({
+				type: "agent_end",
+				messages: [{ role: "assistant", stopReason }],
+			});
+			const finished = fixture();
+			const finishedAside = asideSteeringFor(finished.host);
+			finished.scripts.push({ deltas: [], reply: "x", release: new Promise<void>(() => {}) });
+			await finishedAside.ask(message("a"));
+			finished.session.isRunActive = false;
+			for (const listener of finished.eventListeners) listener(end("stop"));
+			await finished.until(() => finished.verbatim.length === 1);
+			expect(finished.handedBack).toEqual([]);
+
+			const stopped = fixture();
+			const stoppedAside = asideSteeringFor(stopped.host);
+			stopped.scripts.push({ deltas: [], reply: "x", release: new Promise<void>(() => {}) });
+			await stoppedAside.ask(message("a"));
+			stopped.session.isRunActive = false;
+			for (const listener of stopped.eventListeners) listener(end("aborted"));
+			await stopped.until(() => stopped.handedBack.length === 1);
+			expect(stopped.verbatim).toEqual([]);
+		});
+
+		test("an agent_end of a loop that goes on (run still active) ends nothing", async () => {
+			const f = fixture();
+			const aside = asideSteeringFor(f.host);
+			f.scripts.push({ deltas: [], reply: "x", release: new Promise<void>(() => {}) });
+			await aside.ask(message("a"));
+			for (const listener of f.eventListeners) {
+				listener({ type: "agent_end", messages: [{ role: "assistant", stopReason: "stop" }] });
+			}
+			expect(f.verbatim).toEqual([]);
+			expect(f.handedBack).toEqual([]);
+		});
 	});
 });

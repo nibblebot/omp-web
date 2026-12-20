@@ -751,11 +751,8 @@ async function handleCommand(cmd: ClientCommand): Promise<void> {
 				const replacesSession = SESSION_REPLACING_METHODS.some(
 					(replacing) => replacing === cmd.method,
 				);
-				if (replacesSession) {
-					retireComposerPrediction(entry);
-					// Messages the aside still holds for the old session go back to the composer.
-					retireAside(entry.session);
-				}
+				if (replacesSession) retireComposerPrediction(entry);
+				const sessionIdBefore = entry.session.sessionId;
 				await sessionChangeGate.track(cmd.method, async () => {
 					const run = (): Promise<unknown> =>
 						cmd.method === "login"
@@ -782,6 +779,11 @@ async function handleCommand(cmd: ClientCommand): Promise<void> {
 					}
 					// Agent mesh peers read this session's agents from the transcript Main names.
 					if (replacesSession) followMainTranscript(entry);
+					// Messages the aside still holds for the old session go back to the composer, once the
+					// call really moved the session (a refused or cancelled one leaves the agent working).
+					if (replacesSession && entry.session.sessionId !== sessionIdBefore) {
+						retireAside(entry.session);
+					}
 					// A settings write that changes the transcript (display.collapseCompacted) resyncs
 					// history like a HISTORY_RELOAD method, so attached transcripts follow the setting.
 					const reloadsHistory =

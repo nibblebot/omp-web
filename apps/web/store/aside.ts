@@ -14,7 +14,11 @@ import { call } from "./transport";
  * (`aside_handback`) into the composer that sent it.
  */
 
-/** The ids `steerAside` answered this tab, until their hand-back or the end of the page. */
+/**
+ * The ids this tab named messages with in `steerAside`, until their hand-back or the end of the page.
+ * An id is recorded before the call: a Stop while the side turn starts hands the message back before
+ * the call answers.
+ */
 const sent = new Set<string>();
 /** A bound on the ids kept, so a long session cannot grow the set without limit. */
 const MAX_REMEMBERED = 200;
@@ -30,13 +34,17 @@ export function asideSteeringApplies(streaming: boolean, hasAudio: boolean): boo
 
 /** Sends a message through the aside; the session steers the agent as usual when no side turn took it. */
 export async function steerViaAside(text: string, images: ImageArg[] | undefined): Promise<void> {
-	const answer = (await call("steerAside", [text, images])) as AsideAnswer;
-	if (answer.taken) {
-		sent.add(answer.id);
-		if (sent.size > MAX_REMEMBERED) sent.delete(sent.values().next().value as string);
-		return;
+	const id = crypto.randomUUID();
+	sent.add(id);
+	if (sent.size > MAX_REMEMBERED) sent.delete(sent.values().next().value as string);
+	let taken = false;
+	try {
+		taken = ((await call("steerAside", [id, text, images])) as AsideAnswer).taken;
+	} finally {
+		// Not taken (or failed): nothing will hand it back, and the message steers as usual.
+		if (!taken) sent.delete(id);
 	}
-	await call("steer", [text, images]);
+	if (!taken) await call("steer", [text, images]);
 }
 
 /**

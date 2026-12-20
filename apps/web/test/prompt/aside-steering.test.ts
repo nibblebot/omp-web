@@ -36,11 +36,13 @@ const methods = () => calls.map((call) => call.method);
 
 describe("dispatching a message while the agent works", () => {
 	test("goes to the aside, and does not also steer when a side turn took it", async () => {
-		aside = { taken: true, id: "m1" };
+		aside = { taken: true };
 		dispatchInput("also add tests", undefined, "enter");
 		await Promise.resolve();
 		await Promise.resolve();
-		expect(calls).toEqual([{ method: "steerAside", args: ["also add tests", undefined] }]);
+		expect(calls).toHaveLength(1);
+		expect(calls[0]!.method).toBe("steerAside");
+		expect(calls[0]!.args.slice(1)).toEqual(["also add tests", undefined]);
 	});
 
 	test("steers as usual when no side turn took it", async () => {
@@ -48,10 +50,9 @@ describe("dispatching a message while the agent works", () => {
 		await Promise.resolve();
 		await Promise.resolve();
 		await Promise.resolve();
-		expect(calls).toEqual([
-			{ method: "steerAside", args: ["also add tests", undefined] },
-			{ method: "steer", args: ["also add tests", undefined] },
-		]);
+		expect(methods()).toEqual(["steerAside", "steer"]);
+		expect(calls[0]!.args.slice(1)).toEqual(["also add tests", undefined]);
+		expect(calls[1]!.args).toEqual(["also add tests", undefined]);
 	});
 
 	test("the steer setting, an idle agent and a command never reach the aside", () => {
@@ -78,18 +79,44 @@ describe("dispatching a message while the agent works", () => {
 
 describe("a hand-back", () => {
 	test("returns the messages this tab sent, ahead of what was typed since, and ignores others", async () => {
-		aside = { taken: true, id: "mine" };
+		aside = { taken: true };
 		dispatchInput("first", undefined, "enter");
 		await Promise.resolve();
 		await Promise.resolve();
+		const id = calls[0]!.args[0] as string;
 		applyAsideHandBack([
 			{ id: "someone-else", text: "not mine" },
-			{ id: "mine", text: "first" },
+			{ id, text: "first" },
 		]);
 		expect(promptInsert()).toMatchObject({ text: "first", replace: true });
 		// Handled once: a replayed frame restores nothing more.
 		setPromptInsert(null);
-		applyAsideHandBack([{ id: "mine", text: "first" }]);
+		applyAsideHandBack([{ id, text: "first" }]);
+		expect(promptInsert()).toBeNull();
+	});
+
+	test("one that lands before the aside's answer still finds its message", async () => {
+		// A Stop while the side turn starts: the frame arrives ahead of the call's answer.
+		const answer = Promise.withResolvers<unknown>();
+		aside = answer.promise;
+		dispatchInput("first", undefined, "enter");
+		await Promise.resolve();
+		const id = calls[0]!.args[0] as string;
+		applyAsideHandBack([{ id, text: "first" }]);
+		expect(promptInsert()).toMatchObject({ text: "first", replace: true });
+		answer.resolve({ taken: true });
+		await Promise.resolve();
+		// Taken, so nothing steers it on top of the hand-back.
+		expect(methods()).toEqual(["steerAside"]);
+	});
+
+	test("a message no side turn took is forgotten: a later frame for its id restores nothing", async () => {
+		dispatchInput("first", undefined, "enter");
+		await Promise.resolve();
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(methods()).toEqual(["steerAside", "steer"]);
+		applyAsideHandBack([{ id: calls[0]!.args[0] as string, text: "first" }]);
 		expect(promptInsert()).toBeNull();
 	});
 });
