@@ -414,7 +414,11 @@ export async function runTurnAction(act: "edit" | "retry", turn: TurnRef): Promi
 	const refusal =
 		turnActionRefusal() ??
 		(act === "retry" && !isReady() ? "The attached session is not ready yet." : null) ??
-		(act === "retry" && (draft.text.trim() || draft.images.length > 0 || draft.files.length > 0)
+		(act === "retry" &&
+		(draft.text.trim() ||
+			draft.images.length > 0 ||
+			(draft.audios?.length ?? 0) > 0 ||
+			draft.files.length > 0)
 			? "Send or clear the draft to retry this turn"
 			: null);
 	if (refusal) {

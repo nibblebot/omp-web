@@ -50,6 +50,15 @@ import {
 } from "../../../prompt/paste";
 import { importTextAttachment, type TextAttachment } from "../../../prompt/attachments";
 import {
+	attachedAudioBytes,
+	AUDIO_ACCEPT,
+	isAudioFile,
+	modelAcceptsAudio,
+	readAudioPayload,
+	validateAudio,
+	type AudioAttachment,
+} from "../../../prompt/audio";
+import {
 	type DraftIntegrationMention,
 	integrationMentionsInDraft,
 	removeIntegrationMention,
@@ -66,6 +75,7 @@ import { enterSends } from "../../../prompt/enter-key";
 import { compactComposer, registerAttachPicker } from "../../../prompt/compact-composer";
 import { keepComposerFocus } from "./PromptActions";
 import { AttachmentChip } from "./AttachmentChip";
+import { AudioChip } from "./AudioChip";
 import { IntegrationMentionChip } from "./IntegrationMentionChip";
 import { AutocompletePopup } from "./AutocompletePopup";
 import { PromptHistoryPicker } from "./PromptHistoryPicker";
@@ -97,6 +107,9 @@ interface PromptComposerProps {
 	ariaLabel?: string;
 	images?: () => ImageArg[];
 	setImages?: Setter<ImageArg[]>;
+	/** WAV and MP3 clips for a model that takes audio; never saved with the draft. */
+	audios?: () => AudioAttachment[];
+	setAudios?: Setter<AudioAttachment[]>;
 	files?: () => TextAttachment[];
 	setFiles?: Setter<TextAttachment[]>;
 	ac?: PromptAutocomplete;
@@ -134,6 +147,7 @@ export const PromptComposer: Component<PromptComposerProps> = (props) => {
 		equals: (a, b) => (a && b ? draftKey(a) === draftKey(b) : a === b),
 	});
 	const images = () => props.images?.() ?? [];
+	const audios = () => props.audios?.() ?? [];
 	const files = () => props.files?.() ?? [];
 	const unsaved = createMemo(() => unsavedFileIds(files()));
 	// Magic keyword highlight and ghost text share one mirror behind the textarea.
@@ -199,7 +213,12 @@ export const PromptComposer: Component<PromptComposerProps> = (props) => {
 		if (props.textOnly) return;
 		onCleanup(registerAttachPicker(() => fileInput.click()));
 		onCleanup(
-			registerComposerContent(() => ({ text: props.message(), images: images(), files: files() })),
+			registerComposerContent(() => ({
+				text: props.message(),
+				images: images(),
+				audios: audios(),
+				files: files(),
+			})),
 		);
 	});
 	// A tapped suggestion chip is the touch route to Tab / ArrowRight.
@@ -224,11 +243,13 @@ export const PromptComposer: Component<PromptComposerProps> = (props) => {
 		if (insert.replace) {
 			props.setMessage(insert.text);
 			props.setImages?.(insert.images ?? []);
+			props.setAudios?.(insert.audios ?? []);
 			props.setFiles?.(insert.files ?? []);
 		} else {
 			if (insert.text)
 				props.setMessage((prev) => (prev.trim() ? `${prev}\n${insert.text}` : insert.text));
 			if (insert.images?.length) props.setImages?.((prev) => [...prev, ...insert.images!]);
+			if (insert.audios?.length) props.setAudios?.((prev) => [...prev, ...insert.audios!]);
 			if (insert.files?.length) props.setFiles?.((prev) => [...prev, ...insert.files!]);
 		}
 		requestAnimationFrame(() => {
@@ -271,6 +292,8 @@ export const PromptComposer: Component<PromptComposerProps> = (props) => {
 			if (!shown) return;
 			props.setMessage(shown.text);
 			props.setImages?.(shown.images);
+			// Drafts never store audio, so a clip stays with the session it was attached in.
+			props.setAudios?.([]);
 			props.setFiles?.(shown.files ?? []);
 			setPasteNote(null);
 			setPasteError(null);
@@ -347,6 +370,35 @@ export const PromptComposer: Component<PromptComposerProps> = (props) => {
 				files.map((file) => file.type),
 			),
 		);
+	};
+
+	// Clips read concurrently each count against the per-message audio budget before they land.
+	let reservedAudioBytes = 0;
+	/** Attach a WAV or MP3 when the model takes audio and the clip fits; the refusal otherwise. */
+	const attachAudio = async (file: File): Promise<void> => {
+		const check = validateAudio(
+			file.name,
+			file.type,
+			file.size,
+			attachedAudioBytes(audios()) + reservedAudioBytes,
+			state.model,
+		);
+		if (!check.ok) {
+			setPasteError(check.reason);
+			return;
+		}
+		reservedAudioBytes += file.size;
+		try {
+			const data = await readAudioPayload(file);
+			props.setAudios?.((prev) => [
+				...prev,
+				{ type: "audio", data, mimeType: check.mimeType, name: file.name },
+			]);
+		} catch {
+			setPasteError(`"${file.name}" could not be read.`);
+		} finally {
+			reservedAudioBytes -= file.size;
+		}
 	};
 
 	const onPaste = (e: ClipboardEvent): void => {
@@ -450,6 +502,10 @@ export const PromptComposer: Component<PromptComposerProps> = (props) => {
 	};
 
 	const importFile = async (f: File): Promise<void> => {
+		if (isAudioFile(f.name, f.type)) {
+			await attachAudio(f);
+			return;
+		}
 		if (f.type.startsWith("image/")) {
 			await attachImage([f], `"${f.name}"`);
 			return;
@@ -547,7 +603,10 @@ export const PromptComposer: Component<PromptComposerProps> = (props) => {
 					!props.textOnly &&
 					draftSkipsAsk(state.uiRequest, {
 						text: props.message(),
-						attachments: images().length > 0 || files().some((f) => f.text !== undefined),
+						attachments:
+							images().length > 0 ||
+							audios().length > 0 ||
+							files().some((f) => f.text !== undefined),
 					})
 				}
 			>
@@ -573,6 +632,19 @@ export const PromptComposer: Component<PromptComposerProps> = (props) => {
 					</For>
 				</div>
 			)}
+			<Show when={audios().length > 0}>
+				<div class="attachment-tray" role="group" aria-label="Attached audio">
+					<For each={audios()}>
+						{(audio) => (
+							<AudioChip
+								audio={audio}
+								unheard={!modelAcceptsAudio(state.model)}
+								onRemove={() => props.setAudios?.((prev) => prev.filter((x) => x !== audio))}
+							/>
+						)}
+					</For>
+				</div>
+			</Show>
 			<Show when={files().length > 0}>
 				<div class="attachment-tray" role="group" aria-label="Attached files">
 					<For each={files()}>
@@ -779,7 +851,7 @@ export const PromptComposer: Component<PromptComposerProps> = (props) => {
 						<input
 							ref={fileInput}
 							type="file"
-							accept={ATTACH_ACCEPT}
+							accept={`${ATTACH_ACCEPT},${AUDIO_ACCEPT}`}
 							multiple
 							hidden
 							aria-hidden="true"
@@ -799,7 +871,7 @@ export const PromptComposer: Component<PromptComposerProps> = (props) => {
 						<button
 							type="button"
 							class="prompt-attach"
-							title="Attach files (images + text, validated)"
+							title="Attach files (images, text, and WAV or MP3 audio for models that take audio; validated)"
 							aria-label="Attach files"
 							onMouseDown={keepComposerFocus}
 							onClick={() => fileInput.click()}

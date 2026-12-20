@@ -329,6 +329,11 @@
 	color: var(--muted);
 	white-space: nowrap;
 }
+.attachment-chip-player {
+	flex: 0 1 220px;
+	min-width: 0;
+	height: 28px;
+}
 .attachment-chip--error .attachment-chip-meta {
 	color: var(--error-text);
 	white-space: normal;

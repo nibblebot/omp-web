@@ -17,7 +17,7 @@ export function commandBytes(command: unknown): number {
 
 /** User-readable refusal for a command of `bytes` over `limit` bytes. */
 export function commandTooLargeMessage(bytes: number, limit: number): string {
-	return `this request is ${(bytes / MIB).toFixed(1)} MiB, over the ${(limit / MIB).toFixed(1)} MiB per-message limit; send fewer or smaller images in one message and try again`;
+	return `this request is ${(bytes / MIB).toFixed(1)} MiB, over the ${(limit / MIB).toFixed(1)} MiB per-message limit; send fewer or smaller images or audio clips in one message and try again`;
 }
 
 /** Chars per encodeInto pass of {@link utf8ByteLength}; 3 UTF-8 bytes per UTF-16 unit at most, so the scratch below always fits one pass. */

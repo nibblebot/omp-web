@@ -1,4 +1,4 @@
-import type { ImageArg } from "#lib/wire/protocol";
+import type { AudioArg, ImageArg } from "#lib/wire/protocol";
 import { slashBusyPolicy, type SlashCommandSource } from "#lib/wire/slash-busy";
 import { requestDangerConfirm } from "./danger-confirm";
 import { goalRouteArgs } from "./goal-dispatch";
@@ -153,6 +153,7 @@ function forwardSlash(
 	source: SlashCommandSource | undefined,
 	args: string,
 	images?: ImageArg[],
+	audios?: AudioArg[],
 ): void {
 	recordCommandUse(name);
 	const policy = state.streaming ? slashBusyPolicy({ source, name, args }) : "now";
@@ -164,18 +165,21 @@ function forwardSlash(
 		return;
 	}
 	if (policy === "queue") {
-		void call("queueCommand", commandArgs(text, images)).catch(showError);
+		void call("queueCommand", commandArgs(text, images, audios)).catch(showError);
 		return;
 	}
 	pushNotice("echo", text);
-	void call("prompt", commandArgs(text, images)).catch(showError);
+	void call("prompt", commandArgs(text, images, audios)).catch(showError);
 }
 
-/** Call args for a forwarded command: images ride along only when attached. */
+/** Call args for a forwarded command: images and audio ride along only when attached (audio is the third argument). */
 function commandArgs(
 	text: string,
 	images: ImageArg[] | undefined,
-): [string] | [string, ImageArg[]] {
+	audios?: AudioArg[],
+): [string] | [string, ImageArg[]] | [string, ImageArg[] | undefined, AudioArg[]] {
+	if (audios && audios.length > 0)
+		return [text, images && images.length > 0 ? images : undefined, audios];
 	return images && images.length > 0 ? [text, images] : [text];
 }
 
@@ -676,7 +680,12 @@ export function queueMethod(
 	return steering ? (streaming ? "steer" : "prompt") : "followUp";
 }
 
-export function dispatchInput(text: string, images: ImageArg[] | undefined, mode: InputMode): void {
+export function dispatchInput(
+	text: string,
+	images: ImageArg[] | undefined,
+	mode: InputMode,
+	audios?: AudioArg[],
+): void {
 	const trimmed = text.trim();
 	// `input.continueShortcuts`: a lone `.`/`c` continues the agent without a message and
 	// interrupts a running turn, as the TUI does; it is never sent as a prompt. Images keep
@@ -690,6 +699,7 @@ export function dispatchInput(text: string, images: ImageArg[] | undefined, mode
 		!askFormWaiting &&
 		trimmed &&
 		(!images || images.length === 0) &&
+		(!audios || audios.length === 0) &&
 		isContinueShortcut(trimmed, interviewing)
 	) {
 		void call("resumeAgent", [trimmed]).catch(showError);
@@ -748,7 +758,7 @@ export function dispatchInput(text: string, images: ImageArg[] | undefined, mode
 				// has already toasted why; it gets the notice like any disabled one.
 				if (featurePreferences()[off.id] && !isFeatureEnabled(off.id)) {
 					void activateFeatures(preferredFeatureIds()).then(() => {
-						if (isFeatureEnabled(off.id)) dispatchInput(text, images, mode);
+						if (isFeatureEnabled(off.id)) dispatchInput(text, images, mode, audios);
 						else pushNotice("info", disabledFeatureNotice(parsed.name, off));
 					});
 					return;
@@ -782,30 +792,30 @@ export function dispatchInput(text: string, images: ImageArg[] | undefined, mode
 			}
 			// Agent-side builtin/skill/extension/file command. Its command_output frames
 			// don't arrive over the browser socket transport (documented tradeoff).
-			forwardSlash(trimmed, entry.name, entry.source, parsed.args, images);
+			forwardSlash(trimmed, entry.name, entry.source, parsed.args, images, audios);
 			return;
 		}
 		case "queue": {
 			const body = parsed.text.trim();
-			if (!body && (!images || images.length === 0)) return;
+			if (!body && (!images || images.length === 0) && (!audios || audios.length === 0)) return;
 			// `->` forces steer-queue: steer errors on an idle session, so it
 			// falls back to prompt. `=>` forces follow-up queue in both states.
 			const method = queueMethod(parsed.steering, state.streaming);
-			void call(method, [body, images && images.length > 0 ? images : undefined]).catch(showError);
+			void call(method, messageArgs(body, images, audios)).catch(showError);
 			return;
 		}
 		case "text": {
-			if (!trimmed && (!images || images.length === 0)) return;
+			if (!trimmed && (!images || images.length === 0) && (!audios || audios.length === 0)) return;
 			// steer on an idle session errors server-side; Enter falls back to prompt.
 			const method = mode === "followup" ? "followUp" : state.streaming ? "steer" : "prompt";
 			const payload = images && images.length > 0 ? images : undefined;
 			// `steeringTarget: aside`: a plain message sent while the agent works is answered by the
 			// session's aside (a /btw side turn) instead of steering it; it steers as usual when no side
-			// turn takes the message, or queued annotations ride the prompt.
+			// turn takes the message, when the message carries audio, or when queued annotations ride the prompt.
 			if (
 				method === "steer" &&
 				state.review.queuedAnnotationIds.length === 0 &&
-				asideSteeringApplies(state.streaming, false)
+				asideSteeringApplies(state.streaming, (audios?.length ?? 0) > 0)
 			) {
 				void steerViaAside(trimmed, payload).catch(showError);
 				return;
@@ -814,9 +824,19 @@ export function dispatchInput(text: string, images: ImageArg[] | undefined, mode
 			if (state.review.queuedAnnotationIds.length)
 				void import("../store/review")
 					.then(({ withQueuedAnnotations }) => withQueuedAnnotations(trimmed))
-					.then((prompt) => call(method, [prompt, payload]))
+					.then((prompt) => call(method, messageArgs(prompt, images, audios)))
 					.catch(showError);
-			else void call(method, [trimmed, payload]).catch(showError);
+			else void call(method, messageArgs(trimmed, images, audios)).catch(showError);
 		}
 	}
+}
+
+/** Args of prompt/steer/followUp: `[text, images?, audios?]`; a missing images slot is undefined, and audio is sent only when attached. */
+function messageArgs(
+	text: string,
+	images: ImageArg[] | undefined,
+	audios: AudioArg[] | undefined,
+): [string, ImageArg[] | undefined] | [string, ImageArg[] | undefined, AudioArg[]] {
+	const attached = images && images.length > 0 ? images : undefined;
+	return audios && audios.length > 0 ? [text, attached, audios] : [text, attached];
 }

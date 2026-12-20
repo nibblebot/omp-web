@@ -350,6 +350,13 @@ export type SubagentImageResult =
 /** Image payload accepted by prompt/steer/followUp (structurally compatible with pi-ai's ImageContent). */
 export type ImageArg = { type: "image"; data: string; mimeType: string; detail?: string };
 
+/**
+ * Audio payload accepted as the optional third positional argument of prompt/steer/followUp/queueCommand
+ * (`[text, images?, audios?]`; structurally pi-ai's AudioContent). The composer sends WAV (`audio/wav`)
+ * and MP3 (`audio/mpeg`) only, for a model whose `input` lists "audio"; see `audio-limits.ts`.
+ */
+export type AudioArg = { type: "audio"; data: string; mimeType: string };
+
 /** Kind of a user-authored queued message: a steer (delivered at the next model call) or a follow-up (after the turn). */
 export type QueuedMessageKind = "steer" | "follow-up";
 /** A queued message a Stop withdrew from the live queues; held until the queue is resumed. */

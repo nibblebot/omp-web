@@ -1396,6 +1396,7 @@ export function stopTurn(): Promise<void> {
 				...(images.length > 0 || later.images.length > 0
 					? { images: [...images, ...later.images] }
 					: {}),
+				...(later.audios && later.audios.length > 0 ? { audios: later.audios } : {}),
 				...(restored.files.length > 0 || later.files.length > 0
 					? { files: [...restored.files, ...later.files] }
 					: {}),

@@ -554,6 +554,18 @@ export const PaperclipIcon: Component<IconProps> = (props) => (
 	</Svg>
 );
 
+/** An audio clip's glyph on a composer attachment chip, Lucide's audio-lines. */
+export const AudioLinesIcon: Component<IconProps> = (props) => (
+	<Svg class={props.class}>
+		<path d="M2 10v3" />
+		<path d="M6 6v11" />
+		<path d="M10 3v18" />
+		<path d="M14 8v7" />
+		<path d="M18 5v13" />
+		<path d="M22 10v3" />
+	</Svg>
+);
+
 /** Running-subagents glyph in the composer actions, drawn with Lucide's bot. */
 export const BotIcon: Component<IconProps> = (props) => (
 	<Svg class={props.class}>

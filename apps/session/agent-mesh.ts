@@ -26,8 +26,12 @@ export function bindSessionMesh(entry: SessionEntry): void {
  * budget, as the SDK's hosts note it for every non-empty submission (modes/rpc/rpc-mode.ts,
  * modes/controllers/input-controller.ts). Without it a peer's budget never resets.
  */
-export function noteUserInput(text: string, images: readonly unknown[] | undefined): void {
-	if (text.trim() || images?.length) agentMesh()?.noteUserInput();
+export function noteUserInput(
+	text: string,
+	images: readonly unknown[] | undefined,
+	audios?: readonly unknown[],
+): void {
+	if (text.trim() || images?.length || audios?.length) agentMesh()?.noteUserInput();
 }
 
 /**

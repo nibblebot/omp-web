@@ -51,9 +51,10 @@ import {
 	READ_ONLY_METHODS,
 	TOOL_BRIEF_DESCRIPTION_CHARS,
 } from "#lib/wire/protocol";
+import { oversizedAudioNotice } from "#lib/wire/audio-limits";
 import { oversizedImageNotice } from "#lib/wire/image-limits";
 import { acceptsSamplingValue, isSamplingParameter, samplingValueError } from "#lib/wire/sampling";
-import type { CollabSession, Images } from "./collab-session";
+import type { Audios, CollabSession, Images } from "./collab-session";
 import { hasQueuedCompaction, removeQueuedCommand } from "./command-queue";
 import { holdsFollowUps, queuedCompactionCommand } from "./queued-compaction";
 import type { DaemonBroker } from "./daemon-broker";
@@ -626,15 +627,20 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 		...terminalMethods.methods,
 		prompt: async (entry, a) => {
 			const text = a[0] as string;
-			const images = a[1] as Images;
-			noteUserInput(text, images);
-			if (await deps.collab.runBuiltinSlashCommand(entry, text, images)) return undefined;
-			void deps.collab.fireAndForgetPrompt(entry, text, images);
+			const images = (a[1] ?? undefined) as Images;
+			const audios = (a[2] ?? undefined) as Audios;
+			noteUserInput(text, images, audios);
+			if (await deps.collab.runBuiltinSlashCommand(entry, text, images, audios)) return undefined;
+			void deps.collab.fireAndForgetPrompt(entry, text, images, audios);
 			return undefined;
 		},
+		// Audio rides the SDK's steer/follow-up options (`SteerOptions.audios`, `FollowUpOptions.audios`),
+		// so a clip sent during a running turn queues like any steer or follow-up.
 		steer: async (entry, a) => {
-			noteUserInput(a[0] as string, a[1] as Images);
-			return entry.session.steer(a[0] as string, a[1] as Images);
+			const images = (a[1] ?? undefined) as Images;
+			const audios = (a[2] ?? undefined) as Audios;
+			noteUserInput(a[0] as string, images, audios);
+			return entry.session.steer(a[0] as string, images, audios?.length ? { audios } : undefined);
 		},
 		// `steeringTarget: aside`: the aside answers a message sent while the agent works (a /btw side turn
 		// that steers the agent only with what it must act on). `taken: false` means nothing took it
@@ -662,17 +668,26 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 			await entry.session.resume();
 		},
 		followUp: async (entry, a) => {
-			const images = a[1] as Images;
-			noteUserInput(a[0] as string, images);
+			const images = (a[1] ?? undefined) as Images;
+			const audios = (a[2] ?? undefined) as Audios;
+			noteUserInput(a[0] as string, images, audios);
 			// A `/compact` queued for turn end holds later follow-ups behind it (as interactive mode does):
 			// they join the command queue and run after it, not into the turn that is about to yield.
 			if (holdsFollowUps(entry)) {
-				const notice = oversizedImageNotice(images);
+				const notice = oversizedImageNotice(images) ?? oversizedAudioNotice(audios);
 				if (notice) throw new Error(notice);
-				entry.queuedCommands.commands.push({ text: a[0] as string, images });
+				entry.queuedCommands.commands.push({
+					text: a[0] as string,
+					images,
+					...(audios?.length ? { audios } : {}),
+				});
 				return;
 			}
-			return entry.session.followUp(a[0] as string, images);
+			return entry.session.followUp(
+				a[0] as string,
+				images,
+				audios?.length ? { audios } : undefined,
+			);
 		},
 		getQueuedMessages: async (entry): Promise<QueuedMessagesSnapshot> => {
 			const live = entry.session.getQueuedMessages();
@@ -745,11 +760,16 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 		takeQueued: async (entry, a) =>
 			takeQueuedMessage(entry.session, entry.pausedQueue, a[0] as QueuedMessageRef),
 		queueCommand: async (entry, a) => {
-			const images = a[1] as Images;
-			noteUserInput(a[0] as string, images);
-			const notice = oversizedImageNotice(images);
+			const images = (a[1] ?? undefined) as Images;
+			const audios = (a[2] ?? undefined) as Audios;
+			noteUserInput(a[0] as string, images, audios);
+			const notice = oversizedImageNotice(images) ?? oversizedAudioNotice(audios);
 			if (notice) throw new Error(notice);
-			entry.queuedCommands.commands.push({ text: a[0] as string, images });
+			entry.queuedCommands.commands.push({
+				text: a[0] as string,
+				images,
+				...(audios?.length ? { audios } : {}),
+			});
 			await drainQueued(entry);
 		},
 		// `/compact` sent with the follow-up key: runs once the turn yields (or at once when idle). Validated
