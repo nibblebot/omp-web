@@ -40,6 +40,7 @@ import {
 	patchLatestBtwTurn,
 	runBtwTurn,
 } from "@oh-my-pi/pi-coding-agent/session/btw-turn";
+import { BTW_INJECT_MESSAGE_TYPE } from "@oh-my-pi/pi-coding-agent/session/messages";
 import type { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { toError } from "@oh-my-pi/pi-utils";
 
@@ -583,13 +584,14 @@ export class BtwHistoryService {
 
 	/**
 	 * Send a record's steering prompt (its latest turn's closed `<inject>` block) to the main
-	 * session as a user message: a steer while the agent runs, else a new turn. Mirrors the SDK
-	 * controller's `#inject`. Slash commands and templates are not expanded, so model-written
-	 * text never runs as a command. The turn counts as sent once the session admits it; a
-	 * send dropped or refused before it reached the transcript or the steer queue throws and
-	 * leaves the turn pending, so the same call is its one retry path. A failure after admission
-	 * goes to `onLateError` and keeps the turn sent, so it is never sent twice. Only a turn
-	 * answered in this process with the inject instruction can send, and only once.
+	 * session as a `btw → main` custom message (`BTW_INJECT_MESSAGE_TYPE`, attributed to the
+	 * user): a steer while the agent runs, else a new turn. Mirrors the SDK controller's
+	 * `#inject`. It is never a user message, so slash commands and templates are not expanded
+	 * and model-written text never runs as a command. The turn counts as sent once the session
+	 * admits it; a send dropped or refused before it reached the transcript or the steer queue
+	 * throws and leaves the turn pending, so the same call is its one retry path. A failure
+	 * after admission goes to `onLateError` and keeps the turn sent, so it is never sent twice.
+	 * Only a turn answered in this process with the inject instruction can send, and only once.
 	 */
 	async injectBtw(
 		session: AgentSession,
@@ -637,25 +639,38 @@ export class BtwHistoryService {
 		text: string,
 		onLateError: ((error: unknown) => void) | undefined,
 	): Promise<void> {
-		const lastUserMessage = () => session.messages.findLast((message) => message.role === "user");
+		const lastUserMessage = () =>
+			session.messages.findLast(
+				(message) =>
+					message.role === "user" ||
+					(message.role === "custom" && message.customType === BTW_INJECT_MESSAGE_TYPE),
+			);
 		const userBefore = lastUserMessage();
 		const outcome = Promise.withResolvers<void>();
 		let admitted = false;
 		let queued = false;
 		session
-			.prompt(text, {
-				expandPromptTemplates: false,
-				streamingBehavior: "steer",
-				throwOnDrop: true,
-				onPromptQueued: () => {
-					queued = true;
+			.promptCustomMessage(
+				{
+					customType: BTW_INJECT_MESSAGE_TYPE,
+					content: text,
+					display: true,
+					attribution: "user",
 				},
-				onPromptAdmitted: () => {
-					admitted = true;
-					injects.set(key, "sent");
-					outcome.resolve();
+				{
+					streamingBehavior: "steer",
+					throwOnDrop: true,
+					queueChipText: text,
+					onPromptQueued: () => {
+						queued = true;
+					},
+					onPromptAdmitted: () => {
+						admitted = true;
+						injects.set(key, "sent");
+						outcome.resolve();
+					},
 				},
-			})
+			)
 			.then(
 				() => {
 					// A drop while queueing resolves without admission: nothing was sent.

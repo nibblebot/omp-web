@@ -124,6 +124,15 @@ export const customMessageTransferItem: CustomMessageItem = {
 	excludedFromContext: false,
 };
 
+/** CustomMessageCard: a /btw side answer's steering prompt sent to the main session, labelled `btw → main` rather than with its type. */
+export const customMessageBtwItem: CustomMessageItem = {
+	kind: "customMessage",
+	id: 9711,
+	customType: "btw-inject",
+	text: "Pause the refactor and fix the failing build first.",
+	excludedFromContext: false,
+};
+
 /** CustomMessageCard: a long report that folds behind its header until opened. */
 export const customMessageLongItem: CustomMessageItem = {
 	kind: "customMessage",

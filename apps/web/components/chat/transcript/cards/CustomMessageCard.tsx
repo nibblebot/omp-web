@@ -1,5 +1,5 @@
 import { createMemo, Show, type Component } from "solid-js";
-import type { CustomMessageItem } from "../../../../store/slices/custom-message";
+import { BTW_INJECT_TYPE, type CustomMessageItem } from "../../../../store/slices/custom-message";
 import { Card } from "../../../ui/Card";
 import { PackageIcon } from "../../../ui/icons";
 import { createLazyOpen } from "../../../ui/lazy-open";
@@ -15,23 +15,27 @@ const FOLD_CHARS = 2000;
  * its own. Its type is the label and its text renders as sanitized Markdown, as
  * the TUI's custom message box shows it; a long text folds until opened. A
  * message kept out of the model's context (`excludeFromContext`, SDK 19.0.0) is
- * dimmed and says so.
+ * dimmed and says so. A `/btw` steering prompt (`btw-inject`, SDK 19.8.2) is
+ * labelled `btw → main`, as the TUI draws it, never with its raw type.
  */
 export const CustomMessageCard: Component<{ item: CustomMessageItem }> = (props) => {
 	const lines = createMemo(() => props.item.text.split("\n").length);
 	const folded = () => props.item.text.length > FOLD_CHARS || lines() > FOLD_LINES;
 	const { opened, onToggle, onClick } = createLazyOpen(false);
+	const btw = () => props.item.customType === BTW_INJECT_TYPE;
 	return (
 		<Card
 			class="custom-message-card"
-			classList={{ dimmed: props.item.excludedFromContext }}
+			classList={{ dimmed: props.item.excludedFromContext, "custom-message-btw": btw() }}
 			collapsible={folded()}
 			onToggle={onToggle}
 			onClick={onClick}
 			header={
 				<>
-					<PackageIcon class="custom-message-icon" />
-					<span class="custom-message-type">{props.item.customType}</span>
+					<Show when={!btw()}>
+						<PackageIcon class="custom-message-icon" />
+					</Show>
+					<span class="custom-message-type">{btw() ? "btw → main" : props.item.customType}</span>
 					<Show when={folded()}>
 						<span class="custom-message-size">
 							{lines()} {lines() === 1 ? "line" : "lines"}

@@ -1,7 +1,7 @@
 /**
  * Audit trail for `settingEffect`: every visible SDK settings row that applies to a
  * running session, with the decisive reader or listener in
- * @oh-my-pi/pi-coding-agent 19.6.1 (paths relative to its `src/`, a few cite sibling
+ * @oh-my-pi/pi-coding-agent 19.6.1, rows added by 19.8.6 cite 19.8.6 (paths relative to its `src/`, a few cite sibling
  * packages). A row reaches this table only after being traced: a `listen`/`effect`
  * registration, a tool-gate reconcile, or a read at use time. Rows read only while a
  * session is constructed belong in NEXT_SESSION_PATHS instead. A new SDK row fails the
@@ -15,6 +15,7 @@ export const LIVE_SETTING_TRACE: Readonly<Record<string, string>> = {
 	"terminal.showImages": "modes/interactive-mode.ts:3884,3891 (cfgLiveUiSettings listener :2739)",
 	"images.noAutoResize": "tools/read.ts:1925; session/agent-session.ts:10325",
 	"images.blockImages": "sdk.ts:5281",
+	"images.evictionStep": "sdk.ts:5473,5515,5541,5633; session/context-usage-runtime.ts:57",
 	"tui.renderMermaid": "sdk.ts:6203",
 	"tui.renderSvg": "sdk.ts:6203",
 	"tui.autoGraph": "sdk.ts:6203",
@@ -182,6 +183,8 @@ export const LIVE_SETTING_TRACE: Readonly<Record<string, string>> = {
 	"snapcompact.systemPrompt": "sdk.ts:5338",
 	"snapcompact.toolResults": "sdk.ts:5341",
 	"tools.format": "sdk.ts:5727",
+	"tools.textToolCalls": "sdk.ts:5084,5870,5906 (listener :6400)",
+	"context.applyToolChangesImmediately": "session/session-tools.ts:1916",
 	"snapcompact.shape": "sdk.ts:5344",
 	"branchSummary.enabled": "modes/controllers/selector-controller.ts:1758",
 	"ttsr.enabled": "export/ttsr.ts:854",
@@ -329,6 +332,7 @@ export const LIVE_SETTING_TRACE: Readonly<Record<string, string>> = {
 	"computer.maxWidth": "tools/computer.ts:386",
 	"computer.maxHeight": "tools/computer.ts:387",
 	"computer.takeover": "tools/computer.ts:226,390",
+	"computer.agentCursor": "tools/computer.ts:397",
 	"images.questionTimeoutMs": "utils/image-question.ts:150",
 	"images.questionRouting": "utils/image-question.ts:44; tools/read.ts:2018",
 	"checkpoint.enabled": "tools/settings.ts:1548; sdk.ts:6236",
@@ -394,6 +398,8 @@ export const LIVE_SETTING_TRACE: Readonly<Record<string, string>> = {
 	// Read where MCP servers load: startup discovery (sdk.ts:3332) and each reload (sdk.ts:5984).
 	"mcp.builtinTransforms": "mcp/transforms.ts:86; sdk.ts:5984",
 	"mcp.shared": "sdk.ts:6784",
+	"mcp.namespaceThreshold": "sdk.ts:3259; tools/registry.ts:954",
+	"spotlight.model": "spotlight/access.ts:52",
 	// tasks
 	"task.isolation.enabled": "task/structured-subagent.ts:605",
 	"isolation.backend": "task/structured-subagent.ts:884",
@@ -457,6 +463,8 @@ export const LIVE_SETTING_TRACE: Readonly<Record<string, string>> = {
 	"providers.openaiResponsesWebsockets":
 		"session/settings-stream-fn.ts:54; session/agent-session.ts:3563",
 	"providers.openaiLiveSteering": "session/settings-stream-fn.ts:196",
+	"providers.deltaTunnel": "session/settings-stream-fn.ts:224",
+	"providers.geminiStreamToolArguments": "session/settings-stream-fn.ts:243",
 	"providers.muse-code.storeResponses": "session/settings-stream-fn.ts:150",
 	"providers.openai-codex.daybreak": "session/settings-stream-fn.ts:155",
 	"providers.cacheRetention": "session/settings-stream-fn.ts:115; session/agent-session.ts:7484",
@@ -489,7 +497,6 @@ export const LIVE_SETTING_TRACE: Readonly<Record<string, string>> = {
 	"claudeResets.minBlockedMinutes": "session/agent-session.ts:18621",
 	"claudeResets.keepCredits": "session/agent-session.ts:18621",
 	"claudeResets.salvageHorizonHours": "session/agent-session.ts:18621",
-	"provider.appendOnlyContext": "session/agent-session.ts:3826",
 	"exa.enabled": "web/search/providers/exa.ts:450",
 	"exa.searchDelayMs": "web/search/providers/exa.ts:35,88",
 	"exa.searchMode": "web/search/providers/exa.ts:468",

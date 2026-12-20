@@ -1389,7 +1389,7 @@ export const loginProviders: LoginProviderRow[] = [
 			order: 1,
 		},
 		logo: "google",
-		connectedName: "Google AI Ultra plan",
+		connectedName: "Google AI Ultra",
 		accountCount: 1,
 		signOut: { label: "Disconnect Google Account", revokes: true },
 	},

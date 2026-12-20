@@ -3,11 +3,7 @@ import {
 	getOAuthProviders,
 	isLoginListed,
 } from "@oh-my-pi/pi-ai/oauth";
-import {
-	authPolicyFor,
-	providerConnectedName,
-	providerLogo,
-} from "@oh-my-pi/pi-catalog/compat/auth";
+import { authPolicyFor, providerLogo } from "@oh-my-pi/pi-catalog/compat/auth";
 import type { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import type { LoginProviderInfo } from "#lib/wire/protocol";
 import type { SessionEntry } from "./session-entry";
@@ -34,7 +30,7 @@ export function listLoginProviders(
 			const storedProvider = provider.storeCredentialsAs ?? provider.id;
 			const policy = authPolicyFor(provider.id);
 			const logo = providerLogo(provider.id);
-			const connectedName = providerConnectedName(provider.id);
+			const connectedName = policy?.connectedName;
 			return {
 				id: provider.id,
 				name: provider.name,

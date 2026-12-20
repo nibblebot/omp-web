@@ -3,7 +3,7 @@ import type { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { isRecord } from "#lib/wire/type-guards";
 
 /**
- * Local workaround, SDK 19.6.1: retired local speech models inside saved model presets.
+ * Local workaround, SDK 19.6.1 (still needed in 19.8.6): retired local speech models inside saved model presets.
  *
  * The SDK's config loader renames retired local speech models in the `speech` and `dictation`
  * roles of every config file it reads (`migrateRetiredSpeechSettings`, config/settings.ts:499,

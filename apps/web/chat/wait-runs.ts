@@ -83,12 +83,15 @@ function waitingPoll(details: unknown): boolean {
 
 /**
  * Whether job output landing after a run's latest call joins the run (the
- * SDK's `isOpenWaitDetails`): the call still runs, was cut short, or is a
- * waiting poll. Output after a wait that settled on its own draws alone.
+ * SDK's `isOpenWaitDetails`): the call still runs, was cut short, timed out
+ * with nothing to report, or is a waiting poll. Output after a wait that
+ * settled on its own draws alone.
  */
 function openForOutput(item: ToolItem): boolean {
 	if (item.status === "running") return true;
-	return item.status === "done" && (waitCallOf(item).interrupted || waitingPoll(item.details));
+	if (item.status !== "done") return false;
+	const call = waitCallOf(item);
+	return call.interrupted || call.expired || waitingPoll(item.details);
 }
 
 /**
@@ -161,6 +164,8 @@ export interface WaitRunView {
 	outputWakes: number;
 	/** Waits cut short by anything else: a message or a completion notice. */
 	interruptions: number;
+	/** Waits that timed out with nothing to report (`WaitCall.expired`). */
+	expired: number;
 	/** Waits that found nothing to wait for. */
 	empties: number;
 }
@@ -197,6 +202,7 @@ export function mergeWaitRun(
 	let agents: WaitAgent[] = [];
 	let outputWakes = 0;
 	let interruptions = 0;
+	let expired = 0;
 	let empties = 0;
 	let nextWoken = 0;
 	items.forEach((item, index) => {
@@ -205,7 +211,8 @@ export function mergeWaitRun(
 		if (call.interrupted) {
 			if (woken[nextWoken] === index) outputWakes++;
 			else interruptions++;
-		} else if (item.status !== "running" && call.jobs.length === 0 && call.agents.length === 0)
+		} else if (call.expired) expired++;
+		else if (item.status !== "running" && call.jobs.length === 0 && call.agents.length === 0)
 			empties++;
 		agents = call.agents;
 		for (const job of call.jobs) {
@@ -233,6 +240,7 @@ export function mergeWaitRun(
 		waits: items.length,
 		outputWakes,
 		interruptions,
+		expired,
 		empties,
 	};
 }
@@ -350,9 +358,9 @@ export function waitSummary(view: Pick<WaitRunView, "jobs" | "agents">): string 
 		: `waiting on ${running} of ${jobs.length} ${noun}`;
 }
 
-/** The muted footer line of a run's marks: interruptions (by job output, then by a message) and waits that found nothing; undefined without any. */
+/** The muted footer line of a run's marks: interruptions (by job output, then by a message), waits that timed out and waits that found nothing; undefined without any. */
 export function waitMarksText(
-	view: Pick<WaitRunView, "outputWakes" | "interruptions" | "empties">,
+	view: Pick<WaitRunView, "outputWakes" | "interruptions" | "expired" | "empties">,
 ): string | undefined {
 	const parts: string[] = [];
 	if (view.outputWakes > 0)
@@ -367,6 +375,8 @@ export function waitMarksText(
 				? "interrupted by a message"
 				: `interrupted by a message ${view.interruptions} times`,
 		);
+	if (view.expired > 0)
+		parts.push(view.expired === 1 ? "timed out" : `timed out ${view.expired} times`);
 	if (view.empties > 0)
 		parts.push(
 			view.empties === 1 ? "nothing to wait for" : `nothing to wait for ${view.empties} times`,

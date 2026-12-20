@@ -1473,7 +1473,7 @@ describe("READ_ONLY classification", () => {
 		expect(Object.keys(MUTATING).filter((name) => name in web.readOnly)).toEqual([]);
 	});
 
-	test("btwInject sends a user message, so it is a readiness-gated mutation", () => {
+	test("btwInject sends a message to the main session, so it is a readiness-gated mutation", () => {
 		const web = webMethods();
 		expect(web.notReadyGated).toHaveProperty("btwInject");
 		expect(web.readOnly).not.toHaveProperty("btwInject");

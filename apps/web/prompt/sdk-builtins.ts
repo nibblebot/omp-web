@@ -48,7 +48,7 @@ export const SDK_BUILTINS: readonly SdkBuiltin[] = [
 		name: "plan",
 		description: "Toggle plan mode (agent plans before executing)",
 		hint: "[prompt]",
-		sdkHandled: false,
+		sdkHandled: true,
 	},
 	{
 		name: "plan-review",
@@ -587,8 +587,12 @@ export const SDK_BUILTINS: readonly SdkBuiltin[] = [
 		sdkHandled: true,
 	},
 	{
-		name: "reload-plugins",
-		description: "Reload plugin skills and commands (restart for extension hooks/tools)",
+		name: "reload",
+		aliases: ["refresh"],
+		description:
+			"Reload everything that reaches the context (prompt files, rules, skills, agents, commands, MCP) and apply it now; breaks the prompt cache once",
+		hint: "[tree] [keep]",
+		subcommands: ["tree", "keep"],
 		sdkHandled: true,
 	},
 	{

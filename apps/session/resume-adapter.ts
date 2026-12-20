@@ -6,7 +6,7 @@
  * calls {@link createResumeHandlers}; the fleet edge, protocol, state and web
  * prompt command table are NEVER touched here.
  *
- * SDK reuse (installed @oh-my-pi/pi-coding-agent 19.6.1; revalidate on bump):
+ * SDK reuse (installed @oh-my-pi/pi-coding-agent 19.8.6; revalidate on bump):
  * - session/session-listing.ts: `listSessionsForPicker` and
  *   `listAllSessionsForPicker` (the picker's two-pass listing: cached and
  *   history.db-titled rows at once, then the full scan with sessions another

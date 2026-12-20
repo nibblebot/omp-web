@@ -1,13 +1,18 @@
 import { Show, type Component } from "solid-js";
 import type { IntegrationMentionEntry } from "#lib/wire/protocol";
-import { GlobeIcon, MonitorIcon, PlugIcon, ServerIcon, XIcon } from "../../ui/icons";
+import { GlobeIcon, LinkIcon, MonitorIcon, PlugIcon, ServerIcon, XIcon } from "../../ui/icons";
 
-/** The SDK's icon name (`computer`, `globe`, `mcp`) as the web's glyph. */
+/**
+ * The SDK's icon name as the web's glyph: `computer`, `globe`, `link` (an MCP
+ * resource), and `mcp`, which sessions older than SDK 19.7 send for resources.
+ */
 function mentionGlyph(icon: string) {
 	return icon === "computer" ? (
 		<MonitorIcon class="attachment-chip-icon" />
 	) : icon === "globe" ? (
 		<GlobeIcon class="attachment-chip-icon" />
+	) : icon === "link" ? (
+		<LinkIcon class="attachment-chip-icon" />
 	) : icon === "mcp" ? (
 		<PlugIcon class="attachment-chip-icon" />
 	) : (

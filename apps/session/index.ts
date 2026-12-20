@@ -190,7 +190,7 @@ const modelRegistry = new ModelRegistry(authStorage, undefined, { settings });
 const authSettingsSync = createAuthStorageSettingsSync(settings, authStorage, modelRegistry);
 // A new conversation in this process starts on config's preset, model and thinking, like a new process.
 registerBootSettings(settings);
-// Presets saved before the SDK renamed its local speech models keep the successors (SDK 19.6.1 gap).
+// Presets saved before the SDK renamed its local speech models keep the successors (SDK gap since 19.6.1, still open in 19.8.6).
 holdRetiredSpeechSuccessors(settings);
 // The web draws tool-call intents, so they stay on until config.yml says otherwise.
 pinWebDefaults(settings);

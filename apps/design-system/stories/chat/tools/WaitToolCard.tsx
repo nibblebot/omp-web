@@ -9,6 +9,7 @@ import { seedJobWidgets, benchEntry } from "../../../fixtures/job-widget-entries
 import { waitWidgetsTool } from "../../../fixtures/job-widgets";
 import {
 	waitAgentsTool,
+	waitExpiredTool,
 	waitIdleTool,
 	waitJobDetail,
 	waitLiveRunTools,
@@ -218,6 +219,12 @@ export default defineStory({
 			name: "Nothing to wait for",
 			description: "No job to show: the result text stands in.",
 			render: () => <WaitToolCard calls={[waitIdleTool]} />,
+		},
+		{
+			name: "Timed out",
+			description:
+				"A wait that ran out with nothing to report (SDK 19.7.0): no body, the head icon struck through.",
+			render: () => <WaitToolCard calls={[waitExpiredTool]} />,
 		},
 	],
 });

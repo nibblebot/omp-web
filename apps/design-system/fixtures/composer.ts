@@ -42,7 +42,7 @@ export const screenIntegrationMentions: IntegrationMentionEntry[] = [
 	},
 	{
 		url: "help://eval/browser",
-		label: "Browser",
+		label: "Browser use",
 		detail: "Scripted browser automation",
 		icon: "globe",
 	},
@@ -50,7 +50,7 @@ export const screenIntegrationMentions: IntegrationMentionEntry[] = [
 		url: "mcp://github://repos/omp-web",
 		label: "omp-web",
 		detail: "github://repos/omp-web",
-		icon: "mcp",
+		icon: "link",
 		server: "github",
 	},
 ];

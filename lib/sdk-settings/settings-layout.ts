@@ -1,6 +1,6 @@
 /**
  * Settings sheet layout manifest: checked-in data. Generated once from the web
- * inventory against @oh-my-pi/pi-coding-agent 19.6.1 (525 settings host rows).
+ * inventory against @oh-my-pi/pi-coding-agent 19.8.6 (544 settings host rows).
  * buildSettingsModel applies it over the SDK's own metadata; nothing here is read
  * from disk at runtime. Rows in HIDDEN_SETTING_PATHS never appear on the web; rows in
  * ADVANCED_SETTING_PATHS go to the Advanced group; every other host row shows in its SDK
@@ -39,6 +39,7 @@ export const TAB_SECTION_ORDER: Readonly<Record<string, readonly string[]>> = {
 		"Output Limits",
 		"Execution",
 		"Discovery & MCP",
+		"Extensions",
 		"Developer",
 	],
 	tasks: ["Modes", "Subagents", "Isolation", "Commands & Skills"],
@@ -49,7 +50,7 @@ export const TAB_SECTION_ORDER: Readonly<Record<string, readonly string[]>> = {
 export const ADVANCED_GROUP = "Advanced";
 
 /**
- * Rows that never appear on the web (90): terminal-only rows and rows for a feature the web has
+ * Rows that never appear on the web (101): terminal-only rows and rows for a feature the web has
  * no counterpart for yet. A comment gives the reason where the path does not.
  */
 export const HIDDEN_SETTING_PATHS: Readonly<Record<string, true>> = {
@@ -124,6 +125,21 @@ export const HIDDEN_SETTING_PATHS: Readonly<Record<string, true>> = {
 	"live.endpoint": true,
 	"live.apiKey": true,
 	"live.sleepPrevention": true,
+	"live.provider": true,
+	"live.inputDevice": true,
+	"live.outputDevice": true,
+	"live.echoCancellation": true,
+	"live.noiseSuppression": true,
+	"live.autoGain": true,
+	"live.idleStopMinutes": true,
+	// The terminal composer bar's items; the web composer has its own layout.
+	"composer.bar": true,
+	// The terminal's stalled-request status line.
+	"display.requestStatusDelaySeconds": true,
+	// Read only by the terminal input controller (aside steering through /btw).
+	steeringTarget: true,
+	// Read only by the terminal input controller (large pastes saved straight to local://).
+	"paste.autoFileThreshold": true,
 	"speech.enabled": true,
 	"speech.mode": true,
 	"speech.enhanced": true,
@@ -148,7 +164,7 @@ export const HIDDEN_SETTING_PATHS: Readonly<Record<string, true>> = {
 	"task.workerThreads": true,
 };
 
-/** Rows absent from the inventory, shown in the Advanced group of their tab (92). Gated rows keep their condition. */
+/** Rows absent from the inventory, shown in the Advanced group of their tab (97). Gated rows keep their condition. */
 export const ADVANCED_SETTING_PATHS: Readonly<Record<string, true>> = {
 	"model.toolCallLoopGuard.threshold": true,
 	"model.toolCallLoopGuard.exemptTools": true,
@@ -183,6 +199,11 @@ export const ADVANCED_SETTING_PATHS: Readonly<Record<string, true>> = {
 	"mcp.startupTimeoutMs": true,
 	"mcp.notificationDebounceMs": true,
 	"mcp.builtinTransforms": true,
+	"mcp.namespaceThreshold": true,
+	"images.evictionStep": true,
+	"spotlight.model": true,
+	"task.promptCacheFanout": true,
+	"providers.deltaTunnel": true,
 	"mcp.shared": true,
 	"mcp.idleStopMinutes": true,
 	"dev.perfSampling": true,
@@ -355,6 +376,7 @@ export const WEB_DEPENDENT_SETTINGS: Readonly<Record<string, readonly SettingGat
 	"computer.takeover": whenOn("computer.enabled"),
 	"computer.maxWidth": whenOn("computer.enabled"),
 	"computer.maxHeight": whenOn("computer.enabled"),
+	"computer.agentCursor": whenOn("computer.enabled"),
 	"github.cache.softTtlSec": whenOn("github.cache.enabled"),
 	// Freeze and idle close also settle tabs a session opened before the browser was turned off.
 	"browser.cdpUrl": whenOn("browser.enabled"),

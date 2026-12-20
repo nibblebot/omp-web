@@ -18,6 +18,10 @@ import {
 import { getSessionSlashCommands } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/get-commands-handler";
 import { parseSkillInvocation } from "@oh-my-pi/pi-coding-agent/extensibility/skills";
 import { copyForReplication } from "@oh-my-pi/pi-coding-agent/collab/replication-shrink";
+import {
+	clearPluginRootsAndCaches,
+	resolveActiveProjectRegistryPath,
+} from "@oh-my-pi/pi-coding-agent/discovery/helpers";
 import { reconnectMcpManagerServer } from "@oh-my-pi/pi-coding-agent/mcp/oauth-reauth";
 import { cfgContinueShortcuts } from "@oh-my-pi/pi-coding-agent/modes/settings";
 import { AgentRegistry, MAIN_AGENT_ID } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
@@ -335,9 +339,15 @@ export function createCollabSession(deps: CollabSessionDeps): CollabSession {
 				notifyEvent(entry, text, "info", brief !== null ? "handoff-brief" : undefined);
 			},
 			refreshCommands: () => deps.broker.broadcastAvailableCommands(entry),
-			// No plugin-state reloader is wired in the web host; re-advertising the
-			// command list is the observable part of the reload.
-			reloadPlugins: () => deps.broker.broadcastAvailableCommands(entry),
+			// `/reload` (and `/reload keep`) reload plugin state the way RPC mode
+			// does: drop plugin roots and caches, rediscover skills and commands,
+			// then re-advertise the command list.
+			reloadPlugins: async () => {
+				const projectPath = await resolveActiveProjectRegistryPath(session.sessionManager.getCwd());
+				clearPluginRootsAndCaches(projectPath ? [projectPath] : undefined);
+				await session.refreshSkillsAndCommands();
+				await deps.broker.broadcastAvailableCommands(entry);
+			},
 			// No notifyTitleChanged: the SDK calls it after a setSessionName, which the
 			// name listener in wireSession already broadcasts, or beside
 			// notifyConfigChanged (model/preset switch, move), which broadcasts state.

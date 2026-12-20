@@ -1036,6 +1036,16 @@ pre.terminal.wait-job-output {
 .wait-marks {
 	padding: var(--space-2) var(--space-5) var(--space-4);
 }
+/* A lone wait that timed out with nothing to report: its head icon is struck through. */
+.wait-expired .tool-kind > svg {
+	background: linear-gradient(
+		to top right,
+		transparent calc(50% - 1px),
+		currentColor calc(50% - 1px),
+		currentColor calc(50% + 1px),
+		transparent calc(50% + 1px)
+	);
+}
 /* The job output that woke a run's waits (JobNotifySource boxes), above its job rows. */
 .wait-notify {
 	display: flex;

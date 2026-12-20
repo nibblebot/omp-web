@@ -398,7 +398,7 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 		queueCompaction: true,
 		runQueuedCommandNow: true,
 		predictNextMessage: true,
-		// Sends the side answer's steering prompt as a user message (steer or new turn).
+		// Sends the side answer's steering prompt as a `btw → main` custom message (steer or new turn).
 		btwInject: true,
 		// `/guided-goal` starts a turn with the SDK's hidden interview kickoff.
 		guidedGoal: true,

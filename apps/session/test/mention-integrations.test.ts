@@ -62,7 +62,7 @@ describe("getIntegrationMentions", () => {
 			},
 			{
 				url: "help://eval/browser",
-				label: "Browser",
+				label: "Browser use",
 				detail: "Scripted browser automation",
 				icon: "globe",
 			},
@@ -70,7 +70,7 @@ describe("getIntegrationMentions", () => {
 				url: "mcp://repos/omp-web",
 				label: "omp-web repo",
 				detail: "repos/omp-web",
-				icon: "mcp",
+				icon: "link",
 				server: "github",
 			},
 		]);

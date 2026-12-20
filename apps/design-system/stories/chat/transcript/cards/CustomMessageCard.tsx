@@ -1,5 +1,6 @@
 import { CustomMessageCard } from "../../../../../web/components/chat/transcript/cards/CustomMessageCard";
 import {
+	customMessageBtwItem,
 	customMessageExcludedItem,
 	customMessageItem,
 	customMessageLabelOnlyItem,
@@ -33,6 +34,12 @@ export default defineStory({
 			description:
 				"A displayable notice of the session's own that has no card of its own, here the note a session moved from another machine leaves.",
 			render: () => <CustomMessageCard item={customMessageTransferItem} />,
+		},
+		{
+			name: "Side question steering",
+			description:
+				"A /btw answer's steering prompt sent to the main session (`btw-inject`, SDK 19.8.2): labelled `btw → main` in the side-question accent, not as the user's own message or with its raw type.",
+			render: () => <CustomMessageCard item={customMessageBtwItem} />,
 		},
 		{
 			name: "Long message, folded",
