@@ -1006,6 +1006,11 @@ export interface CloneFetchResult {
 	previousCommit?: string;
 }
 
+/** `savePasteFile` answer: the saved paste's reference in the session's `local://` store (`local://paste-<n>.md`). */
+export interface SavePasteFileReply {
+	url: string;
+}
+
 /** `predictNextMessage` answer: the predicted next messages of one billed request. */
 export interface PredictNextMessageReply {
 	/** The most likely message; null when none is ready (off, no model, streaming, compacting, skipped, superseded, timed out). */
@@ -1114,6 +1119,10 @@ export type WebMethodName =
 	| "predictWord"
 	| "predictWordFeedback"
 	| "predictNextMessage"
+	// `paste.autoFileThreshold`: a paste over the threshold saves straight to the session's
+	// `local://` store. Args `[text]`; answers a `SavePasteFileReply`. Writes a file but changes
+	// no session state, and stays a mutation so it keeps its attachment scope.
+	| "savePasteFile"
 	| "restoreComposerPrediction"
 	| "predictionShown"
 	| "predictionAccepted"

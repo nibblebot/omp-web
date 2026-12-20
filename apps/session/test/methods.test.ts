@@ -1439,6 +1439,7 @@ describe("READ_ONLY classification", () => {
 		runQueuedCommandNow: true,
 		runQueuedNow: true,
 		saveModelPreset: true,
+		savePasteFile: true,
 		setAutoCompaction: true,
 		setAutoRetry: true,
 		setFastMode: true,

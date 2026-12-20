@@ -70,6 +70,10 @@ A reply can cite what you sent with the reference the session bound at submissio
 
 A prompt written with rich text keeps the chips the composer showed: attached images, kept pastes (click to expand), model tags, skills, mentions and secrets appear inline in the user message. Images drawn as inline chips are not repeated in the thumbnail row below the text; a prompt sent without rich text keeps that row.
 
+## Large pastes
+
+A paste of more lines than **Auto-file Large Pastes** (Settings > Interaction > Input, `paste.autoFileThreshold`, 2000 lines by default, 0 to turn it off) is not put into the message. The session saves it to the next free `paste-<n>.md` in its `local://` store (the same files the agent's `read local://paste-<n>.md` opens) and the composer gets `local://paste-<n>.md` at the caret, so the agent reads the text on demand instead of carrying it in the prompt. If the save fails, or the paste is too big for one message, the text goes into the message as any other paste does. Shorter pastes of at least **Large Paste Menu** lines (`paste.largeMenuThreshold`) stay in the message and show folded.
+
 ## Scheduled prompts and saved secrets
 
 Prompts scheduled in the terminal with `/schedule <2h30m|14:05|reset> <prompt>` are kept in the session file and sent as a normal user turn when due, including when the session is resumed by omp-web. `/schedule` in the web lists them with a countdown and cancels one or all; scheduling a new prompt remains a terminal command.

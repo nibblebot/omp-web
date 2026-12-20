@@ -122,6 +122,7 @@ import {
 } from "./compaction-adapter";
 import { createLifecycleMethods, type LifecycleMirror } from "./lifecycle-adapter";
 import { createComposerMethods } from "./composer-methods";
+import { createPasteMethods } from "./paste-methods";
 import { createExtensionAutocompleteMethods } from "./extension-autocomplete";
 import { createSettingsMethods } from "./settings-methods";
 import { buildUiContext, cancelEntryUiRequests, rejectEntryUiRequests } from "./ui-context";
@@ -1343,6 +1344,7 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 		...createShellVizMethods({ resolveTranscriptFile }),
 		...createPromptCacheMethods(),
 		...createComposerMethods(),
+		...createPasteMethods(),
 		...createExtensionAutocompleteMethods(),
 		...createMcpMethods({
 			broadcastAvailableCommands: (entry) => deps.broker.broadcastAvailableCommands(entry),

@@ -5,6 +5,7 @@ import {
 	type ModelPresetDetail,
 	type ModelRoleCatalogEntry,
 	type PredictNextMessageReply,
+	type SavePasteFileReply,
 	type SessionListEntry,
 } from "#lib/wire/protocol";
 import type { ResumeCandidate } from "../web/store/resume";
@@ -500,6 +501,8 @@ function sessionCalls(): CallHandlers {
 		}),
 		// The demo session has no journaled prediction to restore.
 		restoreComposerPrediction: (): PredictNextMessageReply => ({ text: null }),
+		// A paste over `paste.autoFileThreshold` lines: the demo keeps no file store, so every save is paste-1.
+		savePasteFile: (): SavePasteFileReply => ({ url: "local://paste-1.md" }),
 		predictionShown: () => ({}),
 		predictionAccepted: () => ({}),
 	};

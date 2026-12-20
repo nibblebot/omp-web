@@ -138,8 +138,6 @@ export const HIDDEN_SETTING_PATHS: Readonly<Record<string, true>> = {
 	"display.requestStatusDelaySeconds": true,
 	// Read only by the terminal input controller (aside steering through /btw).
 	steeringTarget: true,
-	// Read only by the terminal input controller (large pastes saved straight to local://).
-	"paste.autoFileThreshold": true,
 	"speech.enabled": true,
 	"speech.mode": true,
 	"speech.enhanced": true,

@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { clampMaxVisible } from "../../components/chat/composer/usePromptAutocomplete";
-import { PASTE_LARGE_MENU_DEFAULT, shouldFoldPaste } from "../../prompt/paste";
+import { MAX_COMMAND_BYTES } from "#lib/wire/command-limits";
+import {
+	insertAtSelection,
+	PASTE_AUTO_FILE_DEFAULT,
+	PASTE_LARGE_MENU_DEFAULT,
+	shouldAutoFilePaste,
+	shouldFoldPaste,
+} from "../../prompt/paste";
 
 const lines = (count: number): string =>
 	Array.from({ length: count }, (_, i) => `line ${i}`).join("\n");
@@ -38,5 +45,36 @@ describe("shouldFoldPaste (paste.largeMenuThreshold)", () => {
 	test("a lower threshold folds shorter pastes", () => {
 		expect(shouldFoldPaste(lines(5), 5)).toBe(true);
 		expect(shouldFoldPaste(lines(4), 5)).toBe(false);
+	});
+});
+
+describe("shouldAutoFilePaste (paste.autoFileThreshold)", () => {
+	test("default threshold is the SDK default of 2000 lines, strictly exceeded", () => {
+		expect(PASTE_AUTO_FILE_DEFAULT).toBe(2000);
+		expect(shouldAutoFilePaste(lines(2000), PASTE_AUTO_FILE_DEFAULT)).toBe(false);
+		expect(shouldAutoFilePaste(lines(2001), PASTE_AUTO_FILE_DEFAULT)).toBe(true);
+	});
+
+	test("0 disables auto-saving", () => {
+		expect(shouldAutoFilePaste(lines(50_000), 0)).toBe(false);
+	});
+
+	test("a paste too big for one session command stays inline", () => {
+		const huge = `${"x".repeat(MAX_COMMAND_BYTES)}\n\n\n`;
+		expect(shouldAutoFilePaste(huge, 2)).toBe(false);
+	});
+});
+
+describe("insertAtSelection", () => {
+	test("replaces the selection and puts the caret after the insert", () => {
+		expect(insertAtSelection("ab[old]cd", 2, 7, "local://paste-1.md ")).toEqual({
+			text: "ablocal://paste-1.md cd",
+			caret: 2 + "local://paste-1.md ".length,
+		});
+	});
+
+	test("a collapsed caret inserts and a stale range clamps to the text", () => {
+		expect(insertAtSelection("abc", 1, 1, "X").text).toBe("aXbc");
+		expect(insertAtSelection("abc", 99, 99, "X")).toEqual({ text: "abcX", caret: 4 });
 	});
 });

@@ -60,6 +60,7 @@ export const BOOT_SETTING_PATHS: readonly string[] = [
 	"magicKeywords.enabled",
 	...MAGIC_KEYWORDS.map((keyword) => `magicKeywords.${keyword.id}`),
 	"paste.largeMenuThreshold",
+	"paste.autoFileThreshold",
 	"input.continueShortcuts",
 	"emojiAutocomplete",
 	"autocompleteMaxVisible",

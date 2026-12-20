@@ -132,6 +132,8 @@ export const LIVE_SETTING_TRACE: Readonly<Record<string, string>> = {
 	"composer.predictionTimeoutMs": "modes/controllers/composer-prediction-controller.ts:258",
 	emojiAutocomplete: "modes/controllers/input-controller.ts:1577,3837",
 	"paste.largeMenuThreshold": "modes/controllers/input-controller.ts:3717",
+	// Read per paste (apps/web/components/chat/composer/PromptComposer.tsx saves a longer paste with savePasteFile).
+	"paste.autoFileThreshold": "modes/controllers/input-controller.ts:3927",
 	"magicKeywords.enabled": "session/agent-session.ts:10409",
 	"magicKeywords.ultrathink": "session/agent-session.ts:10409",
 	"magicKeywords.orchestrate": "session/agent-session.ts:10409",

@@ -11,8 +11,9 @@ import {
 	type JSX,
 	type Setter,
 } from "solid-js";
-import type { ImageArg } from "#lib/wire/protocol";
+import type { ImageArg, SavePasteFileReply } from "#lib/wire/protocol";
 import {
+	call,
 	isSwitching,
 	promptFocusRequest,
 	promptInsert,
@@ -37,9 +38,12 @@ import { expandMentionChips, getModelMentions, MODEL_MENTION_RE } from "../../..
 import {
 	ATTACH_ACCEPT,
 	foldedPreview,
+	PASTE_AUTO_FILE_DEFAULT,
 	PASTE_LARGE_MENU_DEFAULT,
 	clipboardImageCandidates,
+	insertAtSelection,
 	readImagePayload,
+	shouldAutoFilePaste,
 	shouldFoldPaste,
 	unsupportedImageReason,
 	validateImage,
@@ -368,14 +372,68 @@ export const PromptComposer: Component<PromptComposerProps> = (props) => {
 			const alternates = asFiles(convert);
 			if (alternates.length > 0) void attachImage(alternates, "Pasted image");
 		}
-		// Large text paste: keep the EXACT payload, fold visually.
 		const text = e.clipboardData?.getData("text/plain") ?? "";
+		// Over `paste.autoFileThreshold` lines: the text never enters the draft; the session saves it
+		// to its `local://` store and the draft gets the reference.
+		if (text && !props.textOnly && shouldAutoFilePaste(text, autoFileThreshold())) {
+			e.preventDefault();
+			void saveLargePaste(text);
+			return;
+		}
+		// Large text paste: keep the EXACT payload, fold visually.
 		if (text && shouldFoldPaste(text, pasteThreshold())) {
 			// Let the paste land, then fold the view (payload untouched).
-			setFolded(true);
-			const { omittedLines, omittedChars } = foldedPreview(text);
+			foldPaste(text);
+		}
+	};
+
+	const foldPaste = (text: string): void => {
+		setFolded(true);
+		const { omittedLines, omittedChars } = foldedPreview(text);
+		setPasteNote(
+			`Large paste folded (${omittedLines} lines, ${omittedChars} chars hidden) — submit sends the full text; Raw shows all.`,
+		);
+	};
+
+	/**
+	 * Save a paste to the session's `local://` store and write `local://paste-N.md ` over the selection
+	 * the paste replaced. Any failure puts the text itself into the draft instead, as a paste without
+	 * this setting would, so the content is never lost.
+	 */
+	const saveLargePaste = async (text: string): Promise<void> => {
+		const slot = draftSlot() && draftKey(draftSlot()!);
+		const before = props.message();
+		const start = textarea.selectionStart;
+		const end = textarea.selectionEnd;
+		const place = (insert: string): void => {
+			// The draft moved on (typing or a session switch) while the save ran: a switch drops the
+			// reference (it names the other session's file), typing inserts at the live caret.
+			const current = draftSlot() && draftKey(draftSlot()!);
+			if (current !== slot) return;
+			const same = props.message() === before;
+			const range = same
+				? { start, end }
+				: { start: textarea.selectionStart, end: textarea.selectionEnd };
+			const next = insertAtSelection(props.message(), range.start, range.end, insert);
+			props.setMessage(next.text);
+			requestAnimationFrame(() => {
+				textarea.focus();
+				textarea.setSelectionRange(next.caret, next.caret);
+				props.ac?.autoGrow();
+				persist(props.message(), images(), files());
+			});
+		};
+		try {
+			const { url } = (await call("savePasteFile", [text])) as SavePasteFileReply;
+			place(`${url} `);
 			setPasteNote(
-				`Large paste folded (${omittedLines} lines, ${omittedChars} chars hidden) — submit sends the full text; Raw shows all.`,
+				`Pasted ${text.split("\n").length} lines saved to ${url}; the agent reads it on demand.`,
+			);
+		} catch (error) {
+			place(text);
+			if (shouldFoldPaste(text, pasteThreshold())) foldPaste(text);
+			setPasteError(
+				`Could not save the paste to a file (${error instanceof Error ? error.message : String(error)}); it was pasted into the message instead.`,
 			);
 		}
 	};
@@ -448,6 +506,8 @@ export const PromptComposer: Component<PromptComposerProps> = (props) => {
 
 	const pasteThreshold = () =>
 		settingValue<number>("paste.largeMenuThreshold") ?? PASTE_LARGE_MENU_DEFAULT;
+	const autoFileThreshold = () =>
+		settingValue<number>("paste.autoFileThreshold") ?? PASTE_AUTO_FILE_DEFAULT;
 	const showFold = () =>
 		!props.textOnly && shouldFoldPaste(props.message(), pasteThreshold()) && folded();
 	const preview = () => foldedPreview(props.message()).head;
