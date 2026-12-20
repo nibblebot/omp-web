@@ -1,6 +1,6 @@
 import { createSignal, type Accessor } from "solid-js";
 import { loadDraft, saveDraft, type DraftBody, type DraftKey } from "../store/drafts";
-import { MAX_COMMAND_BYTES, utf8ByteLength } from "#lib/wire/command-limits";
+import { commandBytes, MAX_COMMAND_BYTES, utf8ByteLength } from "#lib/wire/command-limits";
 import { IMAGE_MIME_RE, MAX_IMAGE_BYTES } from "#lib/wire/image-limits";
 
 /**
@@ -62,14 +62,18 @@ const PASTE_FILE_ENVELOPE_BYTES = 64 * 1024;
 /**
  * Should this paste save straight to a `local://` file instead of the draft
  * (`paste.autoFileThreshold`)? Strictly more than `threshold` lines, as the
- * terminal counts (`split("\n")`); 0 disables. A paste too big for one session
- * command stays inline (the fold path), since `savePasteFile` could not carry it.
+ * terminal counts (`split("\n")`) over text with normalized line endings; 0
+ * disables. A paste too big for one session command (its JSON-encoded size, not
+ * just its UTF-8 length) stays inline (the fold path), since `savePasteFile`
+ * could not carry it.
  */
 export function shouldAutoFilePaste(text: string, threshold: number): boolean {
 	return (
 		threshold > 0 &&
 		text.split("\n").length > threshold &&
-		utf8ByteLength(text) <= MAX_COMMAND_BYTES - PASTE_FILE_ENVELOPE_BYTES
+		// The cheap UTF-8 count rules out the huge paste before the payload-sized JSON encode.
+		utf8ByteLength(text) <= MAX_COMMAND_BYTES - PASTE_FILE_ENVELOPE_BYTES &&
+		commandBytes([text]) <= MAX_COMMAND_BYTES - PASTE_FILE_ENVELOPE_BYTES
 	);
 }
 

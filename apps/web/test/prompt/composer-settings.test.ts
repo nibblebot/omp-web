@@ -63,6 +63,12 @@ describe("shouldAutoFilePaste (paste.autoFileThreshold)", () => {
 		const huge = `${"x".repeat(MAX_COMMAND_BYTES)}\n\n\n`;
 		expect(shouldAutoFilePaste(huge, 2)).toBe(false);
 	});
+
+	test("JSON escaping counts toward the command size", () => {
+		// Under the limit as UTF-8, over it once every quote is escaped.
+		const quotes = `${'"'.repeat(MAX_COMMAND_BYTES - 128 * 1024)}\n\n\n`;
+		expect(shouldAutoFilePaste(quotes, 2)).toBe(false);
+	});
 });
 
 describe("insertAtSelection", () => {

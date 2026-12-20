@@ -372,7 +372,8 @@ export const PromptComposer: Component<PromptComposerProps> = (props) => {
 			const alternates = asFiles(convert);
 			if (alternates.length > 0) void attachImage(alternates, "Pasted image");
 		}
-		const text = e.clipboardData?.getData("text/plain") ?? "";
+		// Line endings normalized as the terminal does, before counting lines or saving.
+		const text = (e.clipboardData?.getData("text/plain") ?? "").replace(/\r\n?/g, "\n");
 		// Over `paste.autoFileThreshold` lines: the text never enters the draft; the session saves it
 		// to its `local://` store and the draft gets the reference.
 		if (text && !props.textOnly && shouldAutoFilePaste(text, autoFileThreshold())) {
@@ -405,11 +406,12 @@ export const PromptComposer: Component<PromptComposerProps> = (props) => {
 		const before = props.message();
 		const start = textarea.selectionStart;
 		const end = textarea.selectionEnd;
-		const place = (insert: string): void => {
+		/** Whether `insert` landed in the draft; false when the draft is another session's now. */
+		const place = (insert: string): boolean => {
 			// The draft moved on (typing or a session switch) while the save ran: a switch drops the
-			// reference (it names the other session's file), typing inserts at the live caret.
+			// insert (the reference names the other session's file), typing inserts at the live caret.
 			const current = draftSlot() && draftKey(draftSlot()!);
-			if (current !== slot) return;
+			if (current !== slot) return false;
 			const same = props.message() === before;
 			const range = same
 				? { start, end }
@@ -422,19 +424,28 @@ export const PromptComposer: Component<PromptComposerProps> = (props) => {
 				props.ac?.autoGrow();
 				persist(props.message(), images(), files());
 			});
+			return true;
 		};
+		const notInserted = "Paste not inserted: the session changed while saving.";
 		try {
 			const { url } = (await call("savePasteFile", [text])) as SavePasteFileReply;
-			place(`${url} `);
-			setPasteNote(
-				`Pasted ${text.split("\n").length} lines saved to ${url}; the agent reads it on demand.`,
-			);
+			if (place(`${url} `)) {
+				setPasteNote(
+					`Pasted ${text.split("\n").length} lines saved to ${url}; the agent reads it on demand.`,
+				);
+			} else {
+				setPasteError(notInserted);
+			}
 		} catch (error) {
-			place(text);
-			if (shouldFoldPaste(text, pasteThreshold())) foldPaste(text);
-			setPasteError(
-				`Could not save the paste to a file (${error instanceof Error ? error.message : String(error)}); it was pasted into the message instead.`,
-			);
+			const reason = error instanceof Error ? error.message : String(error);
+			if (place(text)) {
+				if (shouldFoldPaste(text, pasteThreshold())) foldPaste(text);
+				setPasteError(
+					`Could not save the paste to a file (${reason}); it was pasted into the message instead.`,
+				);
+			} else {
+				setPasteError(`${notInserted} (${reason})`);
+			}
 		}
 	};
 
