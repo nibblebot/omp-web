@@ -1,5 +1,6 @@
 import type {
 	ModelBrowserEntry,
+	ModelPrice,
 	ModelPresetDetail,
 	ModelPresetEdits,
 	ModelPresetState,
@@ -18,7 +19,16 @@ const speedsByProvider: Record<string, string[]> = {
 	google: ["fast", "slow", "std"],
 };
 
-/** Browser rows: every fixture model with its thinking efforts and service-tier speeds, row 3 locked to show the disabled state. */
+/** Per-million prices of the fixture models: two list prices, one the plan includes (struck through), one free. */
+const pricesByModel: Record<string, ModelPrice> = {
+	"claude-opus-5-5": { in: "5", out: "25" },
+	"claude-sonnet-5-5": { in: "3", out: "15" },
+	"claude-haiku-5-5": { in: "1", out: "5" },
+	"gpt-5.2": { in: "1.75", out: "14", included: true },
+	"gemini-3-pro": { status: "free" },
+};
+
+/** Browser rows: every fixture model with its price, thinking efforts and service-tier speeds, row 3 locked to show the disabled state. */
 export const browserEntries: ModelBrowserEntry[] = modelInfos.map((model, index) => {
 	const speeds = speedsByProvider[model.provider];
 	return {
@@ -27,6 +37,7 @@ export const browserEntries: ModelBrowserEntry[] = modelInfos.map((model, index)
 		kind: model.kind,
 		contextWindow: model.contextWindow,
 		reasoning: model.reasoning,
+		...(pricesByModel[model.id] ? { price: pricesByModel[model.id] } : {}),
 		thinkingEfforts: model.thinking ? [...model.thinking.efforts] : undefined,
 		// A model with its own default effort, which a switch applies only when the session has no level.
 		...(model.id === "gpt-5.2" ? { thinkingDefault: "low" } : {}),
@@ -34,6 +45,49 @@ export const browserEntries: ModelBrowserEntry[] = modelInfos.map((model, index)
 		...(index === 3 ? { locked: "credentials" as const } : {}),
 	};
 });
+/** Rows for the pricing states a rate card cannot show: included without a card, variable, unknown, free. */
+export const pricingStateEntries: ModelBrowserEntry[] = [
+	{
+		provider: "omp",
+		id: "pass-included",
+		kind: "chat",
+		contextWindow: 200_000,
+		reasoning: true,
+		price: { status: "included" },
+	},
+	{
+		provider: "router",
+		id: "metered-variable",
+		kind: "chat",
+		contextWindow: 128_000,
+		reasoning: false,
+		price: { status: "variable" },
+	},
+	{
+		provider: "local",
+		id: "unpriced-unknown",
+		kind: "chat",
+		contextWindow: 32_000,
+		reasoning: false,
+		price: { status: "unknown" },
+	},
+	{
+		provider: "local",
+		id: "open-weights-free",
+		kind: "chat",
+		contextWindow: 32_000,
+		reasoning: false,
+		price: { status: "free" },
+	},
+	{
+		provider: "omp",
+		id: "pass-list-price",
+		kind: "chat",
+		contextWindow: 1_000_000,
+		reasoning: true,
+		price: { in: "10", out: "40", included: true },
+	},
+];
 const recentSelectors = modelInfos.slice(1, 3).map((model) => `${model.provider}/${model.id}`);
 
 /** Matches the fixture role catalog exactly, so it reads as the active preset. */

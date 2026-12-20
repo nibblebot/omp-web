@@ -58,6 +58,7 @@ import { holdsFollowUps, queuedCompactionCommand } from "./queued-compaction";
 import type { DaemonBroker } from "./daemon-broker";
 import { startConversationFromConfig } from "./conversation-start";
 import { listLoginProviders, signOutLogins } from "./login";
+import { modelPrice } from "./model-price";
 import { parseSwitchLevel } from "./model-switch-levels";
 import { holdWebDefaults } from "./default-pins";
 import type { SessionEntry } from "./session-entry";
@@ -1109,6 +1110,7 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 					contextWindow,
 					reasoning,
 					kind: modelKind(model),
+					price: modelPrice(model),
 					...(thinkingEfforts.length > 0 ? { thinkingEfforts: [...thinkingEfforts] } : {}),
 					...(thinkingEfforts.length > 0 && model.thinking?.defaultLevel !== undefined
 						? { thinkingDefault: model.thinking.defaultLevel }

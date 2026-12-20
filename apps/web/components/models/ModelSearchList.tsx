@@ -13,7 +13,7 @@ import { state } from "../../state";
 import { isImeKey } from "../../prompt/key-input";
 import { recentModels } from "../../store/models";
 import { searchAutofocus } from "../../store/integrations";
-import { formatCtx } from "../../usage/model-options";
+import { formatCtx, formatModelPrice } from "../../usage/model-options";
 import {
 	filterByKinds,
 	filterByProvider,
@@ -303,6 +303,15 @@ export const ModelSearchList: Component<{
 											</Show>
 											<Show when={isCurrent()}>
 												<span class="picker-chip">current</span>
+											</Show>
+											<Show when={formatModelPrice(row.model.price)}>
+												{(price) => (
+													<span class="picker-meta model-price" title={price().title}>
+														<Show when={price().struck} fallback={price().text}>
+															<s>{price().text}</s> (included)
+														</Show>
+													</span>
+												)}
 											</Show>
 											<Show when={formatCtx(row.model.contextWindow)}>
 												{(ctx) => <span class="picker-meta">{ctx()}</span>}

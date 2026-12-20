@@ -26,12 +26,27 @@ import type { ProviderKind } from "#lib/runtime/provider-protocol";
  */
 export type ModelLockReason = "credentials" | "disabled";
 
+/** A model's declared pricing state when it has no rate card to show (SDK `ModelPricingStatus`, less `fixed`). */
+export type ModelPricingState = "free" | "included" | "variable" | "unknown";
+
+/**
+ * A model-browser row's price, as the SDK's model picker shows it (`pickerPrice`): the per-million
+ * input and output legs as formatted strings (`"3"`, `"0.25"`, `"?"`), with `included` set when the
+ * plan includes the model and the card is its list price (shown struck through, marked
+ * "(included)"); or the pricing state alone when there is no rate card to show.
+ */
+export type ModelPrice =
+	| { status: ModelPricingState }
+	| { in: string; out: string; included?: true };
+
 /** A model-browser row: every registry model, with the reason it cannot be used when it cannot. */
 export type ModelBrowserEntry = Pick<Model, "provider" | "id" | "contextWindow" | "reasoning"> & {
 	/** SDK `modelKind(model)`: "chat" for session-switchable models; others (search, tts, ...) only fill roles. */
 	kind: ModelKind;
 	/** Absent = usable. */
 	locked?: ModelLockReason;
+	/** The model's price; absent from sessions that predate the field, which the picker then shows without one. */
+	price?: ModelPrice;
 	/** Concrete thinking efforts the model supports, SDK order; absent when the model does not reason. */
 	thinkingEfforts?: string[];
 	/** The model's own default effort (SDK `thinking.defaultLevel`); only on models with `thinkingEfforts`. */
