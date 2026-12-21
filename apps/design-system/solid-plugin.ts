@@ -1,4 +1,4 @@
-import { type PluginObj, transformAsync, types as t } from "@babel/core";
+import { type NodePath, type PluginItem, transformAsync, types as t } from "@babel/core";
 import { join, relative, sep } from "node:path";
 
 /**
@@ -52,7 +52,7 @@ function hasJsx(fn: t.Node): boolean {
  * removes it during traversal, before Program exit). The import and calls are inserted on
  * Program exit; the import binding is generated so it never collides with user code.
  */
-function registrationPlugin(rel: string): PluginObj {
+function registrationPlugin(rel: string): PluginItem {
 	const names: string[] = [];
 	const add = (name: string, fn: t.Node): void => {
 		if (PASCAL.test(name) && LOWER.test(name) && hasJsx(fn)) names.push(name);
@@ -70,11 +70,11 @@ function registrationPlugin(rel: string): PluginObj {
 			}
 		}
 	};
-	return {
+	return () => ({
 		name: "design-system-register-components",
 		visitor: {
 			Program: {
-				enter(path) {
+				enter(path: NodePath<t.Program>) {
 					for (const stmt of path.node.body) {
 						if (t.isFunctionDeclaration(stmt)) {
 							if (stmt.id) add(stmt.id.name, stmt);
@@ -86,7 +86,7 @@ function registrationPlugin(rel: string): PluginObj {
 						} else declareVars(stmt);
 					}
 				},
-				exit(path) {
+				exit(path: NodePath<t.Program>) {
 					if (names.length === 0) return;
 					const register = path.scope.generateUidIdentifier("dsRegister").name;
 					path.unshiftContainer(
@@ -110,7 +110,7 @@ function registrationPlugin(rel: string): PluginObj {
 				},
 			},
 		},
-	};
+	});
 }
 
 export const solidPlugin: Bun.BunPlugin = {
@@ -118,25 +118,21 @@ export const solidPlugin: Bun.BunPlugin = {
 	setup(build) {
 		build.onLoad({ filter: /\.[jt]sx$/ }, async ({ path }) => {
 			const source = await Bun.file(path).text();
-			const plugins: PluginObj[] = isGraphModule(path)
+			const plugins: PluginItem[] = isGraphModule(path)
 				? [registrationPlugin(relative(repoRoot, path).split(sep).join("/"))]
 				: [];
 			const result = await transformAsync(source, {
 				filename: path,
+				// Babel 8's preset-typescript no longer turns JSX parsing on; every
+				// file this plugin handles is .tsx or .jsx.
+				parserOpts: { plugins: ["jsx"] },
 				babelrc: false,
 				configFile: false,
 				sourceMaps: false,
 				plugins,
 				presets: [
 					[presetSolid, { generate: "dom", hydratable: false, moduleName: runtimePath }],
-					...(path.endsWith(".tsx")
-						? [
-								[
-									presetTypescript,
-									{ isTSX: true, allExtensions: true, onlyRemoveTypeImports: true },
-								],
-							]
-						: []),
+					...(path.endsWith(".tsx") ? [[presetTypescript, { onlyRemoveTypeImports: true }]] : []),
 				] as [string, object][],
 			});
 			if (!result?.code) throw new Error(`solid transform produced no output for ${path}`);
