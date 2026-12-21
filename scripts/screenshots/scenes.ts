@@ -17,21 +17,35 @@ export interface Viewport {
  * `desktop` stays at or above the 1024 px layout breakpoint; `phone` is a 412 px
  * wide handset; `panel` is a window just past the 767 px phone-layout breakpoint
  * (no oversized touch targets) for component close-ups; `tall` is a desktop
- * window with room for dialogs that scroll inside 700 px.
+ * window with room for dialogs that scroll inside 700 px; `wide` is a large desktop window with
+ * room for split panes and the terminal and URL preview panes beside the transcript.
  */
 export const VIEWPORTS = {
 	desktop: { width: 1100, height: 700 },
 	tall: { width: 1100, height: 900 },
+	wide: { width: 1600, height: 900 },
 	phone: { width: 412, height: 915 },
 	panel: { width: 800, height: 700 },
 } as const satisfies Record<string, Viewport>;
 export type ViewportKind = keyof typeof VIEWPORTS;
 
-/** A scripted UI action; every step waits for the page to settle afterwards. Selectors match the first visible element. */
+/** A key held through a click (Ctrl+click opens a split pane or a terminal link's URL preview). */
+export type Modifier = "Control" | "Shift" | "Alt" | "Meta";
+
+/**
+ * A scripted UI action; every step waits for the page to settle afterwards. Selectors match the first
+ * visible element; a `wait` with `frame` looks inside that iframe (a split pane, the URL preview).
+ * A click's `at` is a point inside the element (CSS px from its top left) for targets drawn on a
+ * canvas, such as a terminal link.
+ */
 export type AppStep =
-	| { wait: string }
+	| { wait: string; frame?: string }
 	| { gone: string }
-	| { click: string }
+	| {
+			click: string;
+			modifiers?: readonly Modifier[];
+			at?: { x: number; y: number };
+	  }
 	| { hover: string }
 	| { press: string }
 	| { fill: string; text: string }
@@ -74,6 +88,41 @@ const COMPOSER = "textarea[aria-label='Message the agent']";
 /** The attached session has finished loading its activity (the chips appear last). */
 const LOADED = ".activity-bar-button";
 const PALETTE_INPUT = "input.picker-filter";
+/** The sidebar usage meters have drawn (they land after the session; until then the panel says "Loading usage…"). */
+const USAGE_LOADED = ".sidebar-usage-bar";
+
+/** A split session pane's iframe (`>> nth=<i>` picks one, left to right). */
+const PANE_FRAME = "section.split-pane:not(.split-pane--url) iframe";
+/** The URL preview pane's iframe. */
+const PREVIEW_FRAME = ".split-pane--url iframe";
+
+/**
+ * The sidebar sessions Ctrl+clicked into split panes, in order: the omp-web main checkout's second
+ * session and a session of another project, each with text its pane shows once its transcript is in.
+ */
+const SPLIT_SESSIONS = [
+	{
+		row: "aside.sidebar >> text=DEMO: Compare tokenizer libraries",
+		shows: "text=Tokenizer options",
+	},
+	{ row: "aside.sidebar >> text=DEMO: Expand matrix jobs", shows: "text=max-parallel" },
+] as const;
+
+const SPLIT_STEPS: readonly AppStep[] = [
+	{ wait: LOADED },
+	...SPLIT_SESSIONS.flatMap((pane, index): AppStep[] => [
+		{ click: pane.row, modifiers: ["Control"] },
+		{ wait: pane.shows, frame: `${PANE_FRAME} >> nth=${index}` },
+	]),
+	// Off the clicked row, so it shows no hover controls.
+	{ hover: ".sidebar-usage" },
+];
+
+/**
+ * Where the demo terminal's dev server address sits on its canvas (CSS px from the top left): the
+ * `Local:` line, row 8 of `devServerTerminalSnapshot` (apps/design-system/fixtures/terminal.ts).
+ */
+const TERMINAL_LINK = { x: 200, y: 119 };
 
 /** The transcript tail, activity chips and Activities dock: the window without the sidebar. */
 const ACTIVITIES_AREA: Clip = { x: 240, y: 0, width: 860, height: 700 };
@@ -133,7 +182,7 @@ const TOOL_STILLS: readonly StillScene[] = [
 		"ask",
 		"ask: the agent asks two questions and the answers it got",
 		"chat-tools-ask-tool-card",
-		"Two questions, multi-select",
+		"Form, answered",
 	),
 	toolCard(
 		"read",
@@ -216,7 +265,7 @@ export const STILLS: readonly StillScene[] = [
 		source: { kind: "app", route: SESSION },
 		viewport: "desktop",
 		clip: { selector: "aside.sidebar" },
-		ready: [LOADED, ".sidebar-usage svg"],
+		ready: [LOADED, USAGE_LOADED],
 	},
 	{
 		id: "new-workspace-popover",
@@ -247,14 +296,14 @@ export const STILLS: readonly StillScene[] = [
 			steps: [{ click: "button[aria-label='Open roster sidebar']" }],
 		},
 		viewport: "phone",
-		ready: [".sidebar-usage svg"],
+		ready: [USAGE_LOADED],
 	},
 	{
 		id: "phone-activities",
 		shows: "Phone: the activities dock with subagents and jobs",
 		source: { kind: "app", route: `${SESSION}/activities` },
 		viewport: "phone",
-		ready: ["text=FenceCallers", "text=bun run dev"],
+		ready: ["text=FenceCallers", "text=Serve the app"],
 	},
 	{
 		id: "command-palette",
@@ -271,6 +320,31 @@ export const STILLS: readonly StillScene[] = [
 		},
 		viewport: "desktop",
 		ready: [".picker-list"],
+	},
+	{
+		id: "split-view",
+		shows: "Split view: two sidebar sessions Ctrl+clicked into panes beside the attached one",
+		source: { kind: "app", route: SESSION, steps: SPLIT_STEPS },
+		viewport: "wide",
+		ready: ["iframe.split-pane-frame >> nth=1"],
+	},
+	{
+		id: "terminal-url-preview",
+		shows: "Terminal pane running a dev server; its address Ctrl+clicked into the URL preview pane",
+		source: {
+			kind: "app",
+			route: `${SESSION}/terminal`,
+			steps: [
+				{ wait: LOADED },
+				// The renderer's canvas comes first; its status overlay goes once the shell snapshot is drawn.
+				{ wait: ".terminal-pane canvas" },
+				{ gone: ".terminal-overlay" },
+				{ click: ".terminal-pane canvas", modifiers: ["Control"], at: TERMINAL_LINK },
+				{ wait: "text=Getting started", frame: PREVIEW_FRAME },
+			],
+		},
+		viewport: "wide",
+		ready: [".split-pane-url-title"],
 	},
 	{
 		id: "transcript-markdown",
@@ -293,7 +367,7 @@ export const STILLS: readonly StillScene[] = [
 		clip: ACTIVITIES_AREA,
 		ready: [
 			"text=FenceCallers",
-			"text=bun run dev",
+			"text=Serve the app",
 			"[data-activity-section='daemons'] [aria-expanded='false']",
 		],
 	},
@@ -390,7 +464,7 @@ export const STILLS: readonly StillScene[] = [
 		source: { kind: "app", route: SESSION },
 		viewport: "desktop",
 		clip: { selector: ".sidebar-usage" },
-		ready: [LOADED, ".sidebar-usage svg"],
+		ready: [LOADED, USAGE_LOADED],
 	},
 ];
 
@@ -401,6 +475,8 @@ export const THEMES_GRID_SHOWS = "The app in every built-in theme";
 export const HERO_ID = "hero";
 /** The same journey on a Google Pixel phone, with touch taps. */
 export const HERO_PHONE_ID = "hero-phone";
+/** Ctrl+click sessions into split panes, then the terminal pane and a link opened in the URL preview pane. */
+export const PANES_ID = "panes";
 export const ARCHITECTURE_ID = "architecture";
 /** The split form: `omp-web ui` and `omp-web control` as separate processes. */
 export const ARCHITECTURE_SPLIT_ID = "architecture-split";
@@ -434,6 +510,13 @@ export const SHOTS: readonly Shot[] = [
 			"Phone hero animation (Google Pixel 7, touch): sidebar drawer, type and send a prompt, watch the turn, open Activities",
 		ext: "webp",
 	},
+	{
+		id: PANES_ID,
+		kind: "video",
+		shows:
+			"Panes animation: Ctrl+click two sessions into split panes, open the terminal, Ctrl+click its dev server address into the URL preview",
+		ext: "webp",
+	},
 	...STILLS.map((scene): Shot => ({
 		id: scene.id,
 		kind: "still",
@@ -463,4 +546,13 @@ export function outputFiles(): string[] {
 	).sort();
 }
 
-export { COMPOSER, LOADED, SESSION };
+export {
+	COMPOSER,
+	LOADED,
+	PANE_FRAME,
+	PREVIEW_FRAME,
+	SESSION,
+	SPLIT_SESSIONS,
+	TERMINAL_LINK,
+	USAGE_LOADED,
+};

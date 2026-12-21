@@ -45,6 +45,39 @@ export function linkedTerminalSnapshot(
 	};
 }
 
+/**
+ * A shell running a dev server, as the demo's terminal shows it: a Vite banner whose Local
+ * address is `url`, a link Ctrl/Cmd+click opens in the URL preview pane.
+ */
+export function devServerTerminalSnapshot(
+	cols: number,
+	rows: number,
+	url: string,
+): TerminalSnapshot {
+	const prompt = "\x1b[1;32mdemo@omp-web\x1b[0m:\x1b[1;34m~/omp-web\x1b[0m$ ";
+	const screen =
+		`${prompt}git status --short\r\n` +
+		" M apps/web/chat/code-copy.ts\r\n" +
+		" M apps/web/styles/chat.css\r\n" +
+		"?? apps/web/test/copy-button.test.ts\r\n" +
+		`${prompt}bun run preview\r\n` +
+		"\r\n" +
+		"  \x1b[1;32mVITE\x1b[0m \x1b[32mv7.2.4\x1b[0m  \x1b[2mready in\x1b[0m \x1b[1m318\x1b[0m \x1b[2mms\x1b[0m\r\n" +
+		"\r\n" +
+		`  \x1b[32m➜\x1b[0m  \x1b[1mLocal\x1b[0m:   \x1b[36m${url}\x1b[0m\r\n` +
+		"  \x1b[2m➜  Network: use --host to expose\x1b[0m\r\n" +
+		"  \x1b[2m➜  press h + enter to show help\x1b[0m\r\n";
+	const bytes = new TextEncoder().encode(screen);
+	return {
+		alive: true,
+		exitCode: null,
+		cols,
+		rows,
+		data: base64Text(screen),
+		offset: bytes.length,
+	};
+}
+
 /** A terminal whose shell exited cleanly. */
 export function exitedTerminalSnapshot(cols = 80, rows = 24): TerminalSnapshot {
 	return { alive: false, exitCode: 0, cols, rows, data: "", offset: 0 };

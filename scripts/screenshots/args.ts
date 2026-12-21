@@ -25,7 +25,7 @@ Usage: bun run screenshots [options]
   --scheme <s,...>  render only these schemes: light, dark (repeatable or comma separated;
                     default both); narrows --only too
   --list            print every shot id with its kind (still, video, svg) and what it shows
-  --no-hero         skip the videos (hero and hero-phone: the slow part; needs no
+  --no-hero         skip the videos (hero, hero-phone and panes: the slow part; needs no
                     animated-WebP ffmpeg)
   --write           then copy what was rendered into docs/screenshots/: only files whose
                     decoded pixels changed. A full run also deletes files there that are no

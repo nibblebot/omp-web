@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Getting started · preview</title>
+<!--
+	The demo's URL preview page: what the dev server in the demo terminal serves (a docs page with
+	the copy buttons the demo session is adding to code fences). Served at preview/ next to the demo
+	(apps/design-system/build.ts, server.ts). Self-contained: no requests, no script.
+-->
+<style>
+	:root {
+		color-scheme: light dark;
+		--bg: #eff1f5; --surface: #e6e9ef; --fence: #dce0e8; --text: #4c4f69; --muted: #6c6f85;
+		--accent: #1e66f5; --green: #40a02b; --border: #ccd0da;
+	}
+	@media (prefers-color-scheme: dark) {
+		:root {
+			--bg: #1e1e2e; --surface: #181825; --fence: #11111b; --text: #cdd6f4; --muted: #a6adc8;
+			--accent: #89b4fa; --green: #a6e3a1; --border: #313244;
+		}
+	}
+	* { box-sizing: border-box; }
+	body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.55 system-ui, sans-serif; }
+	header { display: flex; align-items: baseline; gap: 10px; padding: 12px 22px; background: var(--surface); border-bottom: 1px solid var(--border); }
+	header b { font-size: 15px; white-space: nowrap; }
+	header span { color: var(--muted); font-size: 13px; white-space: nowrap; }
+	nav { margin-left: auto; display: flex; gap: 16px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+	nav .on { color: var(--accent); }
+	@media (max-width: 520px) { nav { display: none; } }
+	main { max-width: 640px; padding: 8px 22px 28px; }
+	h1 { font-size: 24px; margin: 18px 0 6px; }
+	h2 { font-size: 17px; margin: 22px 0 6px; }
+	p { margin: 6px 0; color: var(--muted); }
+	code { font: 13px/1.5 ui-monospace, monospace; }
+	p code { color: var(--text); background: var(--surface); padding: 1px 5px; border-radius: 4px; }
+	.fence { position: relative; margin: 10px 0; background: var(--fence); border: 1px solid var(--border); border-radius: 8px; }
+	.fence pre { margin: 0; padding: 12px 76px 12px 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+	.copy { position: absolute; top: 7px; right: 7px; padding: 3px 9px; font: 12px system-ui, sans-serif; color: var(--muted); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; }
+	.copy.done { color: var(--green); border-color: var(--green); }
+	.s { color: var(--green); }
+	.f { color: var(--accent); }
+	.c { color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+	<b>omp-web</b><span>docs preview</span>
+	<nav><span class="on">Getting started</span><span>Configuration</span><span>CLI</span></nav>
+</header>
+<main>
+	<h1>Getting started</h1>
+	<p>You need <code>bun</code> and the <code>omp</code> CLI with a model and credentials configured.</p>
+	<h2>Install</h2>
+	<div class="fence"><button class="copy done" type="button">Copied</button><pre><code><span class="f">curl</span> -fsSL <span class="s">https://raw.githubusercontent.com/nibblebot/omp-web/main/scripts/install.sh</span> | <span class="f">sh</span></code></pre></div>
+	<h2>Run</h2>
+	<div class="fence"><button class="copy" type="button">Copy</button><pre><code><span class="f">omp-web</span> --version
+<span class="c"># starts the fleet, opens localhost:4722</span>
+<span class="f">omp-web</span></code></pre></div>
+	<p>Add a project from the sidebar, start a session on one of its worktrees and send a prompt.</p>
+	<h2>Update</h2>
+	<div class="fence"><button class="copy" type="button">Copy</button><pre><code><span class="f">omp-web</span> update</code></pre></div>
+</main>
+</body>
+</html>

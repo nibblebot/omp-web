@@ -1,7 +1,7 @@
 import { basename, join } from "node:path";
 import { isInteractiveDesktop, openBrowser } from "#lib/platform/open-browser";
 import { inlineDownloadHeaders, inlineEtag, inlineRefusal } from "../fleet/download-inline";
-import { bundleConfig, root, type ViewName, VIEWS } from "./bundle";
+import { bundleConfig, PREVIEW_PAGE, root, type ViewName, VIEWS } from "./bundle";
 
 /**
  * Design system server for one standalone page, picked by the first argument:
@@ -13,7 +13,8 @@ import { bundleConfig, root, type ViewName, VIEWS } from "./bundle";
  * frames (`?embed=`) reuse the current bundle instead. The server answers no
  * fetches beyond the page, its two bundle files and the font files the
  * stylesheet references (`/assets/`), plus the session file route the embed stories load their image and page from
- * (`/ctl/sessions/<id>/download?inline=1`, answered from `fixtures/embeds/`): other fixture routes and the fake
+ * (`/ctl/sessions/<id>/download?inline=1`, answered from `fixtures/embeds/`) and the page the demo
+ * terminal's dev server address opens in the URL preview pane (`/preview/`): other fixture routes and the fake
  * session run in the page (session.ts), exactly as in the static demo build
  * (`build.ts`). Startup opens the page in the default browser only from an
  * interactive local terminal with a display and no agent/CI marker
@@ -114,6 +115,11 @@ const server = Bun.serve({
 			const etag = inlineEtag([bytes], bytes.length);
 			return new Response(bytes, {
 				headers: inlineDownloadHeaders(embedFile, bytes.length, etag) ?? {},
+			});
+		}
+		if (pathname === "/preview/") {
+			return new Response(Bun.file(PREVIEW_PAGE), {
+				headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
 			});
 		}
 		if (pathname.startsWith("/assets/")) {

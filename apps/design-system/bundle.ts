@@ -15,6 +15,8 @@ import { virtualModulesPlugin } from "./virtual-modules";
  */
 export const root = import.meta.dir;
 const repoRoot = join(root, "..", "..");
+/** The page served at `preview/` next to either page: the demo terminal's dev server address (fixtures/terminal.ts). */
+export const PREVIEW_PAGE = join(root, "fixtures", "preview", "index.html");
 
 export const VIEWS = {
 	stories: { entry: "stories.tsx", portEnv: "OMP_DESIGN_PORT", port: 4799 },

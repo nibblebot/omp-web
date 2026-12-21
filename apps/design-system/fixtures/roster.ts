@@ -116,7 +116,7 @@ const sessionMainResearch: RosterEntry = {
 	branch: "main",
 	git: { added: 0, modified: 2, deleted: 0, untracked: 1, linesAdded: 64, linesDeleted: 9 },
 	status: "ready",
-	lastSessionFile: "/home/joshua/.omp/sessions/omp-web/2026-10-09T09-05-31.jsonl",
+	lastSessionFile: "/home/joshua/.omp/sessions/omp-web/2026-10-09T07-50-31.jsonl",
 	sessionTitle: "DEMO: Compare tokenizer libraries",
 	readyAt: T0 - 40 * MIN,
 	uptime: 40 * 60,
@@ -481,6 +481,7 @@ const sessionFlakeUpdate: RosterEntry = {
 /** RosterEntry list for the App view (`/`): a plausible working sidebar, with no clone, failed, transitional, or reconnecting rows. */
 export const rosterAppEntries: RosterEntry[] = [
 	sessionMain,
+	sessionMainResearch,
 	sessionFixtures,
 	sessionAsleep,
 	sessionLocalactionMain,

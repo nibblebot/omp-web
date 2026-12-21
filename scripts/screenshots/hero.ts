@@ -18,7 +18,7 @@ import {
 	until,
 	type Cue,
 } from "./recorder";
-import { COMPOSER, LOADED, SESSION, VIEWPORTS, type Scheme } from "./scenes";
+import { COMPOSER, LOADED, SESSION, USAGE_LOADED, VIEWPORTS, type Scheme } from "./scenes";
 
 /** What the user types: the `@` mention opens the file completer, which the user then accepts with Tab. */
 const PROMPT = "Add a copy button to code fences, starting from @apps/web/comp";
@@ -48,6 +48,8 @@ export async function captureHero(env: Env, scheme: Scheme, dir: string): Promis
 		const rec = createRecorder(page, dir);
 		await until(page, LOADED);
 		await until(page, COMPOSER);
+		// The usage meters land last; the loop must not start on their loading line.
+		await until(page, USAGE_LOADED);
 		await frames(rec, IDLE_BEFORE);
 
 		const focus: Cue = { at: 0, run: () => visible(page, COMPOSER).click() };

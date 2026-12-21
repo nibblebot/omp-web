@@ -11,16 +11,31 @@ omp-web is a **web UI for running multiple [oh-my-pi](https://github.com/can1357
 ## Every project, every worktree in one UI
 
 - Register any directory as a project; repositories list every worktree, each with its own agent session.
+- Run several sessions in one worktree: its row opens a list of the running and recent sessions.
 - See at a glance which sessions are working, idle or asleep, with their branch and diff stats.
 - Create a worktree from any branch without leaving the sidebar; deleting one requires a clean tree.
 - Keep the usage left on every provider account in view.
 - Idle sessions sleep after 30 minutes and wake when you open them; a crashed session restarts on its own.
-- Watch up to three sessions side by side: Ctrl+click (Cmd+click on macOS) a session in the sidebar to open it in a pane to the right of the current one.
 
 <table>
 <tr>
-<td valign="top" width="34%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/fleet-sidebar-dark.webp"><img src="docs/screenshots/fleet-sidebar-light.webp" alt="The sidebar: projects, worktrees, session status and usage meters" width="100%"></picture></td>
+<td valign="top" width="34%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/fleet-sidebar-dark.webp"><img src="docs/screenshots/fleet-sidebar-light.webp" alt="The sidebar: projects, worktrees, a worktree's running sessions, session status and usage meters" width="100%"></picture></td>
 <td valign="top" width="66%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/new-workspace-popover-dark.webp"><img src="docs/screenshots/new-workspace-popover-light.webp" alt="New worktree popover: search branches or name a new one" width="100%"></picture></td>
+</tr>
+</table>
+
+## Split view, terminal and URL preview
+
+- **Split view:** Ctrl+click (Cmd+click on macOS) a session in the sidebar to open it in a pane to the right of the current one, up to three sessions side by side.
+- **Terminal:** the header's terminal button opens a shell in the session's worktree, running on the machine the session runs on. It keeps running when you close the pane.
+- **URL preview:** Ctrl+click an address the terminal prints, such as a dev server's, to open the page in a pane to the right of the terminal.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/panes-dark.webp"><img src="docs/screenshots/panes-light.webp" alt="Ctrl+click two sidebar sessions into split panes, close them, open the terminal pane and Ctrl+click its dev server address into the URL preview pane" width="100%"></picture>
+
+<table>
+<tr>
+<td valign="top" width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/split-view-dark.webp"><img src="docs/screenshots/split-view-light.webp" alt="Split view: three session transcripts side by side" width="100%"></picture></td>
+<td valign="top" width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/terminal-url-preview-dark.webp"><img src="docs/screenshots/terminal-url-preview-light.webp" alt="The terminal pane running a dev server, with its page open in the URL preview pane" width="100%"></picture></td>
 </tr>
 </table>
 
@@ -146,6 +161,7 @@ The same fleet can run as two processes on one host: `omp-web control` runs the 
 
 - send a prompt and watch the reply stream in, with tool cards and subagents
 - open the Activities panel (Alt+A), the command palette (Ctrl+K), the model picker (Alt+M) and Settings (Ctrl+,)
+- Ctrl+click sessions in the sidebar into split panes, open the terminal and Ctrl+click its dev server address into the URL preview
 - switch themes and light or dark mode from Appearance
 - narrow the window to get the phone layout
 - hold Shift to label the component under the pointer, or Ctrl+Shift to label them all, and click a label to inspect that component

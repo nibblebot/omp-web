@@ -1,6 +1,6 @@
-import { copyFile, readdir, rm } from "node:fs/promises";
+import { copyFile, mkdir, readdir, rm } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
-import { bundleConfig, root } from "./bundle";
+import { bundleConfig, PREVIEW_PAGE, root } from "./bundle";
 
 /**
  * Static build of the demo page (`bun run build:demo`): the same bundle the dev
@@ -21,6 +21,7 @@ const BUILD_ENTRIES: Record<string, true> = {
 	"main.js": true,
 	"main.css": true,
 	assets: true,
+	preview: true,
 };
 
 const existing = await readdir(outDir).catch((err: NodeJS.ErrnoException) => {
@@ -41,6 +42,13 @@ if (!result.success) {
 	process.exit(1);
 }
 await copyFile(join(root, "index.html"), join(outDir, "index.html"));
+// The page the demo terminal's dev server "serves" (fixtures/terminal.ts), for the URL preview pane.
+await mkdir(join(outDir, "preview"));
+await copyFile(PREVIEW_PAGE, join(outDir, "preview/index.html"));
 
-const files = ["index.html", ...result.outputs.map((o) => relative(outDir, o.path))];
+const files = [
+	"index.html",
+	"preview/index.html",
+	...result.outputs.map((o) => relative(outDir, o.path)),
+];
 console.log(`demo: ${relative(process.cwd(), outDir) || "."}/ (${files.join(", ")})`);

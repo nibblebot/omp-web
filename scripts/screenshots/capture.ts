@@ -27,9 +27,11 @@ const STORY_CHROME_CSS = `
 
 /** Open the variant a story scene names: its tab, or, in a stacked story, the one frame of that name. */
 async function openVariant(page: Page, scene: StillScene, variant: string): Promise<void> {
-	if ((await page.getByRole("tab").count()) > 0) {
+	// The story's own tab strip; a rendered component can hold tabs of its own (Markdown tab groups).
+	const strip = page.locator(".ds-tabs");
+	if ((await strip.getByRole("tab").count()) > 0) {
 		// Dispatched, not pointer-clicked: a modal story's backdrop covers the tab strip.
-		await page.getByRole("tab", { name: variant, exact: true }).dispatchEvent("click");
+		await strip.getByRole("tab", { name: variant, exact: true }).dispatchEvent("click");
 		return;
 	}
 	const kept = await page.evaluate((name) => {

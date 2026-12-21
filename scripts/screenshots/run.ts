@@ -16,6 +16,7 @@ import { captureStill } from "./capture";
 import { writeContactSheet } from "./contact-sheet";
 import { captureHero } from "./hero";
 import { capturePhoneHero, PHONE_OUTPUT_WIDTH } from "./hero-phone";
+import { capturePanes, PANES_OUTPUT_WIDTH } from "./panes";
 import { framesToWebp, HERO_WARN_BYTES, pngToWebp, requireFfmpeg } from "./media";
 import {
 	ARCHITECTURE_ID,
@@ -24,6 +25,7 @@ import {
 	HERO_ID,
 	HERO_PHONE_ID,
 	outputFiles,
+	PANES_ID,
 	SHOTS,
 	STILLS,
 	THEMES_GRID_ID,
@@ -71,6 +73,7 @@ interface Video {
 const VIDEOS: Readonly<Record<string, Video>> = {
 	[HERO_ID]: { record: captureHero },
 	[HERO_PHONE_ID]: { record: capturePhoneHero, width: PHONE_OUTPUT_WIDTH },
+	[PANES_ID]: { record: capturePanes, width: PANES_OUTPUT_WIDTH },
 };
 
 /** Build the render jobs for the selected shots and schemes. */

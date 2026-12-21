@@ -1,6 +1,6 @@
 /**
- * Browser plumbing for the screenshot script: the static demo build, a loopback
- * server for it, Chromium launch, and the deterministic page recipe (fresh
+ * Browser plumbing for the screenshot script: the static demo build, served to
+ * each context at one fixed origin, Chromium launch, and the deterministic page recipe (fresh
  * context per shot, fixed clock, fixed locale and zone, reduced motion, theme
  * through localStorage, demo chrome hidden, fonts settled).
  *
@@ -15,6 +15,7 @@ import {
 	devices,
 	type Browser,
 	type BrowserContext,
+	type Frame,
 	type Locator,
 	type Page,
 } from "playwright-core";
@@ -38,13 +39,22 @@ const WAIT_MS = 20_000;
  */
 const CHROMIUM_ARGS = ["--disable-partial-raster"];
 
+/**
+ * The origin every context loads the demo from. Fixed, because pixels show it: the demo terminal's
+ * dev server prints its preview address under this origin and the URL preview pane's toolbar shows it.
+ * No server listens there; each context answers it from the build (`serveDemo`).
+ */
+const DEMO_ORIGIN = "http://localhost:5173";
+
 export interface Env {
 	browser: Browser;
 	base: string;
+	/** The demo build the contexts serve. */
+	dir: string;
 	stop(): Promise<void>;
 }
 
-/** Build the demo into `dir` (bun apps/design-system/build.ts), serve it on a free loopback port and launch Chromium. */
+/** Build the demo into `dir` (bun apps/design-system/build.ts) and launch Chromium. */
 export async function startEnv(repoRoot: string, dir: string): Promise<Env> {
 	mkdirSync(dir, { recursive: true });
 	const build = Bun.spawn(["bun", join(repoRoot, "apps/design-system/build.ts"), dir], {
@@ -53,23 +63,10 @@ export async function startEnv(repoRoot: string, dir: string): Promise<Env> {
 	});
 	const [stderr, code] = await Promise.all([new Response(build.stderr).text(), build.exited]);
 	if (code !== 0) throw new Error(`demo build failed:\n${stderr.trim()}`);
-	const server = Bun.serve({
-		hostname: "127.0.0.1",
-		port: 0,
-		async fetch(req) {
-			const { pathname } = new URL(req.url);
-			const file = Bun.file(join(dir, pathname === "/" ? "index.html" : pathname));
-			// Static assets only; `..` cannot appear in a normalised URL path.
-			return (await file.exists())
-				? new Response(file)
-				: new Response("not found", { status: 404 });
-		},
-	});
 	let found;
 	try {
 		found = await resolveChromium();
 	} catch (err) {
-		await server.stop(true);
 		throw new Error(
 			`${err instanceof Error ? err.message : String(err)}\nInstall the pinned browser with: bunx playwright install chromium-headless-shell`,
 		);
@@ -81,12 +78,26 @@ export async function startEnv(repoRoot: string, dir: string): Promise<Env> {
 	});
 	return {
 		browser,
-		base: `http://127.0.0.1:${server.port}/`,
+		base: `${DEMO_ORIGIN}/`,
+		dir,
 		async stop() {
 			await browser.close();
-			await server.stop(true);
 		},
 	};
+}
+
+/** Answer every request to `DEMO_ORIGIN` from the build in `dir` (a directory path serves its index.html). */
+async function serveDemo(ctx: BrowserContext, dir: string): Promise<void> {
+	await ctx.route(
+		(url) => url.origin === DEMO_ORIGIN,
+		async (route) => {
+			const { pathname } = new URL(route.request().url());
+			// Static files only; `..` cannot appear in a normalised URL path.
+			const file = join(dir, pathname.endsWith("/") ? `${pathname}index.html` : pathname);
+			if (await Bun.file(file).exists()) await route.fulfill({ path: file });
+			else await route.fulfill({ status: 404, body: "not found" });
+		},
+	);
 }
 
 export interface ThemeChoice {
@@ -122,6 +133,7 @@ export async function newContext(env: Env, opts: ContextOptions): Promise<Browse
 		isMobile: opts.touch === true || descriptor?.isMobile === true,
 	});
 	ctx.setDefaultTimeout(WAIT_MS);
+	await serveDemo(ctx, env.dir);
 	// The App reads these keys before first paint (apps/design-system/index.html, apps/web/index.html).
 	await ctx.addInitScript(
 		({ mode, id }) => {
@@ -211,12 +223,17 @@ const QUIET_MS = 400;
 const QUIET_LIMIT_MS = 15_000;
 
 /**
- * Resolve once the document has stopped changing for `QUIET_MS`. Selector waits cover what a shot is about;
+ * Resolve once the document, and the document of every iframe on the page (split panes, the URL
+ * preview), has stopped changing for `QUIET_MS`. Selector waits cover what a shot is about;
  * this covers what arrives after them (a subagent's token totals, a list's second page). Throws when the
  * page never quiets. Not under a paused clock.
  */
 export async function quiet(page: Page): Promise<void> {
-	const settled = await page.evaluate(
+	await Promise.all(page.frames().map((frame) => quietFrame(frame)));
+}
+
+async function quietFrame(frame: Frame): Promise<void> {
+	const settled = await frame.evaluate(
 		({ quietMs, limitMs }) => {
 			const { promise, resolve } = Promise.withResolvers<boolean>();
 			let timer = setTimeout(() => done(true), quietMs);
@@ -249,12 +266,24 @@ export function visible(page: Page, selector: string): Locator {
 	return page.locator(`${selector} >> visible=true`).first();
 }
 
+/** The first visible match of `selector` inside the iframe `frame` matches. */
+export function visibleIn(page: Page, frame: string, selector: string): Locator {
+	return page.frameLocator(frame).locator(`${selector} >> visible=true`).first();
+}
+
 /** Run the declarative steps of a scene. */
 export async function runSteps(page: Page, steps: readonly AppStep[]): Promise<void> {
 	for (const step of steps) {
-		if ("wait" in step) await visible(page, step.wait).waitFor();
-		else if ("click" in step) await visible(page, step.click).click();
-		else if ("press" in step) await page.keyboard.press(step.press);
+		if ("wait" in step) {
+			await (
+				step.frame === undefined ? visible(page, step.wait) : visibleIn(page, step.frame, step.wait)
+			).waitFor();
+		} else if ("click" in step) {
+			await visible(page, step.click).click({
+				...(step.modifiers === undefined ? {} : { modifiers: [...step.modifiers] }),
+				...(step.at === undefined ? {} : { position: step.at }),
+			});
+		} else if ("press" in step) await page.keyboard.press(step.press);
 		else if ("fill" in step) await visible(page, step.fill).fill(step.text);
 		else if ("type" in step) await visible(page, step.type).pressSequentially(step.text);
 		else if ("hover" in step) await visible(page, step.hover).hover();

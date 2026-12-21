@@ -22,7 +22,7 @@ import { currentThinkingSelector } from "../web/usage/model-search";
 import { switchThinking } from "../web/usage/model-switch";
 import { addCalls, answerCommands, type CallHandlers } from "./session";
 import { upsertRosterEntry } from "./fixtures/command-bus";
-import { appSessions, appWorkspaceSessions } from "./fixtures/app-sessions";
+import { appSessionEntry, appSessions, appWorkspaceSessions } from "./fixtures/app-sessions";
 import { daemonCommands, daemonsPatch } from "./fixtures/activities";
 import { repoFiles, screenIntegrationMentions, screenPredictions } from "./fixtures/composer";
 import {
@@ -39,7 +39,7 @@ import { promptCacheFixture } from "./fixtures/prompt-cache";
 import { scheduleSecretCalls } from "./fixtures/schedule-secrets";
 import { shellVizOfCommand, shellVizRetry } from "./fixtures/shell-viz";
 import { newWorkspaceCommands } from "./fixtures/new-workspace";
-import { terminalCalls } from "./fixtures/terminal";
+import { devServerTerminalSnapshot, terminalCalls } from "./fixtures/terminal";
 import { SCREEN_SESSION_ID, SCREEN_WORKSPACE_ID, screenSubagents } from "./fixtures/screen";
 import { sessionSettingsModel, settingsCalls } from "./fixtures/settings";
 import {
@@ -514,7 +514,7 @@ function sessionCalls(): CallHandlers {
 /** Sessions the palette and `/resume` list: every App view session, newest first. */
 function allSessions(): SessionListEntry[] {
 	return Object.keys(appSessions)
-		.flatMap((workspaceId) => appWorkspaceSessions(workspaceId))
+		.flatMap((workspaceId) => appSessionEntry(workspaceId) ?? [])
 		.sort((a, b) => b.modifiedAt - a.modifiedAt);
 }
 
@@ -533,18 +533,22 @@ function resumeCalls(): CallHandlers {
 			const current = projectOf(state.currentWorkspaceId);
 			const candidates: ResumeCandidate[] = Object.keys(appSessions).flatMap((workspaceId) => {
 				const prompt = appSessions[workspaceId]?.items.find((item) => item.kind === "user");
-				return appWorkspaceSessions(workspaceId).map((entry): ResumeCandidate => ({
-					id: entry.id,
-					sessionFile: entry.path,
-					cwd: entry.cwd,
-					title: entry.name,
-					createdMs: entry.modifiedAt,
-					modifiedMs: entry.modifiedAt,
-					messageCount: entry.messageCount ?? 0,
-					firstMessage: prompt?.kind === "user" ? prompt.text : undefined,
-					pinned: false,
-					scope: projectOf(workspaceId) === current ? "local" : "global",
-				}));
+				const entry = appSessionEntry(workspaceId);
+				if (entry === undefined) return [];
+				return [
+					{
+						id: entry.id,
+						sessionFile: entry.path,
+						cwd: entry.cwd,
+						title: entry.name,
+						createdMs: entry.modifiedAt,
+						modifiedMs: entry.modifiedAt,
+						messageCount: entry.messageCount ?? 0,
+						firstMessage: prompt?.kind === "user" ? prompt.text : undefined,
+						pinned: false,
+						scope: projectOf(workspaceId) === current ? "local" : "global",
+					},
+				];
 			});
 			const hits = candidates
 				.filter((c) => allProjects === true || c.scope === "local")
@@ -984,7 +988,15 @@ export function answerDemoSession(): void {
 		...resumeCalls(),
 		...turnCalls(),
 		...scheduleSecretCalls(),
-		...terminalCalls(),
+		// The dev server's Local address is the demo's own preview page (served next to the demo,
+		// `build.ts` and `server.ts`), so a Ctrl/Cmd+click on it opens a working URL preview.
+		...terminalCalls((args) =>
+			devServerTerminalSnapshot(
+				typeof args[0] === "number" ? args[0] : 80,
+				typeof args[1] === "number" ? args[1] : 24,
+				new URL("preview/", location.href).href,
+			),
+		),
 	});
 	answerCommands({
 		...projectCommands,

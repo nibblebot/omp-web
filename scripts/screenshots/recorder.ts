@@ -6,7 +6,7 @@
  */
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import type { Page } from "playwright-core";
+import type { Frame, Page } from "playwright-core";
 import { visible } from "./browser";
 import { HERO_FPS } from "./media";
 
@@ -83,10 +83,22 @@ export async function frameCues(rec: Recorder, cues: readonly Cue[]): Promise<vo
  * The paused clock fakes timers and animation frames, not the real task queue: Solid's scheduler and
  * promise chains still settle on it, and how many hops a chain takes varies with load. Round-trip real
  * tasks until several in a row change nothing in the DOM, so the page has finished reacting to the last
- * clock step (and to typed input) before the clock moves again or the pixels are read.
+ * clock step (and to typed input) before the clock moves again or the pixels are read. Every iframe
+ * (split panes, the URL preview) runs its own app or page, so each document is drained in turn.
  */
 async function flushTasks(page: Page): Promise<void> {
-	const settled = await page.evaluate(async () => {
+	for (const frame of page.frames()) {
+		try {
+			await flushFrame(frame);
+		} catch (err) {
+			// A pane closed by the last input goes away mid-flush; it has nothing left to settle.
+			if (!frame.isDetached()) throw err;
+		}
+	}
+}
+
+async function flushFrame(frame: Frame): Promise<void> {
+	const settled = await frame.evaluate(async () => {
 		const observer = new MutationObserver(() => {});
 		observer.observe(document, {
 			subtree: true,

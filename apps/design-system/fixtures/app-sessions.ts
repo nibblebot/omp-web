@@ -267,6 +267,65 @@ const ompWebMain: ChatItem[] = [
 	},
 ];
 
+/** omp-web main, a second session beside the pin bump: a research question with no edits. */
+const ompWebResearch: ChatItem[] = [
+	{
+		kind: "user",
+		id: 1,
+		text: "The composer counts tokens with a hand-rolled estimate. Compare the tokenizer libraries we could use instead: bundle size, speed, and which models each one knows.",
+	},
+	{
+		kind: "assistant",
+		id: 2,
+		blocks: [
+			{
+				kind: "thinking",
+				text: "The estimate only has to be close enough for the context meter, so bundle size matters more than exact counts. I'll check what the web app already ships before comparing.",
+			},
+			{
+				kind: "text",
+				text: "I'll see where the estimate lives and what the web bundle already pulls in.",
+			},
+		],
+		usage: turnUsage(7_812, 214, 7_360),
+		ttft: 702,
+		duration: 3_120,
+	},
+	tool(
+		3,
+		"grep",
+		{ pattern: "estimateTokens", path: "apps/web" },
+		lines(
+			"apps/web/prompt/token-estimate.ts:12:export function estimateTokens(text: string): number {",
+			"apps/web/components/chat/composer/ContextMeter.tsx:41:\tconst draft = () => estimateTokens(props.text);",
+		),
+	),
+	{
+		kind: "assistant",
+		id: 4,
+		blocks: [
+			{
+				kind: "text",
+				text: [
+					"## Tokenizer options",
+					"",
+					"| Library | Gzipped | Models | Notes |",
+					"| --- | --- | --- | --- |",
+					"| `js-tiktoken` | 1.1 MB | OpenAI | ranks load per encoding |",
+					"| `gpt-tokenizer` | 0.9 MB | OpenAI | sync, tree-shakes per encoding |",
+					"| `@anthropic-ai/tokenizer` | 0.6 MB | Claude (legacy) | counts drift on newer models |",
+					"| current estimate | 0.2 KB | any | about 8% high on code |",
+					"",
+					"Only the context meter reads `estimateTokens`, and every option costs more than the rest of the composer chunk. I'd keep the estimate and correct it from the session's real usage after each turn.",
+				].join("\n"),
+			},
+		],
+		usage: turnUsage(8_904, 388, 8_120),
+		ttft: 655,
+		duration: 7_410,
+	},
+];
+
 /** omp-web review-anchors (asleep, clean tree): the anchor kind is committed; the render path is what is left. */
 const ompWebReview: ChatItem[] = [
 	{
@@ -972,6 +1031,7 @@ const nixosFlake: ChatItem[] = [
 export const appSessions: Record<string, AppSession> = {
 	[SCREEN_WORKSPACE_ID]: { view: screenSessionView, items: screenItems },
 	dmn_a001: session("dmn_a001", "sess_4b7e10", ompWebMain),
+	dmn_a010: session("dmn_a010", "sess_7c31d4", ompWebResearch),
 	dmn_a003: session("dmn_a003", "sess_c2d918", ompWebReview),
 	dmn_b001: session("dmn_b001", "sess_e61a3f", localactionMain),
 	dmn_b003: session("dmn_b003", "sess_07f2c4", localactionMatrix),
@@ -987,21 +1047,31 @@ function sessionFileTime(path: string): number {
 	return Date.parse(`${stamp[1]}T${stamp[2]}:${stamp[3]}:${stamp[4]}Z`);
 }
 
-/** The worktree sessions dialog's `workspace_sessions` answer: the session's one session, so picking it is a plain attach. */
+/**
+ * The worktree sessions dialog's `workspace_sessions` answer: the session of every row in the
+ * workspace's folder (the omp-web main checkout runs two), newest first, so picking one is a plain attach.
+ */
 export function appWorkspaceSessions(workspaceId: string): SessionListEntry[] {
-	const session = appSessions[workspaceId];
-	const row = rosterAppEntries.find((entry) => entry.workspaceId === workspaceId);
-	if (session === undefined || row === undefined) return [];
-	const { sessionFile, sessionId, sessionName, messageCount } = session.view;
-	if (sessionFile === undefined || sessionId === undefined) return [];
-	return [
-		{
-			path: sessionFile,
-			id: sessionId,
-			name: sessionName,
-			cwd: row.cwd,
-			modifiedAt: sessionFileTime(sessionFile),
-			messageCount,
-		},
-	];
+	const cwd = rosterAppEntries.find((entry) => entry.workspaceId === workspaceId)?.cwd;
+	if (cwd === undefined) return [];
+	return rosterAppEntries
+		.filter((row) => row.cwd === cwd)
+		.flatMap((row) => appSessionEntry(row.workspaceId) ?? [])
+		.sort((a, b) => b.modifiedAt - a.modifiedAt);
+}
+
+/** The listing entry of the session one roster row has open. */
+export function appSessionEntry(workspaceId: string): SessionListEntry | undefined {
+	const view = appSessions[workspaceId]?.view;
+	const cwd = rosterAppEntries.find((entry) => entry.workspaceId === workspaceId)?.cwd;
+	if (view?.sessionFile === undefined || view.sessionId === undefined || cwd === undefined)
+		return undefined;
+	return {
+		path: view.sessionFile,
+		id: view.sessionId,
+		name: view.sessionName,
+		cwd,
+		modifiedAt: sessionFileTime(view.sessionFile),
+		messageCount: view.messageCount,
+	};
 }
