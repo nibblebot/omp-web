@@ -314,6 +314,187 @@ export function notesProblem(notes: string): string | null {
 		: null;
 }
 
+/** Discord refuses a message over 2,000 characters. */
+export const DISCORD_MESSAGE_MAX_CHARS = 2000;
+/** Most lines the New features list shows (most important first); the rest is `…and N more`. */
+export const DISCORD_LIST_MAX_LINES = 8;
+/** The installer one-liner README.md gives new users, repeated in the Discord draft. */
+export const INSTALL_COMMAND = `curl -fsSL https://raw.githubusercontent.com/${GITHUB_REPO}/main/scripts/install.sh | sh`;
+/** The Discord announcement draft, next to the other release artifacts. */
+export const DISCORD_DRAFT_NAME = "discord.md";
+/** The SDK package whose pin names the SDK version (the seven `@oh-my-pi/*` pins move together). */
+const SDK_PIN = "@oh-my-pi/pi-coding-agent";
+
+/** The SDK version a `package.json` text pins, or null when it pins none (or does not parse). */
+export function sdkPin(packageJson: string): string | null {
+	try {
+		const pkg = JSON.parse(packageJson) as { dependencies?: Record<string, unknown> };
+		const pin = pkg.dependencies?.[SDK_PIN];
+		return typeof pin === "string" ? pin : null;
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * A commit that brings an SDK capability into omp-web (the sdk-reconcile work): an `sdk` scope
+ * (`feat(sdk):`, `feat(web,sdk):`) or a subject ending in `(SDK x.y.z)`.
+ */
+export function isSdkCommit(subject: string): boolean {
+	return /^[a-z+]+\([^)]*\bsdk\b[^)]*\)!?:/.test(subject) || /\(SDK [^)]*\)\s*$/.test(subject);
+}
+
+/**
+ * A commit subject as announcement prose: no `type(scope):` prefix, no `(SDK x.y.z)` tag,
+ * capitalized, and every `@` followed by a zero-width space so Discord never reads `@everyone`,
+ * `@here` or a name as a mention.
+ */
+export function announcementLine(subject: string): string {
+	const text = subject
+		.replace(/^[a-z+]+(\([^)]*\))?!?:\s*/, "")
+		.replace(/\s*\(SDK [^)]*\)\s*$/, "")
+		.trim()
+		.replaceAll("@", "@\u200b");
+	return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** Scopes of work users never see (the demo and stories, dev tooling, this script): left out of the announcement, kept in the changelog. */
+const INTERNAL_SCOPES: Record<string, true> = { "design-system": true, dev: true, release: true };
+
+/** A commit whose every scope is internal (`feat(dev):`, `feat(design-system,dev):`). */
+export function isInternalCommit(subject: string): boolean {
+	const scopes = /^[a-z+]+\(([^)]*)\)!?:/.exec(subject)?.[1];
+	return (
+		scopes !== undefined &&
+		scopes.split(",").every((scope) => Object.hasOwn(INTERNAL_SCOPES, scope.trim()))
+	);
+}
+
+/** Paths that do not count toward a commit's weight: tests, docs, the demo and stories, the lockfile. */
+const UNWEIGHTED_PATH =
+	/(^|\/)test\/|\.test\.tsx?$|\.testkit\.ts$|^docs\/|^apps\/design-system\/|^e2e\/|\.md$|^bun\.lock$/;
+
+/**
+ * Commit weights from `git log --numstat --format=%x1e%H` output: lines added plus removed in
+ * product files (`UNWEIGHTED_PATH` and binary files left out), keyed by full hash. The Discord
+ * draft ranks features by it: the more product code a feature moved, the more it matters.
+ */
+export function parseCommitWeights(raw: string): Map<string, number> {
+	const weights = new Map<string, number>();
+	for (const entry of raw.split("\x1e")) {
+		const [hash, ...rows] = entry.trim().split("\n");
+		if (hash === undefined || hash === "") continue;
+		let weight = 0;
+		for (const row of rows) {
+			const [added, removed, path] = row.split("\t");
+			if (path === undefined || added === "-" || UNWEIGHTED_PATH.test(path)) continue;
+			weight += Number(added) + Number(removed);
+		}
+		weights.set(hash, weight);
+	}
+	return weights;
+}
+
+export interface DiscordDraftInput {
+	version: string;
+	/** The SDK pin at the previous release (null on the first release) and now. */
+	sdk: { from: string | null; to: string | null };
+	groups: Group[];
+	/** Commit weights by full hash (`parseCommitWeights`); a commit without one weighs 0. */
+	weights: ReadonlyMap<string, number>;
+	/** The release page the message links to. */
+	releaseUrl: string;
+}
+
+/**
+ * Announcement lines, most important first: commits that read the same (a change landed in
+ * parts) become one line whose weight is their sum; ties keep the newest first.
+ */
+function rankedLines(commits: CommitInfo[], weights: ReadonlyMap<string, number>): string[] {
+	const byLine = new Map<string, number>();
+	for (const c of commits) {
+		const line = announcementLine(c.subject);
+		byLine.set(line, (byLine.get(line) ?? 0) + (weights.get(c.hash) ?? 0));
+	}
+	return [...byLine].sort((a, b) => b[1] - a[1]).map(([line]) => line);
+}
+
+/**
+ * The Discord announcement for a release: the SDK version (with the upgrade when the pin moved),
+ * breaking changes, omp-web's own new features, and the features that match SDK capabilities
+ * (`isSdkCommit`) as separate lists (internal work, `isInternalCommit`, left out), then a count
+ * of fixes and the release link. Every list runs most important first (`rankedLines`: the product
+ * code a feature moved). Each feature list shows its top `DISCORD_LIST_MAX_LINES`, and
+ * lists are cut further (largest first) if the message would pass Discord's limit; a cut list ends
+ * in `…and N more`.
+ */
+export function discordDraft(input: DiscordDraftInput): string {
+	const commitsOf = (cls: CommitClass) => input.groups.find((g) => g.cls === cls)?.commits ?? [];
+	const features = commitsOf("feat").filter((c) => !isInternalCommit(c.subject));
+	const sections = [
+		{ heading: "Breaking changes", commits: commitsOf("breaking"), max: Infinity },
+		{
+			heading: "New features",
+			commits: features.filter((c) => !isSdkCommit(c.subject)),
+			max: DISCORD_LIST_MAX_LINES,
+		},
+	]
+		.map((s) => ({ heading: s.heading, max: s.max, lines: rankedLines(s.commits, input.weights) }))
+		.filter((s) => s.lines.length > 0);
+
+	const { from, to } = input.sdk;
+	const sdkLine =
+		to === null
+			? null
+			: from === null || from === to
+				? `**oh-my-pi SDK:** ${to}${from === to ? " (unchanged)" : ""}`
+				: `**oh-my-pi SDK:** upgraded ${from} → ${to}`;
+	const fixes = commitsOf("fix").length;
+	const perf = commitsOf("perf").length;
+	const extras = [
+		fixes > 0 ? `${fixes} fix${fixes === 1 ? "" : "es"}` : null,
+		perf > 0 ? `${perf} performance improvement${perf === 1 ? "" : "s"}` : null,
+	].filter((part) => part !== null);
+
+	const render = (caps: number[]): string => {
+		const parts = [`**omp-web v${input.version}** is out.`];
+		if (sdkLine !== null) parts.push(sdkLine);
+		sections.forEach((section, i) => {
+			const shown = section.lines.slice(0, caps[i]);
+			const rest = section.lines.length - shown.length;
+			parts.push(
+				[
+					`**${section.heading}**`,
+					...shown.map((line) => `- ${line}`),
+					...(rest > 0 ? [`- …and ${rest} more`] : []),
+				].join("\n"),
+			);
+		});
+		if (extras.length > 0) parts.push(`Plus ${extras.join(" and ")}.`);
+		parts.push(
+			[
+				`New to omp-web? Install it: \`${INSTALL_COMMAND}\``,
+				"Already on it? Update with `omp-web update`.",
+				`Full notes: ${input.releaseUrl}`,
+				`GitHub: https://github.com/${GITHUB_REPO}`,
+			].join("\n"),
+		);
+		return `${parts.join("\n\n")}\n`;
+	};
+
+	const caps = sections.map((s) => Math.min(s.lines.length, s.max));
+	let message = render(caps);
+	while (message.length > DISCORD_MESSAGE_MAX_CHARS) {
+		const largest = caps.indexOf(Math.max(...caps));
+		if (caps[largest] === 0) {
+			throw new Error(`Discord draft is ${message.length} chars even with every list cut`);
+		}
+		caps[largest]--;
+		message = render(caps);
+	}
+	return message;
+}
+
 /**
  * Exact changelog section format (asserted verbatim in tests):
  * `## v<version>, <date>`, then per group a blank line, `### <heading>` and
@@ -817,6 +998,7 @@ async function publishStaged(opts: { yes: boolean; dryRun: boolean }): Promise<v
 	console.log("release: done");
 	console.log(`release: tag ${tag}`);
 	console.log(`release: release https://github.com/${GITHUB_REPO}/releases/tag/${tag}`);
+	printDiscordDraft(`${ARTIFACT_DIR}${DISCORD_DRAFT_NAME}`);
 }
 
 /**
@@ -927,6 +1109,27 @@ async function release(argv: string[]): Promise<void> {
 	const notesTooLong = notesProblem(notes);
 	if (notesTooLong !== null) fail(`${notesTooLong}; shorten them or pass --notes-file`);
 
+	// Discord announcement draft: the SDK upgrade since the previous release, then omp-web's own
+	// features apart from those that match SDK capabilities. Posted by hand from the draft file.
+	const prevPackageJson =
+		prevTag === null ? null : await run(["git", "show", `${prevTag}:package.json`]);
+	const numstat = await run(["git", "log", "--no-merges", "--numstat", "--format=%x1e%H", range]);
+	if (numstat.status !== 0) fail(`git log --numstat failed (exit ${numstat.status})`);
+	const discord = discordDraft({
+		weights: parseCommitWeights(numstat.stdout.toString()),
+		version,
+		sdk: {
+			from:
+				prevPackageJson === null || prevPackageJson.status !== 0
+					? null
+					: sdkPin(prevPackageJson.stdout.toString()),
+			to: sdkPin(readFileSync("package.json", "utf8")),
+		},
+		groups,
+		releaseUrl: `https://github.com/${GITHUB_REPO}/releases/tag/${tag}`,
+	});
+	const discordPath = `${ARTIFACT_DIR}${DISCORD_DRAFT_NAME}`;
+
 	// 6. Dry run: print the full plan, touch nothing.
 	if (dryRun) {
 		const artifactNames = [
@@ -949,7 +1152,11 @@ async function release(argv: string[]): Promise<void> {
 		);
 		console.log("release: changelog:");
 		console.log(section.replace(/^/gm, "  "));
-		console.log(`release: artifacts: ${artifactNames.join(", ")}`);
+		console.log(
+			`release: Discord draft (${discord.length} chars; a real run writes ${discordPath}):`,
+		);
+		console.log(discord.replace(/^/gm, "  "));
+		console.log(`release: artifacts: ${[...artifactNames, discordPath].join(", ")}`);
 		console.log("release: commands that would run:");
 		const planned = releasePlan(tag, version);
 		for (const cmd of planned) console.log(`release:   ${cmd}`);
@@ -1020,13 +1227,16 @@ async function release(argv: string[]): Promise<void> {
 	await smokePackedTarball(tarballPath, version);
 	console.log(`release: ok packed artifact smoke (${version})`);
 
+	writeFileSync(discordPath, discord);
+	console.log(`release: wrote ${discordPath} (${discord.length} chars)`);
+
 	// 11b. Stage mode: write the notes artifact and stop before publishing.
 	if (stage) {
 		writeFileSync(`${ARTIFACT_DIR}notes.md`, notes);
 		console.log("release: ---- staged (nothing published) ----");
 		console.log(`release: tag ${tag} ready; artifacts in ${ARTIFACT_DIR}`);
 		console.log(
-			`release: review: CHANGELOG.md, ${ARTIFACT_DIR}omp-web-${version}.tgz, ${ARTIFACT_DIR}${MANIFEST_NAME}, ${ARTIFACT_DIR}notes.md`,
+			`release: review: CHANGELOG.md, ${ARTIFACT_DIR}omp-web-${version}.tgz, ${ARTIFACT_DIR}${MANIFEST_NAME}, ${ARTIFACT_DIR}notes.md, ${discordPath}`,
 		);
 		console.log("release: publish with: bun scripts/release.ts --go [--yes]");
 		return;
@@ -1043,6 +1253,14 @@ async function release(argv: string[]): Promise<void> {
 	console.log(
 		`release: artifacts ${ARTIFACT_DIR}${tarballName}, ${ARTIFACT_DIR}${MANIFEST_NAME}, ${ARTIFACT_DIR}notes.md`,
 	);
+	printDiscordDraft(discordPath);
+}
+
+/** End-of-release hand-off: the Discord draft to post, when one was written. */
+function printDiscordDraft(path: string): void {
+	if (!existsSync(path)) return;
+	console.log(`release: Discord draft (${path}), ready to post:`);
+	console.log(readFileSync(path, "utf8").replace(/^/gm, "  "));
 }
 
 /** Entry point: errors -> `release: error: <msg>` on stderr, exit code 1. */

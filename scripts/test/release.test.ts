@@ -11,8 +11,17 @@ import { isAbsolute, join } from "node:path";
 import {
 	GATE_COMMANDS,
 	appliedBump,
+	announcementLine,
 	changelogSection,
 	classifyCommit,
+	DISCORD_LIST_MAX_LINES,
+	INSTALL_COMMAND,
+	DISCORD_MESSAGE_MAX_CHARS,
+	discordDraft,
+	isInternalCommit,
+	isSdkCommit,
+	parseCommitWeights,
+	sdkPin,
 	computeBump,
 	fallbackBullets,
 	groupCommits,
@@ -427,6 +436,180 @@ describe("notesProblem", () => {
 		expect(notesProblem("x".repeat(RELEASE_NOTES_MAX_CHARS + 1))).toBe(
 			"release notes are 125001 chars, over GitHub's 125000 limit",
 		);
+	});
+});
+
+describe("Discord draft", () => {
+	test("the install line is the README's installer command", () => {
+		expect(readFileSync(join(import.meta.dir, "../../README.md"), "utf8")).toContain(
+			INSTALL_COMMAND,
+		);
+	});
+
+	const url = "https://github.com/nibblebot/omp-web/releases/tag/v0.5.0";
+	const draftOf = (
+		commits: CommitInfo[],
+		sdk: { from: string | null; to: string | null } = { from: "19.6.0", to: "19.8.6" },
+		weights: ReadonlyMap<string, number> = new Map(),
+	) =>
+		discordDraft({
+			version: "0.5.0",
+			sdk,
+			groups: groupCommits(commits),
+			weights,
+			releaseUrl: url,
+		});
+
+	test("parseCommitWeights counts product lines, not tests, docs, the demo or binaries", () => {
+		const raw = [
+			"\x1eaaa",
+			"",
+			"120\t30\tapps/web/store/split-view.ts",
+			"400\t0\tapps/web/test/split-view.test.ts",
+			"50\t5\tdocs/release.md",
+			"90\t0\tapps/design-system/fixtures/terminal.ts",
+			"-\t-\tdocs/screenshots/panes-dark.webp",
+			"\x1ebbb",
+			"",
+			"3\t1\tlib/wire/protocol.ts",
+			"\x1eccc",
+			"",
+		].join("\n");
+		expect([...parseCommitWeights(raw)]).toEqual([
+			["aaa", 150],
+			["bbb", 4],
+			["ccc", 0],
+		]);
+	});
+
+	test("sdkPin reads the coding-agent pin", () => {
+		expect(sdkPin('{"dependencies":{"@oh-my-pi/pi-coding-agent":"19.8.6"}}')).toBe("19.8.6");
+		expect(sdkPin('{"dependencies":{}}')).toBeNull();
+		expect(sdkPin("not json")).toBeNull();
+	});
+
+	test("isSdkCommit: an sdk scope or an (SDK x.y.z) tag", () => {
+		expect(isSdkCommit("feat(sdk): aside steering while the agent works (SDK 19.8.6)")).toBe(true);
+		expect(isSdkCommit("feat(web,sdk): audio attachments")).toBe(true);
+		expect(isSdkCommit("feat(web): voice input (SDK 19.8.6)")).toBe(true);
+		expect(isSdkCommit("feat(web): open terminal URLs in a preview pane")).toBe(false);
+		expect(isSdkCommit("feat(sdkish): not the sdk scope")).toBe(false);
+	});
+
+	test("announcementLine drops the type prefix and SDK tag and capitalizes", () => {
+		expect(announcementLine("feat(sdk): attach WAV and MP3 audio to prompts (SDK 19.8.6)")).toBe(
+			"Attach WAV and MP3 audio to prompts",
+		);
+		expect(announcementLine("feat!: drop the legacy route")).toBe("Drop the legacy route");
+		expect(announcementLine("feat(web): ping @everyone on @ mentions")).toBe(
+			"Ping @\u200beveryone on @\u200b mentions",
+		);
+	});
+
+	test("internal scopes stay out of the features; a user-facing scope beside them keeps it in", () => {
+		expect(isInternalCommit("feat(design-system): demo terminal")).toBe(true);
+		expect(isInternalCommit("feat(dev,release): faster loop")).toBe(true);
+		expect(isInternalCommit("feat(web,dev): shared helper")).toBe(false);
+		expect(isInternalCommit("feat: untyped scope")).toBe(false);
+		const draft = draftOf([
+			commit("i1", "feat(release): Discord draft"),
+			commit("i2", "feat(web): split view"),
+		]);
+		expect(draft).toContain("- Split view");
+		expect(draft).not.toContain("Discord draft");
+	});
+
+	test("a first release names the SDK pin alone", () => {
+		expect(draftOf([commit("f1", "feat(web): x")], { from: null, to: "19.8.6" })).toContain(
+			"**oh-my-pi SDK:** 19.8.6\n",
+		);
+	});
+
+	test("shows the SDK upgrade and own features; SDK-matching features stay out", () => {
+		const draft = draftOf([
+			commit("a1", "feat(web): open terminal URLs in a preview pane"),
+			commit("a2", "feat(sdk): attach audio to prompts (SDK 19.8.6)"),
+			commit("a6", "feat(sdk): attach audio to prompts (SDK 19.8.6)"),
+			commit("a3", "fix(web): keep pane composer layout"),
+			commit("a4", "fix(fleet): redial faster"),
+			commit("a5", "chore(sdk): upgrade to 19.8.6"),
+		]);
+		expect(draft).toBe(
+			[
+				"**omp-web v0.5.0** is out.",
+				"",
+				"**oh-my-pi SDK:** upgraded 19.6.0 → 19.8.6",
+				"",
+				"**New features**",
+				"- Open terminal URLs in a preview pane",
+				"",
+				"Plus 2 fixes.",
+				"",
+				`New to omp-web? Install it: \`${INSTALL_COMMAND}\``,
+				"Already on it? Update with `omp-web update`.",
+				`Full notes: ${url}`,
+				"GitHub: https://github.com/nibblebot/omp-web",
+				"",
+			].join("\n"),
+		);
+	});
+
+	test("an unchanged SDK says so; empty lists are omitted; breaking changes lead", () => {
+		const draft = draftOf([commit("b1", "feat(web)!: drop the legacy route")], {
+			from: "19.8.6",
+			to: "19.8.6",
+		});
+		expect(draft).toContain("**oh-my-pi SDK:** 19.8.6 (unchanged)");
+		expect(draft).toContain("**Breaking changes**\n- Drop the legacy route");
+		expect(draft).not.toContain("**New features**");
+		expect(draft).not.toContain("Plus");
+	});
+
+	test("each feature list shows its most important lines up to the cap", () => {
+		const own = Array.from({ length: 12 }, (_, i) => commit(`o${i}`, `feat(web): own ${i}`));
+		const sdk = Array.from({ length: 3 }, (_, i) => commit(`s${i}`, `feat(sdk): sdk ${i}`));
+		// Own features weigh more the older they are; o11 is the heaviest.
+		const weights = new Map(own.map((c, i) => [c.hash, (i + 1) * 10]));
+		const draft = draftOf([...own, ...sdk], undefined, weights);
+		const ownLines = draft.split("**New features**\n")[1]!.split("\n\n")[0]!.split("\n");
+		expect(ownLines).toHaveLength(DISCORD_LIST_MAX_LINES + 1);
+		expect(ownLines.slice(0, 3)).toEqual(["- Own 11", "- Own 10", "- Own 9"]);
+		expect(ownLines.at(-1)).toBe(`- …and ${12 - DISCORD_LIST_MAX_LINES} more`);
+		expect(draft).not.toContain("Sdk 0");
+	});
+
+	test("equal weights keep the newest first", () => {
+		const own = Array.from({ length: 3 }, (_, i) => commit(`e${i}`, `feat(web): even ${i}`));
+		expect(draftOf(own)).toContain("**New features**\n- Even 0\n- Even 1\n- Even 2\n\n");
+	});
+
+	test("a feature landed in parts adds up its commits' weights", () => {
+		const draft = draftOf(
+			[
+				commit("p1", "feat(web): split view"),
+				commit("q1", "feat(web): terminal pane"),
+				commit("p2", "feat(web): split view"),
+			],
+			undefined,
+			new Map([
+				["p1", 30],
+				["q1", 50],
+				["p2", 30],
+			]),
+		);
+		expect(draft).toContain("**New features**\n- Split view\n- Terminal pane\n");
+	});
+
+	test("cuts the uncapped breaking list until the message fits Discord's limit", () => {
+		const breaking = Array.from({ length: 80 }, (_, i) =>
+			commit(`b${i}`, `feat(web)!: breaking change number ${i} with a fairly long description`),
+		);
+		const own = Array.from({ length: 3 }, (_, i) => commit(`o${i}`, `feat(web): own ${i}`));
+		const draft = draftOf([...breaking, ...own]);
+		expect(draft.length).toBeLessThanOrEqual(DISCORD_MESSAGE_MAX_CHARS);
+		expect(draft).toContain("- Breaking change number 0 with");
+		expect(draft).toMatch(/- …and \d+ more\n\n\*\*New features\*\*\n- Own 0\n- Own 1\n- Own 2\n/);
+		expect(draft).toContain(url);
 	});
 });
 
