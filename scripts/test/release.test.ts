@@ -543,8 +543,6 @@ describe("Discord draft", () => {
 				"**New features**",
 				"- Open terminal URLs in a preview pane",
 				"",
-				"Plus 2 fixes.",
-				"",
 				`New to omp-web? Install it: \`${INSTALL_COMMAND}\``,
 				"Already on it? Update with `omp-web update`.",
 				`Full notes: ${url}`,
@@ -562,7 +560,6 @@ describe("Discord draft", () => {
 		expect(draft).toContain("**oh-my-pi SDK:** 19.8.6 (unchanged)");
 		expect(draft).toContain("**Breaking changes**\n- Drop the legacy route");
 		expect(draft).not.toContain("**New features**");
-		expect(draft).not.toContain("Plus");
 	});
 
 	test("each feature list shows its most important lines up to the cap", () => {

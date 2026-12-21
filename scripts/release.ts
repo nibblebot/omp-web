@@ -421,10 +421,10 @@ function rankedLines(commits: CommitInfo[], weights: ReadonlyMap<string, number>
 
 /**
  * The Discord announcement for a release: the SDK version (with the upgrade when the pin moved),
- * breaking changes, omp-web's own new features, and the features that match SDK capabilities
- * (`isSdkCommit`) as separate lists (internal work, `isInternalCommit`, left out), then a count
- * of fixes and the release link. Every list runs most important first (`rankedLines`: the product
- * code a feature moved). Each feature list shows its top `DISCORD_LIST_MAX_LINES`, and
+ * breaking changes and omp-web's own new features (SDK-matching features, `isSdkCommit`, and
+ * internal work, `isInternalCommit`, left out), then the install, update and release links.
+ * Every list runs most important first (`rankedLines`: the product code a feature moved).
+ * New features shows its top `DISCORD_LIST_MAX_LINES`, and
  * lists are cut further (largest first) if the message would pass Discord's limit; a cut list ends
  * in `…and N more`.
  */
@@ -449,12 +449,6 @@ export function discordDraft(input: DiscordDraftInput): string {
 			: from === null || from === to
 				? `**oh-my-pi SDK:** ${to}${from === to ? " (unchanged)" : ""}`
 				: `**oh-my-pi SDK:** upgraded ${from} → ${to}`;
-	const fixes = commitsOf("fix").length;
-	const perf = commitsOf("perf").length;
-	const extras = [
-		fixes > 0 ? `${fixes} fix${fixes === 1 ? "" : "es"}` : null,
-		perf > 0 ? `${perf} performance improvement${perf === 1 ? "" : "s"}` : null,
-	].filter((part) => part !== null);
 
 	const render = (caps: number[]): string => {
 		const parts = [`**omp-web v${input.version}** is out.`];
@@ -470,7 +464,6 @@ export function discordDraft(input: DiscordDraftInput): string {
 				].join("\n"),
 			);
 		});
-		if (extras.length > 0) parts.push(`Plus ${extras.join(" and ")}.`);
 		parts.push(
 			[
 				`New to omp-web? Install it: \`${INSTALL_COMMAND}\``,
