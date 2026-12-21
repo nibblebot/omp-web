@@ -439,6 +439,11 @@ body[data-ds-view="app"] > div:not(#root) > .modal-backdrop {
 body[data-ds-view="stories"] > div:not(#root) > .modal-backdrop > .modal {
 	max-height: 100%;
 }
+/* A wider dock for stories that show a terminal link beside a URL preview:
+   at 840px the fixture URL stays on one line. */
+.ds-frame-dock-wide {
+	--dock-w: 840px;
+}
 /* Frame for full-screen and fixed-position components (screens, sidebars,
  * toasts): `transform` makes it the containing block for fixed descendants,
  * so they lay out inside the variant instead of over the page. */

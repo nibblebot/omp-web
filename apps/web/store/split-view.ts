@@ -40,11 +40,12 @@ export function openSplitPane(workspaceId: string): void {
 }
 
 /**
- * Open an http(s) terminal link in the sandboxed URL preview pane to the right
- * of the main pane. Non-http(s) links are refused, so the terminal keeps its
- * existing handling for them. Inside a split session pane the host opens the
- * preview beside the whole row; below 1024px, where no split fits, the URL
- * opens in a new tab as links always did.
+ * Open an http(s) terminal link in the sandboxed URL preview pane at the right
+ * end of the row, after the dock so it opens to the right of the terminal.
+ * Non-http(s) links are refused, so the terminal keeps its existing handling
+ * for them. Inside a split session pane the host opens the preview beside the
+ * whole row; below 1024px, where no split fits, the URL opens in a new tab as
+ * links always did.
  */
 export function openUrlPreview(rawUrl: string): void {
 	const url = httpUrlForPreview(rawUrl);

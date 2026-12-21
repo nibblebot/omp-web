@@ -4,8 +4,9 @@
  * mode (`?split-pane=1#/w/<workspaceId>`): the page's store is single-session
  * by construction, so a pane is its own document with its own browser socket
  * and attachment, while the host owns the pane list and the sidebar highlights.
- * Beside them, a single URL preview pane holds an http(s) terminal link in a
- * sandboxed iframe with a stable id and address, dismissible from its toolbar.
+ * After the dock, a single URL preview pane holds an http(s) terminal link in
+ * a sandboxed iframe with a stable id and address, dismissible from its
+ * toolbar, so it opens to the right of the terminal pane.
  *
  * A session pane has a stable per-page id (the iframe's identity) and a
  * workspaceId that may change: navigating inside the pane (palette, resume

@@ -24,8 +24,10 @@
 	display: block;
 	background: var(--bg);
 }
-/* URL preview pane: a small toolbar (address, open outside, dismiss) over the
-   sandboxed remote page. The frame fills the rest of the column. */
+/* URL preview pane (UrlPreviewPane.tsx, mounted after the dock so a terminal
+   link opens to the right of the terminal): a small toolbar (address, open
+   outside, dismiss) over the sandboxed remote page. The frame fills the rest
+   of the column. */
 .split-pane--url {
 	flex-direction: column;
 }

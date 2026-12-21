@@ -10,6 +10,7 @@ import { FleetSidebar } from "./components/fleet";
 import { ActivityBar } from "./components/activities/ActivityBar";
 import { ModalHost } from "./ModalHost";
 import { SplitPanes } from "./components/app/SplitPanes";
+import { UrlPreviewPane } from "./components/app/UrlPreviewPane";
 import { postPaneAttached, SPLIT_PANE_MESSAGE, isSplitPane } from "./store/split-pane";
 import { switchToSession } from "./store/roster";
 import { openActivities, reconcileMissingActivities } from "./store/activities";
@@ -90,6 +91,7 @@ const ChatMode: Component = () => (
 		</Show>
 		<SplitPanes />
 		<DockHost />
+		<UrlPreviewPane />
 	</>
 );
 

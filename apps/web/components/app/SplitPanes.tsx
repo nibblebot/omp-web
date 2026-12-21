@@ -12,7 +12,6 @@ import { state } from "../../state";
 import {
 	closeSplitPane,
 	closeSplitPaneById,
-	closeUrlPreviewPane,
 	isSplitPane,
 	pruneSplitPanes,
 	registerSplitPaneFrame,
@@ -20,19 +19,15 @@ import {
 	SPLIT_PANE_MESSAGE,
 	splitPaneUrl,
 	splitPanes,
-	urlPreviewPane,
-	urlPreviewSandbox,
 } from "../../store/split-pane";
 import { openUrlPreview } from "../../store/split-view";
-import { ExternalLinkIcon, XIcon } from "../ui/icons";
 
 /**
  * Extra session panes to the right of the main pane (host window only). Each
  * session pane is a same-origin iframe of the app in pane mode, attached to its
  * own session over its own browser socket; closing a pane unmounts its
- * document. Beside them, the single URL preview pane renders an http(s)
- * terminal link in a sandboxed iframe under a toolbar that shows its full
- * address and opens it in a new tab or dismisses it.
+ * document. A terminal link activated inside a split pane asks the host to open
+ * the host's URL preview pane (`UrlPreviewPane`), which renders after the dock.
  *
  * Session panes keep a stable id across session changes: navigating inside a
  * pane (or a host retarget) posts `attached` or receives `open` over
@@ -146,43 +141,6 @@ export const SplitPanes: Component = () => {
 					);
 				}}
 			</For>
-			<Show when={urlPreviewPane()}>
-				{(pane) => (
-					<section class="split-pane split-pane--url" aria-label="URL preview pane">
-						<header class="split-pane-url-header">
-							<span class="split-pane-url-title" title={pane().url}>
-								{pane().url}
-							</span>
-							<a
-								class="split-pane-url-action"
-								href={pane().url}
-								target="_blank"
-								rel="noopener noreferrer"
-								title="Open in new tab"
-								aria-label="Open URL in new tab"
-							>
-								<ExternalLinkIcon />
-							</a>
-							<button
-								type="button"
-								class="split-pane-url-close"
-								onClick={() => closeUrlPreviewPane()}
-								title="Close URL preview"
-								aria-label="Close URL preview"
-							>
-								<XIcon />
-							</button>
-						</header>
-						<iframe
-							class="split-pane-frame"
-							title={`URL preview: ${pane().url}`}
-							sandbox={urlPreviewSandbox(pane().url)}
-							referrerpolicy="no-referrer"
-							src={pane().url}
-						/>
-					</section>
-				)}
-			</Show>
 		</Show>
 	);
 };
