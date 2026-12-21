@@ -104,7 +104,7 @@ sequenceDiagram
   E->>S: command on browser/connId
   S->>M: prompt
   M-->>S: streamed tokens, tool calls
-  S->>E: event frames (message_update deltas, a bash call's command head or an ask call's html head while the model writes it, tool_execution_update appends, live eval/wait status, GitHub Actions watch snapshots, advisor catch-up start/end markers and background-job state), job_widgets snapshots (at most 1/s while a job runs), `step_summary` (the one-line caption of a tool-calling step, sent after the step ends while `display.stepSummaries` is on; history frames carry the saved ones as `stepSummaries`), for a /btw side question `btw_record` (its saved record when it opens, settles or has its steering prompt sent) with `ephemeral_delta` text that names the record, so every tab follows the transcript note (a message the aside took while the agent works, `steeringTarget: aside`, is answered by such a turn too; `aside_handback` returns the messages a stopped agent never got to the composers that sent them, by the ids the sending browsers named them with in `steerAside`), and while the optional terminal pane is active `terminal_output` frames (base64 PTY bytes with a byte offset, so a gap triggers a fresh `terminalAttach` snapshot) and `terminal_exit`
+  S->>E: event frames (deltas, tool updates, job state, captions, /btw notes, terminal output: see below)
 
   E-->>B: seq-numbered frames (ringed for after resume)
   S->>E: call_result (id)
@@ -121,6 +121,15 @@ sequenceDiagram
   Note over T,S: Crash: lifecycle revokes the generation, backs off,<br/>restarts with generation + 1 and --resume
   end
 ```
+
+The session's event frames on a stream carry:
+
+- message_update deltas, a bash call's command head or an ask call's html head while the model writes it, tool_execution_update appends, live eval/wait status, GitHub Actions watch snapshots, advisor catch-up start/end markers and background-job state.
+- job_widgets snapshots (at most 1/s while a job runs).
+- `step_summary`: the one-line caption of a tool-calling step, sent after the step ends while `display.stepSummaries` is on. History frames carry the saved ones as `stepSummaries`.
+- For a /btw side question, `btw_record` (its saved record when it opens, settles or has its steering prompt sent) with `ephemeral_delta` text that names the record, so every tab follows the transcript note. A message the aside took while the agent works (`steeringTarget: aside`) is answered by such a turn too.
+- `aside_handback`: returns the messages a stopped agent never got to the composers that sent them, by the ids the sending browsers named them with in `steerAside`.
+- While the optional terminal pane is active, `terminal_output` frames (base64 PTY bytes with a byte offset, so a gap triggers a fresh `terminalAttach` snapshot) and `terminal_exit`.
 
 ## Flow control
 

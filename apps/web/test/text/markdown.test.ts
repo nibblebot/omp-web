@@ -237,7 +237,11 @@ class MinElement extends MinNode {
 }
 
 class MinDocument extends MinNode {
-	readonly implementation = { createHTMLDocument: (): MinDocument => new MinDocument() };
+	readonly implementation = {
+		createHTMLDocument: (): MinDocument => new MinDocument(),
+		// DOMPurify 3.5's support check looks for createDocument (its parser fallback).
+		createDocument: (): MinDocument => new MinDocument(),
+	};
 
 	constructor() {
 		super(DOCUMENT_NODE, "#document", null);

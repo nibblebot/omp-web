@@ -267,7 +267,7 @@ function references(
 				add(node.source, "import", node.loc, { includeTypes: true, dynamic: true });
 				break;
 			case "TSImportType":
-				add(node.argument, "type", node.loc);
+				add(node.source, "type", node.loc);
 				break;
 			case "TSExternalModuleReference":
 				add(
