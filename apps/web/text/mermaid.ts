@@ -39,8 +39,9 @@ function loadMermaid(): Promise<MermaidApi> {
 		const api = module.default;
 		api.initialize({
 			startOnLoad: false,
+			// Mermaid 13 draws labels as SVG text unless @mermaid-js/plugin-html-labels is
+			// registered, which keeps HTML out of the diagram as `htmlLabels: false` did in 12.
 			securityLevel: "strict",
-			htmlLabels: false,
 			theme: "base",
 			themeVariables: themeVariables(),
 		});
