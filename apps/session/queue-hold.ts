@@ -1,6 +1,10 @@
+import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
+import type { AudioContent } from "@oh-my-pi/pi-ai";
 import type { RestoredQueuedMessage } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { toRestoredQueuedMessage } from "@oh-my-pi/pi-coding-agent/session/queued-messages";
 import type { QueuedMessageKind, QueuedMessageRef } from "#lib/wire/protocol";
 import type { QueuedCommandState } from "./command-queue";
+import { withAudios } from "./queued-audio";
 
 /**
  * User messages a Stop withdrew from the live queues. They stay here, paused,
@@ -21,8 +25,23 @@ export interface QueueHost {
 		text: string,
 		queue: "steering" | "followUp",
 	): RestoredQueuedMessage | undefined;
-	steer(text: string, images?: RestoredQueuedMessage["images"]): Promise<void>;
-	followUp(text: string, images?: RestoredQueuedMessage["images"]): Promise<void>;
+	steer(
+		text: string,
+		images?: RestoredQueuedMessage["images"],
+		options?: { audios: AudioContent[] },
+	): Promise<void>;
+	followUp(
+		text: string,
+		images?: RestoredQueuedMessage["images"],
+		options?: { audios: AudioContent[] },
+	): Promise<void>;
+	/**
+	 * The user-authored messages `clearQueue({ forInterrupt })` is about to withdraw, in the order it
+	 * returns them. The SDK's restore shape drops audio, so the clips are read from these raw messages.
+	 */
+	withdrawableQueues?(): { steering: readonly AgentMessage[]; followUp: readonly AgentMessage[] };
+	/** The user-authored messages waiting in one live queue, in queue order (their clips are read from here). */
+	peekQueue?(queue: "steering" | "followUp"): readonly AgentMessage[];
 }
 
 /**
@@ -31,12 +50,17 @@ export interface QueueHost {
  * so the aborted turn cannot auto-run a steer or follow-up.
  */
 export function holdQueuedMessages(
-	host: Pick<QueueHost, "clearQueue">,
+	host: Pick<QueueHost, "clearQueue" | "withdrawableQueues">,
 	held: HeldQueuedMessage[],
 ): void {
+	const raw = host.withdrawableQueues?.();
 	const { steering, followUp } = host.clearQueue({ forInterrupt: true });
-	for (const message of steering) held.push({ kind: "steer", message });
-	for (const message of followUp) held.push({ kind: "follow-up", message });
+	steering.forEach((message, i) =>
+		held.push({ kind: "steer", message: withAudios(message, raw?.steering[i]) }),
+	);
+	followUp.forEach((message, i) =>
+		held.push({ kind: "follow-up", message: withAudios(message, raw?.followUp[i]) }),
+	);
 }
 
 /**
@@ -49,8 +73,9 @@ export async function resumeHeldQueue(host: QueueHost, held: HeldQueuedMessage[]
 	try {
 		for (; index < items.length; index++) {
 			const { kind, message } = items[index];
-			if (kind === "steer") await host.steer(message.text, message.images);
-			else await host.followUp(message.text, message.images);
+			const options = message.audios?.length ? { audios: message.audios } : undefined;
+			if (kind === "steer") await host.steer(message.text, message.images, options);
+			else await host.followUp(message.text, message.images, options);
 		}
 	} catch (err) {
 		held.unshift(...items.slice(index));
@@ -64,7 +89,7 @@ export async function resumeHeldQueue(host: QueueHost, held: HeldQueuedMessage[]
  * message. Live refs go through the SDK's text match on the matching queue.
  */
 export function takeQueuedMessage(
-	host: Pick<QueueHost, "takeQueuedMessage">,
+	host: Pick<QueueHost, "takeQueuedMessage" | "peekQueue">,
 	held: HeldQueuedMessage[],
 	ref: QueuedMessageRef,
 ): RestoredQueuedMessage | undefined {
@@ -74,7 +99,13 @@ export function takeQueuedMessage(
 		held.splice(ref.paused, 1);
 		return item.message;
 	}
-	return host.takeQueuedMessage(ref.text, ref.kind === "steer" ? "steering" : "followUp");
+	const queue = ref.kind === "steer" ? "steering" : "followUp";
+	// The SDK's restore carries images only: the clips come from the raw message, found by its chip text.
+	const raw = host
+		.peekQueue?.(queue)
+		.find((message) => toRestoredQueuedMessage(message).text === ref.text);
+	const taken = host.takeQueuedMessage(ref.text, queue);
+	return taken ? withAudios(taken, raw) : undefined;
 }
 
 /**

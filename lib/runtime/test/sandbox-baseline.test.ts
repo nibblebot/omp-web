@@ -659,12 +659,12 @@ temperature: 0.4
 
 	test("injected auth broker makes OAuth-only catalog and models.yml providers resolvable", async () => {
 		const volumeRoot = tempDir("omp-sb-vol-");
-		// factory-droid is a catalog provider with no envVars (OAuth device flow);
+		// muse-code is a catalog provider with no envVars (OAuth subscription login);
 		// sso is a custom auth:"oauth" provider. Both resolve only via the
 		// broker, never via an env var.
 		const sourcePath = writeRoleBaseline({
 			config: `modelRoles:
-  default: factory-droid/claude-opus-4-6
+  default: muse-code/muse-spark-1.3
   sso: sso/model-x
 temperature: 0.4
 `,
@@ -684,7 +684,7 @@ temperature: 0.4
 			readFileSync(join(volumeRoot, ".home", "agent", "config.yml"), "utf8"),
 		) as Record<string, unknown>;
 		expect(parsed.modelRoles).toEqual({
-			default: "factory-droid/claude-opus-4-6",
+			default: "muse-code/muse-spark-1.3",
 			sso: "sso/model-x",
 		});
 	});
@@ -695,7 +695,7 @@ temperature: 0.4
 		// (`device-bound` in the SDK auth rules): the broker neither stores nor lends them.
 		const sourcePath = writeRoleBaseline({
 			config: `modelRoles:
-  default: factory-droid/claude-opus-4-6
+  default: muse-code/muse-spark-1.3
   plan: google-ai-ultra/gemini-4-neon
 temperature: 0.4
 `,
@@ -709,14 +709,14 @@ temperature: 0.4
 		const parsed = YAML.parse(
 			readFileSync(join(volumeRoot, ".home", "agent", "config.yml"), "utf8"),
 		) as Record<string, unknown>;
-		expect(parsed.modelRoles).toEqual({ default: "factory-droid/claude-opus-4-6" });
+		expect(parsed.modelRoles).toEqual({ default: "muse-code/muse-spark-1.3" });
 	});
 
 	test("broker URL without the token does not count (SDK boot-errors on that pair)", async () => {
 		const volumeRoot = tempDir("omp-sb-vol-");
 		const sourcePath = writeRoleBaseline({
 			config: `modelRoles:
-  default: factory-droid/claude-opus-4-6
+  default: muse-code/muse-spark-1.3
 temperature: 0.4
 `,
 		});

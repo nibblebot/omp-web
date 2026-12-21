@@ -10,6 +10,24 @@ const MIB = 1024 * 1024;
  */
 export const MAX_COMMAND_BYTES = 32 * MIB;
 
+/** Bytes of a command's envelope (method name, ids, JSON syntax) kept clear when a message is sized. */
+const COMMAND_ENVELOPE_BYTES = 64 * 1024;
+
+/**
+ * Whether a message of `textBytes` of text and `attachmentChars` base64 characters of images and
+ * audio is over the command cap once sent. The composer asks before it clears its draft, so a
+ * message the cap refuses stays where it was typed.
+ */
+export function messageTooLarge(textBytes: number, attachmentChars: number): boolean {
+	return textBytes + attachmentChars + COMMAND_ENVELOPE_BYTES > MAX_COMMAND_BYTES;
+}
+
+/** Refusal text for a message `messageTooLarge` rejects, naming the way out. */
+export function messageTooLargeNotice(textBytes: number, attachmentChars: number): string {
+	const bytes = textBytes + attachmentChars;
+	return `Message not sent: it is ${(bytes / MIB).toFixed(1)} MiB with its images and audio, over the ${(MAX_COMMAND_BYTES / MIB).toFixed(1)} MiB per-message limit. Remove an attachment and send again.`;
+}
+
 /** UTF-8 byte length of a command's JSON body, as forwarded. */
 export function commandBytes(command: unknown): number {
 	return new TextEncoder().encode(JSON.stringify(command)).byteLength;
@@ -17,7 +35,7 @@ export function commandBytes(command: unknown): number {
 
 /** User-readable refusal for a command of `bytes` over `limit` bytes. */
 export function commandTooLargeMessage(bytes: number, limit: number): string {
-	return `this request is ${(bytes / MIB).toFixed(1)} MiB, over the ${(limit / MIB).toFixed(1)} MiB per-message limit; send fewer or smaller images in one message and try again`;
+	return `this request is ${(bytes / MIB).toFixed(1)} MiB, over the ${(limit / MIB).toFixed(1)} MiB per-message limit; send fewer or smaller images or audio clips in one message and try again`;
 }
 
 /** Chars per encodeInto pass of {@link utf8ByteLength}; 3 UTF-8 bytes per UTF-16 unit at most, so the scratch below always fits one pass. */

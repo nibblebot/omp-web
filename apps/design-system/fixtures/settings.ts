@@ -502,6 +502,21 @@ const sessionSettingsTabs: SettingsTab[] = [
 							{ value: "1000", label: "1000 lines" },
 						],
 					}),
+					live({
+						path: "paste.autoFileThreshold",
+						label: "Auto-file Large Pastes",
+						description:
+							"Pastes over this many lines skip the large-paste menu and save straight to a local:// file. 0 disables auto-saving.",
+						value: 2000,
+						type: "submenu",
+						options: [
+							{ value: "0", label: "Never" },
+							{ value: "500", label: "500 lines" },
+							{ value: "1000", label: "1000 lines" },
+							{ value: "2000", label: "2000 lines" },
+							{ value: "5000", label: "5000 lines" },
+						],
+					}),
 				],
 			},
 			{

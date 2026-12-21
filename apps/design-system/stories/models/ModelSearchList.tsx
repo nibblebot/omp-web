@@ -1,7 +1,7 @@
 import type { Effort } from "@oh-my-pi/pi-catalog/effort";
 import { ModelSearchList } from "../../../web/components/models/ModelSearchList";
 import { seedRecentModels } from "../../../web/store/models";
-import { browserEntries } from "../../fixtures/models";
+import { browserEntries, pricingStateEntries } from "../../fixtures/models";
 import { modelInfos, sessionModel } from "../../fixtures/overlays";
 import { defineStory } from "../../registry";
 import { setState } from "../../../web/state";
@@ -18,7 +18,8 @@ export default defineStory({
 	variants: [
 		{
 			name: "Browser loaded",
-			description: "Recent rows first, one locked row with its reason, the current model marked.",
+			description:
+				"Recent rows first, one locked row with its reason, the current model marked. Each row shows its per-million price ($in·out); gpt-5.2 is a model the plan includes, so its list price is struck through and marked (included), and gemini-3-pro is free.",
 			seed: () => {
 				seedRecentModels(recentSelectors);
 				setState("modelBrowser", browserEntries);
@@ -28,6 +29,20 @@ export default defineStory({
 					label="Search models"
 					placeholder="Search models"
 					currentSelector={current}
+					onPick={accept}
+					onPicked={() => undefined}
+				/>
+			),
+		},
+		{
+			name: "Pricing states",
+			description:
+				"Rows without a rate card to show: included, price varies, pricing unknown and free, beside a list price the plan includes.",
+			seed: () => setState("modelBrowser", pricingStateEntries),
+			render: () => (
+				<ModelSearchList
+					label="Search models"
+					placeholder="Search models"
 					onPick={accept}
 					onPicked={() => undefined}
 				/>

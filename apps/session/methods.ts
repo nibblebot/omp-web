@@ -34,6 +34,7 @@ import { isUserRequestEntry } from "@oh-my-pi/pi-coding-agent/session/transcript
 import { cfgTaskAgentModelOverrides } from "@oh-my-pi/pi-coding-agent/task/settings";
 import type {
 	AbortAnswer,
+	AsideAnswer,
 	IntegrationMentionEntry,
 	ModelBrowserEntry,
 	ModelBrowserPage,
@@ -50,14 +51,16 @@ import {
 	READ_ONLY_METHODS,
 	TOOL_BRIEF_DESCRIPTION_CHARS,
 } from "#lib/wire/protocol";
+import { oversizedAudioNotice } from "#lib/wire/audio-limits";
 import { oversizedImageNotice } from "#lib/wire/image-limits";
 import { acceptsSamplingValue, isSamplingParameter, samplingValueError } from "#lib/wire/sampling";
-import type { CollabSession, Images } from "./collab-session";
+import type { Audios, CollabSession, Images } from "./collab-session";
 import { hasQueuedCompaction, removeQueuedCommand } from "./command-queue";
 import { holdsFollowUps, queuedCompactionCommand } from "./queued-compaction";
 import type { DaemonBroker } from "./daemon-broker";
 import { startConversationFromConfig } from "./conversation-start";
 import { listLoginProviders, signOutLogins } from "./login";
+import { modelPrice } from "./model-price";
 import { parseSwitchLevel } from "./model-switch-levels";
 import { holdWebDefaults } from "./default-pins";
 import type { SessionEntry } from "./session-entry";
@@ -66,9 +69,11 @@ import { webSessionStats } from "./session-stats";
 import {
 	dropHeldQueue,
 	holdQueuedMessages,
+	type QueueHost,
 	resumeHeldQueue,
 	takeQueuedMessage,
 } from "./queue-hold";
+import { entryAudios, withAudios } from "./queued-audio";
 import { createPluginMethods } from "./plugin-methods";
 import { resolveSessionMainFile, MaterializeSessionError } from "./session-materialize";
 import os from "node:os";
@@ -110,6 +115,7 @@ import {
 	waitVibeWorkers,
 } from "./vibe-service";
 import { serviceFor, type BtwPageCursor, type BtwTurnOptions } from "./btw-history-adapter";
+import { asideSteeringFor, type AsideHost, type AsideMessage } from "./aside-steering";
 import {
 	abortCompactionRun,
 	cancelPendingColdCompactionRun,
@@ -121,6 +127,7 @@ import {
 } from "./compaction-adapter";
 import { createLifecycleMethods, type LifecycleMirror } from "./lifecycle-adapter";
 import { createComposerMethods } from "./composer-methods";
+import { createPasteMethods } from "./paste-methods";
 import { createExtensionAutocompleteMethods } from "./extension-autocomplete";
 import { createSettingsMethods } from "./settings-methods";
 import { buildUiContext, cancelEntryUiRequests, rejectEntryUiRequests } from "./ui-context";
@@ -206,6 +213,49 @@ function btwStreamHooks(
 				...(streamId !== undefined ? { streamId } : {}),
 			});
 		},
+	};
+}
+
+/**
+ * Sends a message the aside held to main as the user's own (`steeringTarget: aside`): a steer while it
+ * runs, a new turn when idle, templates unexpanded. Resolves once the session admitted it; rejects when
+ * it was dropped or refused before admission. A failure after admission is an error frame.
+ */
+function sendAsideVerbatim(entry: SessionEntry, message: AsideMessage): Promise<void> {
+	noteUserInput(message.text, message.images);
+	const { promise, resolve, reject } = Promise.withResolvers<void>();
+	let admitted = false;
+	entry.session
+		.prompt(message.text, {
+			images: message.images,
+			streamingBehavior: "steer",
+			expandPromptTemplates: false,
+			throwOnDrop: true,
+			onPromptAdmitted: () => {
+				admitted = true;
+				resolve();
+			},
+		})
+		.then(
+			() => resolve(),
+			(err: unknown) => {
+				if (admitted) broadcast({ type: "error", error: String(err) });
+				else reject(err instanceof Error ? err : new Error(String(err)));
+			},
+		);
+	return promise;
+}
+
+/** What the session's aside steering uses of the entry: its /btw history, frames, and main. */
+function asideHost(entry: SessionEntry): AsideHost {
+	return {
+		session: entry.session,
+		service: () => serviceFor(entry.session),
+		streamHooks: () => btwStreamHooks(entry, undefined),
+		publishRecord: (record) => broadcastTo(entry.handle, { type: "btw_record", record }),
+		handBack: (messages) => broadcastTo(entry.handle, { type: "aside_handback", messages }),
+		sendVerbatim: (message) => sendAsideVerbatim(entry, message),
+		error: (error) => broadcast({ type: "error", error }),
 	};
 }
 
@@ -322,13 +372,50 @@ async function withdrawUnstartedTurn(entry: SessionEntry): Promise<AbortAnswer> 
 	const prompt = session.sessionManager.getBranch().findLast((item) => isUserRequestEntry(item));
 	let editorText: string | undefined;
 	let editorImages: AbortAnswer["editorImages"];
+	// The SDK's draft carries images only; the prompt's clips go back to the composer from its entry.
+	let editorAudios: AbortAnswer["editorAudios"];
 	if (prompt) {
+		editorAudios = entryAudios(prompt);
 		const result = await session.navigateTree(prompt.id, { summarize: false, requireIdle: true });
 		editorText = result.editorText;
 		editorImages = result.editorImages;
 	}
 	await broadcastHistory(entry.handle, transcriptHistoryFrames(session));
-	return { withdrawn: true, editorText, editorImages };
+	return { withdrawn: true, editorText, editorImages, ...(editorAudios ? { editorAudios } : {}) };
+}
+
+/**
+ * The slice of a session the held-queue helpers drive. The clips of queued messages are read from the
+ * raw queue messages (the SDK's own restore shape holds images only), so this also exposes them in
+ * the order `clearQueue({ forInterrupt })` withdraws them: live steers and batches on their way
+ * first, then the queue, user-authored messages only.
+ */
+function queueHost(session: AgentSession): QueueHost {
+	const userAuthored = (messages: readonly AgentMessage[]) =>
+		messages.filter(isUserAuthoredQueuedMessage);
+	return {
+		clearQueue: (options) => session.clearQueue(options),
+		takeQueuedMessage: (text, queue) => session.takeQueuedMessage(text, queue),
+		steer: (text, images, options) => session.steer(text, images, options),
+		followUp: (text, images, options) => session.followUp(text, images, options),
+		withdrawableQueues: () => ({
+			steering: userAuthored([
+				...session.agent.peekLiveSteeredMessages(),
+				...session.agent.peekDeliveringMessages("steering"),
+				...session.agent.peekSteeringQueue(),
+			]),
+			followUp: userAuthored([
+				...session.agent.peekDeliveringMessages("followUp"),
+				...session.agent.peekFollowUpQueue(),
+			]),
+		}),
+		peekQueue: (queue) =>
+			userAuthored(
+				queue === "steering"
+					? session.agent.peekSteeringQueue()
+					: session.agent.peekFollowUpQueue(),
+			),
+	};
 }
 
 export function createWebMethods(deps: WebMethodsDeps): WebMethods {
@@ -390,6 +477,7 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 	const NOT_READY_GATED: Partial<Record<WebMethodName, true>> = {
 		prompt: true,
 		steer: true,
+		steerAside: true,
 		followUp: true,
 		resumeAgent: true,
 		resumeQueue: true,
@@ -398,7 +486,7 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 		queueCompaction: true,
 		runQueuedCommandNow: true,
 		predictNextMessage: true,
-		// Sends the side answer's steering prompt as a user message (steer or new turn).
+		// Sends the side answer's steering prompt as a `btw → main` custom message (steer or new turn).
 		btwInject: true,
 		// `/guided-goal` starts a turn with the SDK's hidden interview kickoff.
 		guidedGoal: true,
@@ -578,15 +666,39 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 		...terminalMethods.methods,
 		prompt: async (entry, a) => {
 			const text = a[0] as string;
-			const images = a[1] as Images;
-			noteUserInput(text, images);
-			if (await deps.collab.runBuiltinSlashCommand(entry, text, images)) return undefined;
-			void deps.collab.fireAndForgetPrompt(entry, text, images);
+			const images = (a[1] ?? undefined) as Images;
+			const audios = (a[2] ?? undefined) as Audios;
+			noteUserInput(text, images, audios);
+			if (await deps.collab.runBuiltinSlashCommand(entry, text, images, audios)) return undefined;
+			void deps.collab.fireAndForgetPrompt(entry, text, images, audios);
 			return undefined;
 		},
+		// Audio rides the SDK's steer/follow-up options (`SteerOptions.audios`, `FollowUpOptions.audios`),
+		// so a clip sent during a running turn queues like any steer or follow-up.
 		steer: async (entry, a) => {
-			noteUserInput(a[0] as string, a[1] as Images);
-			return entry.session.steer(a[0] as string, a[1] as Images);
+			const images = (a[1] ?? undefined) as Images;
+			const audios = (a[2] ?? undefined) as Audios;
+			noteUserInput(a[0] as string, images, audios);
+			return entry.session.steer(a[0] as string, images, audios?.length ? { audios } : undefined);
+		},
+		// `steeringTarget: aside`: the aside answers a message sent while the agent works (a /btw side turn
+		// that steers the agent only with what it must act on). `taken: false` means nothing took it
+		// (aside off, the agent idle, a /btw question running): the browser steers as usual.
+		steerAside: async (entry, a) => {
+			// The browser names its message (args `[id, text, images?]`), so a hand-back that lands
+			// before this call answers still finds the id it remembered.
+			const id = typeof a[0] === "string" ? a[0] : "";
+			if (id === "") throw new Error("steerAside needs a message id.");
+			const text = typeof a[1] === "string" ? a[1] : "";
+			const images = a[2] as Images;
+			const taken = await asideSteeringFor(asideHost(entry)).ask({
+				id,
+				text,
+				...(images?.length ? { images } : {}),
+			});
+			if (!taken) return { taken: false } satisfies AsideAnswer;
+			noteUserInput(text, images);
+			return { taken: true } satisfies AsideAnswer;
 		},
 		// `input.continueShortcuts`: the submitted text was exactly a configured shortcut, so it is
 		// not a message. `resume()` interrupts a running turn first and continues from current state.
@@ -595,17 +707,26 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 			await entry.session.resume();
 		},
 		followUp: async (entry, a) => {
-			const images = a[1] as Images;
-			noteUserInput(a[0] as string, images);
+			const images = (a[1] ?? undefined) as Images;
+			const audios = (a[2] ?? undefined) as Audios;
+			noteUserInput(a[0] as string, images, audios);
 			// A `/compact` queued for turn end holds later follow-ups behind it (as interactive mode does):
 			// they join the command queue and run after it, not into the turn that is about to yield.
 			if (holdsFollowUps(entry)) {
-				const notice = oversizedImageNotice(images);
+				const notice = oversizedImageNotice(images) ?? oversizedAudioNotice(audios);
 				if (notice) throw new Error(notice);
-				entry.queuedCommands.commands.push({ text: a[0] as string, images });
+				entry.queuedCommands.commands.push({
+					text: a[0] as string,
+					images,
+					...(audios?.length ? { audios } : {}),
+				});
 				return;
 			}
-			return entry.session.followUp(a[0] as string, images);
+			return entry.session.followUp(
+				a[0] as string,
+				images,
+				audios?.length ? { audios } : undefined,
+			);
 		},
 		getQueuedMessages: async (entry): Promise<QueuedMessagesSnapshot> => {
 			const live = entry.session.getQueuedMessages();
@@ -644,8 +765,13 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 				commandsPaused: entry.queuedCommands.paused,
 			};
 		},
-		popLastQueuedMessage: async (entry) =>
-			entry.session.popLastQueuedMessage() ?? entry.pausedQueue.pop()?.message,
+		popLastQueuedMessage: async (entry) => {
+			// The SDK pops the last user-authored message of steering, else of follow-up; read its clips first.
+			const host = queueHost(entry.session);
+			const raw = host.peekQueue!("steering").at(-1) ?? host.peekQueue!("followUp").at(-1);
+			const popped = entry.session.popLastQueuedMessage();
+			return popped ? withAudios(popped, raw) : entry.pausedQueue.pop()?.message;
+		},
 		clearQueue: async (entry) => {
 			entry.pausedQueue.length = 0;
 			entry.queuedCommands.commands.length = 0;
@@ -657,7 +783,7 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 			const withdraw = entry.session.isStreaming && !turnProducedOutput(entry.session);
 			// Stop always cancels a pending ask, even when the SDK's signal never reaches it.
 			cancelEntryUiRequests(entry);
-			holdQueuedMessages(entry.session, entry.pausedQueue);
+			holdQueuedMessages(queueHost(entry.session), entry.pausedQueue);
 			// Stop also holds queued slash commands until Resume queue.
 			entry.queuedCommands.paused = true;
 			getAutonomyAdapter(entry).stopForHostAbort();
@@ -671,18 +797,23 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 		},
 		resumeQueue: async (entry) => {
 			entry.queuedCommands.paused = false;
-			const result = await resumeHeldQueue(entry.session, entry.pausedQueue);
+			const result = await resumeHeldQueue(queueHost(entry.session), entry.pausedQueue);
 			await drainQueued(entry);
 			return result;
 		},
 		takeQueued: async (entry, a) =>
-			takeQueuedMessage(entry.session, entry.pausedQueue, a[0] as QueuedMessageRef),
+			takeQueuedMessage(queueHost(entry.session), entry.pausedQueue, a[0] as QueuedMessageRef),
 		queueCommand: async (entry, a) => {
-			const images = a[1] as Images;
-			noteUserInput(a[0] as string, images);
-			const notice = oversizedImageNotice(images);
+			const images = (a[1] ?? undefined) as Images;
+			const audios = (a[2] ?? undefined) as Audios;
+			noteUserInput(a[0] as string, images, audios);
+			const notice = oversizedImageNotice(images) ?? oversizedAudioNotice(audios);
 			if (notice) throw new Error(notice);
-			entry.queuedCommands.commands.push({ text: a[0] as string, images });
+			entry.queuedCommands.commands.push({
+				text: a[0] as string,
+				images,
+				...(audios?.length ? { audios } : {}),
+			});
 			await drainQueued(entry);
 		},
 		// `/compact` sent with the follow-up key: runs once the turn yields (or at once when idle). Validated
@@ -735,15 +866,21 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 				entry.session.promoteQueuedMessage(ref.text);
 				return;
 			}
-			const message = takeQueuedMessage(entry.session, entry.pausedQueue, ref);
+			const message = takeQueuedMessage(queueHost(entry.session), entry.pausedQueue, ref);
 			if (!message) return;
+			const { audios } = message;
 			if (ref.paused !== undefined) {
-				if (entry.session.isStreaming) await entry.session.steer(message.text, message.images);
-				else void deps.collab.fireAndForgetPrompt(entry, message.text, message.images);
+				if (entry.session.isStreaming)
+					await entry.session.steer(
+						message.text,
+						message.images,
+						audios?.length ? { audios } : undefined,
+					);
+				else void deps.collab.fireAndForgetPrompt(entry, message.text, message.images, audios);
 				return;
 			}
 			await interruptToDeliver(entry);
-			void deps.collab.fireAndForgetPrompt(entry, message.text, message.images);
+			void deps.collab.fireAndForgetPrompt(entry, message.text, message.images, audios);
 		},
 		// newSession/clearSession/freshSession/deleteSession land via the lifecycle spread below.
 		switchSession: (entry, a) => changeSession(entry, "switchSession", a[0] as string),
@@ -1109,6 +1246,7 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 					contextWindow,
 					reasoning,
 					kind: modelKind(model),
+					price: modelPrice(model),
 					...(thinkingEfforts.length > 0 ? { thinkingEfforts: [...thinkingEfforts] } : {}),
 					...(thinkingEfforts.length > 0 && model.thinking?.defaultLevel !== undefined
 						? { thinkingDefault: model.thinking.defaultLevel }
@@ -1341,6 +1479,7 @@ export function createWebMethods(deps: WebMethodsDeps): WebMethods {
 		...createShellVizMethods({ resolveTranscriptFile }),
 		...createPromptCacheMethods(),
 		...createComposerMethods(),
+		...createPasteMethods(),
 		...createExtensionAutocompleteMethods(),
 		...createMcpMethods({
 			broadcastAvailableCommands: (entry) => deps.broker.broadcastAvailableCommands(entry),

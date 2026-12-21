@@ -106,8 +106,10 @@ function createRowClock(ticking: () => boolean): () => number {
  * wait time. A wait that returned a peer message (`details.waited`, only in
  * transcripts before SDK 18.18.9; since then the message is its own
  * `AgentMessageCard` and the wait just reads interrupted), or found nothing to
- * wait for, shows its result text. `originOf` lets a row or an output box find
- * the card that started its job.
+ * wait for, shows its result text. A lone wait that timed out with nothing to
+ * report (SDK 19.7.0 `details.expired`) has no body and a struck-through icon;
+ * inside a run it reads `timed out` in the marks. `originOf` lets a row or an
+ * output box find the card that started its job.
  */
 export const WaitToolCard: Component<{
 	calls: readonly ToolItem[];
@@ -154,6 +156,11 @@ export const WaitToolCard: Component<{
 		return found;
 	});
 	const hasRows = () => view().jobs.length > 0 || view().agents.length > 0;
+	// The call a card stands for alone: no run, no output. Its result text is the body.
+	const lone = () =>
+		props.calls.length === 1 && reports().length === 0 ? props.calls[0] : undefined;
+	// A lone wait that timed out with nothing to list: no body, and the head icon is struck through (the SDK card does the same).
+	const expiredOnly = () => lone() !== undefined && view().expired > 0 && !hasRows();
 	const marks = () => waitMarksText(view());
 	return (
 		<ToolCallIdContext.Provider value={props.calls[0]?.toolCallId}>
@@ -163,7 +170,7 @@ export const WaitToolCard: Component<{
 				arg={hasRows() ? waitSummary(view()) : undefined}
 				status={last()?.status}
 				elapsedMs={totalMs()}
-				class="wait-tool"
+				class={expiredOnly() ? "wait-tool wait-expired" : "wait-tool"}
 				meta={
 					<>
 						<Show when={view().jobs.length > 0}>
@@ -225,13 +232,15 @@ export const WaitToolCard: Component<{
 				<Show
 					when={hasRows()}
 					fallback={
-						<Show
-							when={props.calls.length === 1 && reports().length === 0 && props.calls[0]}
-							fallback={
-								<Show when={marks()}>{(text) => <div class="wait-marks">{text()}</div>}</Show>
-							}
-						>
-							{(call) => <CollapsibleOutput item={call()} output={call().output} />}
+						<Show when={!expiredOnly()}>
+							<Show
+								when={lone()}
+								fallback={
+									<Show when={marks()}>{(text) => <div class="wait-marks">{text()}</div>}</Show>
+								}
+							>
+								{(call) => <CollapsibleOutput item={call()} output={call().output} />}
+							</Show>
 						</Show>
 					}
 				>

@@ -102,6 +102,20 @@ describe("transcript items", () => {
 		expect(customItems()[0]?.excludedFromContext).toBe(true);
 	});
 
+	test("history: a /btw steering prompt is a custom card, never the user's own message", () => {
+		dispatch(
+			history([
+				userMsg("refactor"),
+				custom("btw-inject", "Fix the build first.", { attribution: "user" }),
+			]),
+		);
+		expect(state.items.map((it) => it.kind)).toEqual(["user", "customMessage"]);
+		expect(customItems()[0]).toMatchObject({
+			customType: "btw-inject",
+			text: "Fix the build first.",
+		});
+	});
+
 	test("history: hidden messages and messages without a type draw nothing", () => {
 		dispatch(
 			history([
@@ -213,6 +227,14 @@ describe("CustomMessageCard", () => {
 		expect(html).toContain("MD[**Staging** is green.]");
 		expect(html).not.toContain("dimmed");
 		expect(html).not.toContain("not sent to the model");
+	});
+
+	test("a /btw steering prompt is labelled btw → main, never its raw type", () => {
+		const html = render(item({ customType: "btw-inject", text: "Fix the build first." }));
+		expect(html).toContain("btw → main");
+		expect(html).not.toContain("btw-inject");
+		expect(html).toContain("MD[Fix the build first.]");
+		expect(render(item())).not.toContain("btw → main");
 	});
 
 	test("a message kept out of the model's context is dimmed and says so", () => {

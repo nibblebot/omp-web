@@ -2,6 +2,7 @@ import { createMemo, onCleanup, Show, type Component } from "solid-js";
 import type { InputMode } from "../../../prompt/commands";
 import type { ImageArg } from "#lib/wire/protocol";
 import type { TextAttachment } from "../../../prompt/attachments";
+import type { AudioAttachment } from "../../../prompt/audio";
 import { PAUSED_TOOLTIP } from "../../app/ConnectionBar";
 import {
 	connectionState,
@@ -21,6 +22,7 @@ const QUEUE_HOLD_MS = 500;
 interface PromptActionsProps {
 	message: () => string;
 	images: () => ImageArg[];
+	audios?: () => AudioAttachment[];
 	files: () => TextAttachment[];
 	submit: (mode: InputMode) => void;
 }
@@ -44,6 +46,7 @@ export const PromptActions: Component<PromptActionsProps> = (props) => {
 	const hasContent = () =>
 		props.message().trim() !== "" ||
 		props.images().length > 0 ||
+		(props.audios?.().length ?? 0) > 0 ||
 		props.files().some((f) => f.text !== undefined);
 	const cannotSend = () =>
 		paused() || isSwitching() || !isReady() || isSessionChanging() || !hasContent();

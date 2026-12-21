@@ -1,5 +1,6 @@
 import { setPromptInsert, state } from "../state";
 import type { ImageArg } from "#lib/wire/protocol";
+import type { AudioAttachment } from "../prompt/audio";
 import type { TextAttachment } from "../prompt/attachments";
 
 /**
@@ -438,6 +439,8 @@ export function stashUnsent(text = "", images: ImageArg[] = []): void {
 export interface ComposerContent {
 	text: string;
 	images: ImageArg[];
+	/** Audio clips in the tray; drafts never store them, so only a live read sees them. */
+	audios?: AudioAttachment[];
 	files: TextAttachment[];
 }
 

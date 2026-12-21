@@ -26,12 +26,27 @@ import type { ProviderKind } from "#lib/runtime/provider-protocol";
  */
 export type ModelLockReason = "credentials" | "disabled";
 
+/** A model's declared pricing state when it has no rate card to show (SDK `ModelPricingStatus`, less `fixed`). */
+export type ModelPricingState = "free" | "included" | "variable" | "unknown";
+
+/**
+ * A model-browser row's price, as the SDK's model picker shows it (`pickerPrice`): the per-million
+ * input and output legs as formatted strings (`"3"`, `"0.25"`, `"?"`), with `included` set when the
+ * plan includes the model and the card is its list price (shown struck through, marked
+ * "(included)"); or the pricing state alone when there is no rate card to show.
+ */
+export type ModelPrice =
+	| { status: ModelPricingState }
+	| { in: string; out: string; included?: true };
+
 /** A model-browser row: every registry model, with the reason it cannot be used when it cannot. */
 export type ModelBrowserEntry = Pick<Model, "provider" | "id" | "contextWindow" | "reasoning"> & {
 	/** SDK `modelKind(model)`: "chat" for session-switchable models; others (search, tts, ...) only fill roles. */
 	kind: ModelKind;
 	/** Absent = usable. */
 	locked?: ModelLockReason;
+	/** The model's price; absent from sessions that predate the field, which the picker then shows without one. */
+	price?: ModelPrice;
 	/** Concrete thinking efforts the model supports, SDK order; absent when the model does not reason. */
 	thinkingEfforts?: string[];
 	/** The model's own default effort (SDK `thinking.defaultLevel`); only on models with `thinkingEfforts`. */
@@ -335,6 +350,13 @@ export type SubagentImageResult =
 /** Image payload accepted by prompt/steer/followUp (structurally compatible with pi-ai's ImageContent). */
 export type ImageArg = { type: "image"; data: string; mimeType: string; detail?: string };
 
+/**
+ * Audio payload accepted as the optional third positional argument of prompt/steer/followUp/queueCommand
+ * (`[text, images?, audios?]`; structurally pi-ai's AudioContent). The composer sends WAV (`audio/wav`)
+ * and MP3 (`audio/mpeg`) only, for a model whose `input` lists "audio"; see `audio-limits.ts`.
+ */
+export type AudioArg = { type: "audio"; data: string; mimeType: string };
+
 /** Kind of a user-authored queued message: a steer (delivered at the next model call) or a follow-up (after the turn). */
 export type QueuedMessageKind = "steer" | "follow-up";
 /** A queued message a Stop withdrew from the live queues; held until the queue is resumed. */
@@ -385,6 +407,30 @@ export interface AbortAnswer {
 	withdrawn: true;
 	editorText?: string;
 	editorImages?: ImageArg[];
+	/** The withdrawn prompt's audio clips (additive); the SDK's draft restores images only. */
+	editorAudios?: AudioArg[];
+}
+
+/**
+ * Answer of `steerAside` (args `[id, text, images?]`; `id` is the browser's own name for the message):
+ * whether the session's aside took it (`steeringTarget: aside`, the agent working, no side turn
+ * refused it). A taken message is answered by a /btw side turn that streams as `btw_record` frames
+ * and steers the agent only with what it must act on. When not taken, the caller steers as usual.
+ */
+export interface AsideAnswer {
+	taken: boolean;
+}
+
+/**
+ * A message the aside took and gave back unjudged: the agent was stopped (or failed) before the
+ * session could pass it on, so it returns to the composer that sent it (`aside_handback` frame).
+ * The `id` is the one the sending browser named the message with in `steerAside`; the frame can land
+ * before that call answers (a Stop while the side turn starts), so the browser remembers the id first.
+ */
+export interface AsideHandBack {
+	id: string;
+	text: string;
+	images?: ImageArg[];
 }
 
 // ---------------------------------------------------------------------------
@@ -991,6 +1037,11 @@ export interface CloneFetchResult {
 	previousCommit?: string;
 }
 
+/** `savePasteFile` answer: the saved paste's reference in the session's `local://` store (`local://paste-<n>.md`). */
+export interface SavePasteFileReply {
+	url: string;
+}
+
 /** `predictNextMessage` answer: the predicted next messages of one billed request. */
 export interface PredictNextMessageReply {
 	/** The most likely message; null when none is ready (off, no model, streaming, compacting, skipped, superseded, timed out). */
@@ -1041,6 +1092,10 @@ export interface RegisteredProject {
 export type WebMethodName =
 	| "prompt"
 	| "steer"
+	// `steeringTarget: aside`: a message sent while the agent works, answered right away by a /btw side
+	// turn. Args `[id, text, images?]` (`id`: the browser's name for the message, echoed by `aside_handback`);
+	// answers `AsideAnswer`. A mutation (not read-only), readiness-gated.
+	| "steerAside"
 	| "followUp"
 	// `input.continueShortcuts`: a submit that is exactly one configured shortcut
 	// continues the agent without a message (`AgentSession.resume`), interrupting a
@@ -1099,6 +1154,10 @@ export type WebMethodName =
 	| "predictWord"
 	| "predictWordFeedback"
 	| "predictNextMessage"
+	// `paste.autoFileThreshold`: a paste over the threshold saves straight to the session's
+	// `local://` store. Args `[text]`; answers a `SavePasteFileReply`. Writes a file but changes
+	// no session state, and stays a mutation so it keeps its attachment scope.
+	| "savePasteFile"
 	| "restoreComposerPrediction"
 	| "predictionShown"
 	| "predictionAccepted"
@@ -2059,11 +2118,16 @@ export interface UiApprovalGrant {
  * whole multi-line prompt, a title line then details with whitespace preserved.
  * `session` is the label of the approve-for-this-session choice, absent when the call
  * must be approved each time; `grants` are the always-ask-cached choices in display order.
+ * `toolCallId` names the tool call the prompt gates and `parentToolCallId` the eval or bash
+ * call that dispatched it, so the bar can scroll to that call's card (absent on a session
+ * whose SDK does not name them).
  */
 export interface UiApprovalParams {
 	full: string;
 	session?: string;
 	grants?: UiApprovalGrant[];
+	toolCallId?: string;
+	parentToolCallId?: string;
 }
 
 /**
@@ -2162,6 +2226,9 @@ export type SessionScopedFrame =
 	// upserts the transcript note of `record.id` from it; `streamId` (the asking call's stream
 	// id) lets the asking tab tell its own record from another tab's. Ringed, idempotent.
 	| { type: "btw_record"; record: WireBtwRecord; streamId?: number }
+	// Messages the aside took (`steerAside`) that the stopped agent never got (additive): each tab
+	// puts the ones whose `id` it named back in its composer. Ringed; a tab forgets an id it handled.
+	| { type: "aside_handback"; messages: AsideHandBack[] }
 	// A queued slash command starts running: its typed text is echoed into the transcript.
 	| { type: "command_echo"; text: string }
 	// Unicast answer to a "call" command.
@@ -2227,6 +2294,7 @@ export const SESSION_SCOPED_FRAME_LIST = [
 	"python_chunk",
 	"ephemeral_delta",
 	"btw_record",
+	"aside_handback",
 	"command_echo",
 	"call_result",
 	"available_commands",
@@ -2278,6 +2346,7 @@ const RINGED_FRAME_TYPES: Record<string, true> = {
 	python_chunk: true,
 	ephemeral_delta: true,
 	btw_record: true,
+	aside_handback: true,
 	command_echo: true,
 	settings_changed: true,
 	skills_changed: true,

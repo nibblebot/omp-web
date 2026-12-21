@@ -1,4 +1,4 @@
-import type { ImageContent } from "@oh-my-pi/pi-ai";
+import type { AudioContent, ImageContent } from "@oh-my-pi/pi-ai";
 import type { ConversationPosition } from "@oh-my-pi/pi-coding-agent/modes/utils/conversation-position";
 
 /**
@@ -12,10 +12,11 @@ export interface QueuedCompaction {
 	origin: ConversationPosition;
 }
 
-/** A slash command waiting to run, with the images it was sent with (jx0b). */
+/** A slash command waiting to run, with the images and audio it was sent with. */
 export interface QueuedCommand {
 	text: string;
 	images?: ImageContent[];
+	audios?: AudioContent[];
 	/** Set for a queued `/compact`: it runs through the compaction adapter, not the slash-command path. */
 	compaction?: QueuedCompaction;
 }

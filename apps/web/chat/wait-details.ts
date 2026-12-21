@@ -39,6 +39,8 @@ export interface WaitCall {
 	at?: number;
 	/** The wait was cut short by steering, a peer message or a completion notice. */
 	interrupted: boolean;
+	/** The wait timed out with nothing to report (SDK 19.7.0 `details.expired`): it lists no job or agent, and the next wait takes it over. */
+	expired: boolean;
 	/** The wait returned a peer message (`details.waited`, only in transcripts before SDK 18.18.9; since then the message is its own agent message card). */
 	message: boolean;
 }
@@ -91,6 +93,7 @@ export function waitCallOf(item: ToolItem): WaitCall {
 		live: live !== undefined,
 		...(live ? { at: live.at } : {}),
 		interrupted: details?.interrupted === true,
+		expired: details?.expired === true,
 		message: consumedMessage(details?.waited),
 	};
 }

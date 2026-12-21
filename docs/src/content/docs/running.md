@@ -39,6 +39,10 @@ The session tree (`/tree`, `/branch`) mirrors the terminal's tree selector. Its 
 
 The Session Tree Filter setting (`treeFilterMode`, Settings, Interaction) picks the list the tree opens on, read each time it opens: `branches` (the default) opens the Branches tab when the session has branched and every entry when it has not, `default` and `all` open every entry, `no-tools` the no-tools filter, `user-only` the user-only filter and `labeled-only` the labeled-only filter. Rewind to here… and a card's branch always open the entry list. With the Branches Graph turned off, `branches` opens every entry.
 
+## Messages while the agent works
+
+By default a message sent while the agent works steers it: the agent reads it at its next model call. With **Steering Target** set to `aside` (Settings, Interaction, `steeringTarget`, read at each send), a plain message is answered right away instead, in the agent's own voice, by a side conversation that does not interrupt the work. The answer appears in the transcript as a side question note, one per run, and later messages follow up on it with the earlier answers as context. When a message asks for something or tells the agent something it must account for, the answer holds it in a highlighted block that steers the agent the moment the block is complete; a note shows it as sent. Everything the side conversation has not judged when the agent finishes is sent to it unchanged, in order. If the agent is stopped (or fails) first, those messages come back to the composer instead, ahead of what you typed since. Commands (`/...`), `->` and `=>` shorthands, audio recordings, messages with queued Git Review annotations, and a send while a `/btw` question is answering steer as usual. The side conversation needs an active model and uses it for each answer.
+
 ## Step summaries
 
 With **Step Summaries** on (Settings, Display, `display.stepSummaries`, off by default), each tool-calling step gets a one-line caption in plain English under its last call, naming what came of it: the failing test, the file changed, the build still running. The session writes it with the `tiny` model role once the step ends, as the terminal does, so each caption sends a small request carrying the step's text, calls and results (not your request or the model's thinking), possibly to another provider than the conversation's. The row shows only while a request fact is selected in Usage Items, and captions are skipped for a step that called no tool, was stopped or failed. A caption arrives a moment after its step, is saved in the session transcript, and is there after a reload or from another tab; turning the setting off hides them all. With Tool Layout set to Consolidated, a caption shows inside its run once the run is open.
@@ -64,11 +68,21 @@ Replies can be structured with the same blocks the terminal draws, and every ses
 - Columns and cards sit side by side while they fit and wrap on narrow screens. A tab group becomes tabs once it has finished streaming; until then each tab shows under its label. A block whose closing `:::` has not arrived runs to the end of the reply, so a reply cut off mid-block never shows raw `:::` lines.
 - The blocks are ordinary sanitized Markdown output: model markup inside them can never style or script anything, and the tab strip and chip buttons are added afterwards by the page itself.
 
+## Audio attachments
+
+For a model that takes audio, the composer attaches WAV and MP3 clips: the Attach files button, a drop or a pasted file adds a chip with the clip's name, its size, a player to hear it before sending, and a remove button. The clip goes to the model as it is (no transcoding) with the message, or alone with no text, and also while a turn runs: Steer and Queue as follow-up carry it like any message, and a prompt the session had to queue (a `/skill:` command sent mid-turn) keeps it. Other audio types are refused by name, and so is any clip when the session's model does not list audio among its inputs: the notice names the model and says to switch to one that does. A clip attached before a model switch stays in the tray in the error tone and Send refuses until it is removed or a model that takes audio is picked.
+
+One message carries at most 20 MB of audio in total, so it fits the 32 MiB per-message command limit with its text and images; a clip that would pass it is refused when you attach it. Drafts never store audio: a reload or a session switch drops the clips, and the chip says so in its tooltip. A queued message's clips cannot be pulled back into the composer (the SDK restores only its images), and a `/skill:` message sent with a clip reaches the model as the expanded skill text and the clip in a plain user message, since a skill message itself cannot carry audio.
+
 ## Attachment citations
 
 A reply can cite what you sent with the reference the session bound at submission: `$$IMG1$$` (image), `$$VID1$$` (video), `$$AUD1$$` (audio), `$$ATT1$$` (a pasted block kept as an attachment) and `$$MDL1$$` (a tagged model). The web draws each as a chip instead of the raw token, added after the reply's HTML has been sanitized: hovering previews the image, the pasted block or the model's exact selector, and clicking an image chip opens it full size in the lightbox. A reference with no matching attachment on the branch stays as literal text, as does a token inside a code span or fence.
 
 A prompt written with rich text keeps the chips the composer showed: attached images, kept pastes (click to expand), model tags, skills, mentions and secrets appear inline in the user message. Images drawn as inline chips are not repeated in the thumbnail row below the text; a prompt sent without rich text keeps that row.
+
+## Large pastes
+
+A paste of more lines than **Auto-file Large Pastes** (Settings > Interaction > Input, `paste.autoFileThreshold`, 2000 lines by default, 0 to turn it off) is not put into the message. The session saves it to the next free `paste-<n>.md` in its `local://` store (the same files the agent's `read local://paste-<n>.md` opens) and the composer gets `local://paste-<n>.md` at the caret, so the agent reads the text on demand instead of carrying it in the prompt. If the save fails, or the paste is too big for one message, the text goes into the message as any other paste does. Shorter pastes of at least **Large Paste Menu** lines (`paste.largeMenuThreshold`) stay in the message and show folded.
 
 ## Scheduled prompts and saved secrets
 

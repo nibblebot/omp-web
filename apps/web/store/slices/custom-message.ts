@@ -11,6 +11,13 @@ import { IRC_INCOMING_TYPE } from "./agent-message";
 import { COLLAB_PROMPT_TYPE } from "./collab";
 import { ASYNC_NOTIFY_TYPE } from "./job-notify";
 
+/**
+ * The type of a `/btw` steering prompt sent to the main session (the SDK's
+ * `BTW_INJECT_MESSAGE_TYPE`, 19.8.2): attributed to the user, drawn by the generic
+ * card as `btw → main` instead of its type.
+ */
+export const BTW_INJECT_TYPE = "btw-inject";
+
 /** A displayable custom message: its type as the label, its text as Markdown. */
 export type CustomMessageItem = {
 	kind: "customMessage";

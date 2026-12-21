@@ -5,6 +5,7 @@ import {
 	type ModelPresetDetail,
 	type ModelRoleCatalogEntry,
 	type PredictNextMessageReply,
+	type SavePasteFileReply,
 	type SessionListEntry,
 } from "#lib/wire/protocol";
 import type { ResumeCandidate } from "../web/store/resume";
@@ -408,6 +409,9 @@ function sessionCalls(): CallHandlers {
 		getIntegrationMentions: () => ({ entries: screenIntegrationMentions }),
 		getPromptCacheStatus: () => promptCacheFixture("warm"),
 		getQueuedMessages: () => ({ steering: [], followUp: [] }),
+		// `steeringTarget: aside` is never on in the demo's settings, so the call never comes; if it does,
+		// the demo has no side turns to run and the message steers the canned run as usual.
+		steerAside: () => ({ taken: false }),
 		// The saved /handoff --local brief: the fake edge answers the download route from
 		// fixtures/embeds by basename, so a visitor's Download brief button saves the sample.
 		downloadHandoffBrief: () => ({
@@ -500,6 +504,8 @@ function sessionCalls(): CallHandlers {
 		}),
 		// The demo session has no journaled prediction to restore.
 		restoreComposerPrediction: (): PredictNextMessageReply => ({ text: null }),
+		// A paste over `paste.autoFileThreshold` lines: the demo keeps no file store, so every save is paste-1.
+		savePasteFile: (): SavePasteFileReply => ({ url: "local://paste-1.md" }),
 		predictionShown: () => ({}),
 		predictionAccepted: () => ({}),
 	};

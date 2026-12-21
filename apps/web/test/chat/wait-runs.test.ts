@@ -468,10 +468,36 @@ describe("merging a run", () => {
 		expect(view).toMatchObject({ waits: 4, outputWakes: 0, interruptions: 1, empties: 2 });
 		expect(view.jobs.map((entry) => entry.job.status)).toEqual(["completed"]);
 		expect(waitMarksText(view)).toBe("interrupted by a message \u00b7 nothing to wait for 2 times");
-		expect(waitMarksText({ outputWakes: 0, interruptions: 0, empties: 0 })).toBeUndefined();
-		expect(waitMarksText({ outputWakes: 0, interruptions: 2, empties: 1 })).toBe(
+		expect(
+			waitMarksText({ outputWakes: 0, interruptions: 0, expired: 0, empties: 0 }),
+		).toBeUndefined();
+		expect(waitMarksText({ outputWakes: 0, interruptions: 2, expired: 0, empties: 1 })).toBe(
 			"interrupted by a message 2 times \u00b7 nothing to wait for",
 		);
+	});
+
+	test("a wait that timed out is a mark of its own, not an empty", () => {
+		const view = mergeWaitRun([
+			wait([job("a", "running")]),
+			wait([], { expired: true }),
+			wait([], { expired: true }),
+			wait([]),
+		]);
+		expect(view).toMatchObject({ waits: 4, interruptions: 0, expired: 2, empties: 1 });
+		expect(waitMarksText(view)).toBe("timed out 2 times \u00b7 nothing to wait for");
+		expect(mergeWaitRun([wait([], { expired: true })])).toMatchObject({ expired: 1, empties: 0 });
+		expect(waitMarksText(mergeWaitRun([wait([], { expired: true })]))).toBe("timed out");
+		expect(waitCallOf(wait([], { expired: true })).expired).toBe(true);
+		expect(waitCallOf(wait([])).expired).toBe(false);
+	});
+
+	test("a wait that timed out with nothing to report stays open: the next wait and job output join it", () => {
+		const [expired, next] = [wait([], { expired: true }), wait([job("x", "completed")])];
+		expect(groups([expired, next])).toEqual([[expired.id, next.id]]);
+		const output = notify();
+		expect(noticesOf([expired, output], output)).toEqual([output.id]);
+		const items = [expired, output, next];
+		expect(buildWaitRuns(items, SHOWN).get(expired.id)?.woken).toEqual([0]);
 	});
 
 	test("a wait the run's output woke reads apart from one a message cut short", () => {

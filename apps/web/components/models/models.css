@@ -368,6 +368,14 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
+/* The price sits before the context size; the context size then follows it instead of taking its own auto margin. */
+.model-picker-list .model-row > .model-price + .picker-meta {
+	margin-left: var(--space-3);
+}
+/* A model the plan includes shows its list price struck through. */
+.model-price s {
+	text-decoration: line-through;
+}
 .model-picker-list .model-row > .picker-detail:last-child {
 	flex: 1 1 0;
 	min-width: 0;

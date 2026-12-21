@@ -81,6 +81,7 @@ import { chooseRelayUrl, decideAutoStart } from "./collab-policy";
 import { createCollabSession } from "./collab-session";
 import { createDaemonBroker } from "./daemon-broker";
 import { gitCapability } from "./capabilities";
+import { retireAside } from "./aside-steering";
 import { retireComposerPrediction } from "./composer-methods";
 import { createWebMethods } from "./methods";
 import { BOOT_HANDLE, type SessionEntry } from "./session-entry";
@@ -190,7 +191,7 @@ const modelRegistry = new ModelRegistry(authStorage, undefined, { settings });
 const authSettingsSync = createAuthStorageSettingsSync(settings, authStorage, modelRegistry);
 // A new conversation in this process starts on config's preset, model and thinking, like a new process.
 registerBootSettings(settings);
-// Presets saved before the SDK renamed its local speech models keep the successors (SDK 19.6.1 gap).
+// Presets saved before the SDK renamed its local speech models keep the successors (SDK gap since 19.6.1, still open in 19.8.6).
 holdRetiredSpeechSuccessors(settings);
 // The web draws tool-call intents, so they stay on until config.yml says otherwise.
 pinWebDefaults(settings);
@@ -751,6 +752,7 @@ async function handleCommand(cmd: ClientCommand): Promise<void> {
 					(replacing) => replacing === cmd.method,
 				);
 				if (replacesSession) retireComposerPrediction(entry);
+				const sessionIdBefore = entry.session.sessionId;
 				await sessionChangeGate.track(cmd.method, async () => {
 					const run = (): Promise<unknown> =>
 						cmd.method === "login"
@@ -777,6 +779,11 @@ async function handleCommand(cmd: ClientCommand): Promise<void> {
 					}
 					// Agent mesh peers read this session's agents from the transcript Main names.
 					if (replacesSession) followMainTranscript(entry);
+					// Messages the aside still holds for the old session go back to the composer, once the
+					// call really moved the session (a refused or cancelled one leaves the agent working).
+					if (replacesSession && entry.session.sessionId !== sessionIdBefore) {
+						retireAside(entry.session);
+					}
 					// A settings write that changes the transcript (display.collapseCompacted) resyncs
 					// history like a HISTORY_RELOAD method, so attached transcripts follow the setting.
 					const reloadsHistory =

@@ -1478,6 +1478,13 @@ pre.terminal.job-notify-lines {
 	font-weight: 600;
 	color: var(--accent);
 }
+/* A /btw steering prompt: the side-question accent, prose label rather than a mono type. */
+.custom-message-btw {
+	border-color: var(--accent-border);
+}
+.custom-message-btw .custom-message-type {
+	font-family: inherit;
+}
 .custom-message-card.dimmed .custom-message-icon,
 .custom-message-card.dimmed .custom-message-type {
 	color: var(--muted);

@@ -111,6 +111,12 @@ function stubEntry(sessionId: string): {
 		getGoalModeState: () => undefined,
 		setPlanModeState: () => {},
 		clearQueue: () => ({ steering: [], followUp: [] }),
+		agent: {
+			peekLiveSteeredMessages: () => [],
+			peekDeliveringMessages: () => [],
+			peekSteeringQueue: () => [],
+			peekFollowUpQueue: () => [],
+		},
 		getEnabledToolNames: () => [],
 		getMountedToolCommandNames: () => [],
 		getAllToolNames: () => [],

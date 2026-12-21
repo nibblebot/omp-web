@@ -1,14 +1,15 @@
 /**
- * /btw steering inject (SDK 18.16.0 `btw.inject`): a side answer's `<inject>` block can be sent
- * to the main session once, only when the answer was asked in this run with the setting on, and a
- * refused send leaves it pending for a retry. Real BtwHistoryStore on a temp dir and the real
- * Settings; only the session is faked.
+ * /btw steering inject (SDK 18.16.0 `btw.inject`; a `btw → main` custom message since 19.8.2): a
+ * side answer's `<inject>` block can be sent to the main session once, only when the answer was
+ * asked in this run with the setting on, and a refused send leaves it pending for a retry. Real
+ * BtwHistoryStore on a temp dir and the real Settings; only the session is faked.
  */
 
 import { afterAll, describe, expect, test } from "bun:test";
 import { Settings } from "@oh-my-pi/pi-coding-agent";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { BtwHistoryStore } from "@oh-my-pi/pi-coding-agent/session/btw-history";
+import { BTW_INJECT_MESSAGE_TYPE } from "@oh-my-pi/pi-coding-agent/session/messages";
 import { cleanupTempDirs, tempDir } from "#lib/testkit/temp-dir.testkit";
 import { serviceFor, type BtwRecordDto } from "../btw-history-adapter";
 
@@ -18,7 +19,8 @@ const BLOCK = "Pause the refactor and fix the failing build first.";
 const WITH_BLOCK = `Send this:\n\n<inject>\n  ${BLOCK}\n</inject>\n\nIt unblocks CI.`;
 
 interface PromptCall {
-	text: string;
+	/** The custom message handed to `promptCustomMessage`. */
+	message: Record<string, unknown>;
 	options: Record<string, unknown>;
 }
 
@@ -73,8 +75,8 @@ async function openFixture(
 				assistantMessage: { role: "assistant", content: [{ type: "text", text: reply.text }] },
 			};
 		},
-		prompt: (text: string, options: Record<string, unknown>) => {
-			const call = { text, options };
+		promptCustomMessage: (message: Record<string, unknown>, options: Record<string, unknown>) => {
+			const call = { message, options };
 			prompts.push(call);
 			return behave.prompt(call, {
 				admit: () => (options.onPromptAdmitted as () => void)(),
@@ -152,12 +154,19 @@ describe("injectBtw", () => {
 		const service = await serviceFor(fixture.session);
 		const result = await service.injectBtw(fixture.session, id);
 		expect(fixture.prompts).toHaveLength(1);
-		expect(fixture.prompts[0]!.text).toBe(BLOCK);
+		// A `btw → main` custom message, never a user prompt: nothing expands as a command.
+		expect(fixture.prompts[0]!.message).toEqual({
+			customType: BTW_INJECT_MESSAGE_TYPE,
+			content: BLOCK,
+			display: true,
+			attribution: "user",
+		});
 		expect(fixture.prompts[0]!.options).toMatchObject({
-			expandPromptTemplates: false,
 			streamingBehavior: "steer",
 			throwOnDrop: true,
+			queueChipText: BLOCK,
 		});
+		expect(fixture.prompts[0]!.options).not.toHaveProperty("expandPromptTemplates");
 		expect(result.inject).toBe("sent");
 		expect(service.listBtwRecords().records[0]!.inject).toBe("sent");
 		expect(service.pageBtwTurns(id).turns[0]!.inject).toBe("sent");
@@ -254,6 +263,33 @@ describe("injectBtw", () => {
 		// Reported once the prompt settles; the mark stays.
 		expect(String(await late.promise)).toBe("Error: steer queue closed");
 		expect((await service.listBtwRecords()).records[0]!.inject).toBe("sent");
+	});
+
+	test("a btw → main message that reached the transcript before the prompt errored counts as sent", async () => {
+		const fixture = await openFixture();
+		const { id } = await ask(fixture);
+		const service = await serviceFor(fixture.session);
+		fixture.behave.prompt = async (call) => {
+			(fixture.session.messages as unknown[]).push({ role: "custom", ...call.message });
+			throw new Error("the turn it started failed");
+		};
+		const late = Promise.withResolvers<unknown>();
+		const result = await service.injectBtw(fixture.session, id, { onLateError: late.resolve });
+		expect(result.inject).toBe("sent");
+		expect(String(await late.promise)).toBe("Error: the turn it started failed");
+		await expect(service.injectBtw(fixture.session, id)).rejects.toThrow("already sent");
+	});
+
+	test("an unrelated custom message in the transcript does not mark a refused send as sent", async () => {
+		const fixture = await openFixture();
+		const { id } = await ask(fixture);
+		const service = await serviceFor(fixture.session);
+		fixture.behave.prompt = async () => {
+			(fixture.session.messages as unknown[]).push({ role: "custom", customType: "other" });
+			throw new Error("Prompt dropped before provider dispatch.");
+		};
+		await expect(service.injectBtw(fixture.session, id)).rejects.toThrow("dropped before provider");
+		expect(service.listBtwRecords().records[0]!.inject).toBe("pending");
 	});
 
 	test("a follow-up starts a fresh answer: the sent turn stays sent and the new block is pending", async () => {

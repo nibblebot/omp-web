@@ -105,6 +105,26 @@ describe("approve over the session's browser UI context", () => {
 		expect(seen[0]?.params).toEqual({ full: "Allow tool: bash" });
 	});
 
+	test("the gated call and its dispatcher ride the request when the SDK names them", async () => {
+		const ui = buildUiContext(entry);
+		await withBrowser(
+			() => "once",
+			() => ui.approve!(prompt, { toolCallId: "call_7", parentToolCallId: "call_6" }),
+		);
+		expect(seen[0]?.params).toEqual({
+			full: prompt.full,
+			session: prompt.session,
+			grants: [...prompt.grants],
+			toolCallId: "call_7",
+			parentToolCallId: "call_6",
+		});
+		await withBrowser(
+			() => "once",
+			() => ui.approve!({ full: "Allow tool: bash", compact: "x" }, { toolCallId: "call_8" }),
+		);
+		expect(seen[0]?.params).toEqual({ full: "Allow tool: bash", toolCallId: "call_8" });
+	});
+
 	test("once, session and grant answers reach the SDK as its answer union", async () => {
 		const ui = buildUiContext(entry);
 		const ask = (answer: unknown) =>

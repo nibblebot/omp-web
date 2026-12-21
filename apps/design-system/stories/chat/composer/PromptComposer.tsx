@@ -1,13 +1,16 @@
 import { createEffect, createSignal, onMount } from "solid-js";
 import type { ImageArg } from "#lib/wire/protocol";
 import type { TextAttachment } from "../../../../web/prompt/attachments";
+import type { AudioAttachment } from "../../../../web/prompt/audio";
 import { PromptComposer } from "../../../../web/components/chat/composer/PromptComposer";
 import { useGhostText } from "../../../../web/components/chat/composer/useGhostText";
 import { usePromptAutocomplete } from "../../../../web/components/chat/composer/usePromptAutocomplete";
 import { setState } from "../../../../web/state";
 import { screenIntegrationMentions, screenPredictions } from "../../../fixtures/composer";
 import { askFormParams, askFormRequest } from "../../../fixtures/dialogs";
+import { screenAudio } from "../../../fixtures/audio";
 import { browserEntries } from "../../../fixtures/models";
+import { sessionModel } from "../../../fixtures/overlays";
 import {
 	screenDraft,
 	screenImage,
@@ -42,6 +45,7 @@ function ComposerHarness(props: {
 	initialText: string;
 	initialImages?: ImageArg[];
 	initialFiles?: TextAttachment[];
+	initialAudios?: AudioAttachment[];
 	lift?: boolean;
 	endsTurn?: boolean;
 	openList?: boolean;
@@ -49,6 +53,7 @@ function ComposerHarness(props: {
 }) {
 	const [message, setMessage] = createSignal(props.initialText);
 	const [images, setImages] = createSignal<ImageArg[]>(props.initialImages ?? []);
+	const [audios, setAudios] = createSignal<AudioAttachment[]>(props.initialAudios ?? []);
 	const [files, setFiles] = createSignal<TextAttachment[]>(props.initialFiles ?? []);
 	let textarea: HTMLTextAreaElement | undefined;
 	const ac = usePromptAutocomplete(() => textarea, message, setMessage);
@@ -80,6 +85,8 @@ function ComposerHarness(props: {
 						setMessage={setMessage}
 						images={images}
 						setImages={setImages}
+						audios={audios}
+						setAudios={setAudios}
 						files={files}
 						setFiles={setFiles}
 						ac={ac}
@@ -114,6 +121,11 @@ function predictionsSeed(): void {
 		predictionShown: () => ({}),
 		predictionAccepted: () => ({}),
 	});
+}
+
+/** The session's model takes audio input, so the attach picker accepts WAV and MP3 clips. */
+function audioModelSeed(): void {
+	setState("model", { ...sessionModel, input: [...sessionModel.input, "audio"] });
 }
 
 /** The session answers `getModelBrowser`, which the `^` completion loads when a model token opens. */
@@ -212,6 +224,29 @@ export default defineStory({
 				<ComposerHarness
 					initialText="Compare this against the mock"
 					initialImages={[screenImage]}
+				/>
+			),
+		},
+		{
+			name: "With audio attachment",
+			description:
+				"A WAV clip attached for a model that takes audio: a chip with a player above the text. It is sent with the message and never saved with the draft.",
+			seed: audioModelSeed,
+			render: () => (
+				<ComposerHarness
+					initialText="Summarize the action items in this recording"
+					initialAudios={[screenAudio]}
+				/>
+			),
+		},
+		{
+			name: "Audio on a model without audio",
+			description:
+				"The clip stays attached after a switch to a model that does not take audio. The chip shows the error tone and Send refuses with a notice until the clip is removed.",
+			render: () => (
+				<ComposerHarness
+					initialText="Summarize the action items in this recording"
+					initialAudios={[screenAudio]}
 				/>
 			),
 		},

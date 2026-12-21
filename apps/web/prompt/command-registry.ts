@@ -203,7 +203,7 @@ const GROUPS: Readonly<Record<CommandGroup, readonly string[]>> = {
 		"skills",
 		"plugins",
 		"marketplace",
-		"reload-plugins",
+		"reload",
 	],
 	Agent: ["tan", "omfg", "cleanse", "security", "advisor", "browser", "ssh", "commit"],
 	More: [],

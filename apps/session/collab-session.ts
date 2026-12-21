@@ -1,5 +1,5 @@
 import { AgentBusyError } from "@oh-my-pi/pi-agent-core";
-import type { ImageContent } from "@oh-my-pi/pi-ai";
+import type { AudioContent, ImageContent } from "@oh-my-pi/pi-ai";
 import {
 	createAgentSession,
 	type ExtensionUIContext,
@@ -18,6 +18,10 @@ import {
 import { getSessionSlashCommands } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/get-commands-handler";
 import { parseSkillInvocation } from "@oh-my-pi/pi-coding-agent/extensibility/skills";
 import { copyForReplication } from "@oh-my-pi/pi-coding-agent/collab/replication-shrink";
+import {
+	clearPluginRootsAndCaches,
+	resolveActiveProjectRegistryPath,
+} from "@oh-my-pi/pi-coding-agent/discovery/helpers";
 import { reconnectMcpManagerServer } from "@oh-my-pi/pi-coding-agent/mcp/oauth-reauth";
 import { cfgContinueShortcuts } from "@oh-my-pi/pi-coding-agent/modes/settings";
 import { AgentRegistry, MAIN_AGENT_ID } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
@@ -41,6 +45,7 @@ import {
 } from "@oh-my-pi/pi-coding-agent/task";
 import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
 import type { CollabWireStatus, ServerFrame } from "#lib/wire/protocol";
+import { oversizedAudioNotice } from "#lib/wire/audio-limits";
 import { oversizedImageNotice } from "#lib/wire/image-limits";
 import { bindSessionMesh } from "./agent-mesh";
 import { withBlockGuidance } from "./block-guidance";
@@ -89,6 +94,7 @@ import { ensureWorkerReviver } from "./worker-lifecycle";
 // ---------------------------------------------------------------------------
 
 export type Images = ImageContent[] | undefined;
+export type Audios = AudioContent[] | undefined;
 
 export interface CollabSessionDeps {
 	config: SessionConfig;
@@ -119,12 +125,14 @@ export interface CollabSession {
 		entry: SessionEntry,
 		text: string,
 		images: Images,
+		audios?: Audios,
 		origin?: PromptOrigin,
 	): Promise<void>;
 	runBuiltinSlashCommand(
 		entry: SessionEntry,
 		text: string,
 		images: Images,
+		audios?: Audios,
 		origin?: PromptOrigin,
 	): Promise<boolean>;
 	/** Ends the entry's live room, if any; guests get a bye. Idempotent. */
@@ -335,9 +343,15 @@ export function createCollabSession(deps: CollabSessionDeps): CollabSession {
 				notifyEvent(entry, text, "info", brief !== null ? "handoff-brief" : undefined);
 			},
 			refreshCommands: () => deps.broker.broadcastAvailableCommands(entry),
-			// No plugin-state reloader is wired in the web host; re-advertising the
-			// command list is the observable part of the reload.
-			reloadPlugins: () => deps.broker.broadcastAvailableCommands(entry),
+			// `/reload` (and `/reload keep`) reload plugin state the way RPC mode
+			// does: drop plugin roots and caches, rediscover skills and commands,
+			// then re-advertise the command list.
+			reloadPlugins: async () => {
+				const projectPath = await resolveActiveProjectRegistryPath(session.sessionManager.getCwd());
+				clearPluginRootsAndCaches(projectPath ? [projectPath] : undefined);
+				await session.refreshSkillsAndCommands();
+				await deps.broker.broadcastAvailableCommands(entry);
+			},
 			// No notifyTitleChanged: the SDK calls it after a setSessionName, which the
 			// name listener in wireSession already broadcasts, or beside
 			// notifyConfigChanged (model/preset switch, move), which broadcasts state.
@@ -600,7 +614,8 @@ export function createCollabSession(deps: CollabSessionDeps): CollabSession {
 	 * AgentSession.prompt does not expand `/skill:<name>`; the SDK's RPC and ACP modes do ahead of
 	 * it (resolveRpcSkillInvocation / runRpcSkillCommand). Mirrors that: gated on the skill-commands
 	 * setting and a known skill, the built skill prompt goes in as a user custom message with the
-	 * images attached. No streamingBehavior, so a busy turn refuses with AgentBusyError and the
+	 * images attached (a custom message cannot carry audio, so with audio the built skill text goes
+	 * through `prompt` as a plain user message). No streamingBehavior, so a busy turn refuses with AgentBusyError and the
 	 * caller queues the original text like any prompt. Returns false (nothing sent) for anything
 	 * else so the literal prompt path runs unchanged.
 	 */
@@ -608,6 +623,7 @@ export function createCollabSession(deps: CollabSessionDeps): CollabSession {
 		session: AgentSession,
 		text: string,
 		images: Images,
+		audios: Audios,
 	): Promise<boolean> {
 		if (!session.skillsSettings?.enableSkillCommands) return false;
 		const parsed = parseSkillInvocation(text);
@@ -615,6 +631,10 @@ export function createCollabSession(deps: CollabSessionDeps): CollabSession {
 		const skill = session.skills.find((candidate) => candidate.name === parsed.name);
 		if (!skill) return false;
 		const built = await session.buildUserSkillPrompt(skill, parsed);
+		if (audios?.length) {
+			await session.prompt(built.message, { images, audios });
+			return true;
+		}
 		await session.promptCustomMessage(
 			{
 				customType: SKILL_PROMPT_MESSAGE_TYPE,
@@ -638,6 +658,7 @@ export function createCollabSession(deps: CollabSessionDeps): CollabSession {
 		entry: SessionEntry,
 		text: string,
 		images: Images,
+		audios?: Audios,
 		origin: PromptOrigin = "direct",
 	): Promise<void> {
 		const admitted = Promise.withResolvers<void>();
@@ -651,10 +672,10 @@ export function createCollabSession(deps: CollabSessionDeps): CollabSession {
 				: undefined;
 		const turn = (async () => {
 			try {
-				if (!(await promptSkillCommand(entry.session, text, images)))
-					await entry.session.prompt(text, { images });
+				if (!(await promptSkillCommand(entry.session, text, images, audios)))
+					await entry.session.prompt(text, { images, audios });
 			} catch (err) {
-				if (!queueBusyText(entry, text, images, err, origin))
+				if (!queueBusyText(entry, text, images, audios, err, origin))
 					broadcast({ type: "error", error: String(err) });
 			} finally {
 				unsubscribe?.();
@@ -664,21 +685,22 @@ export function createCollabSession(deps: CollabSessionDeps): CollabSession {
 		return origin === "queue" ? admitted.promise : turn;
 	}
 
-	/** Queues a prompt the SDK refused as busy (jx0b, CMD-08). A refused queued command returns to the head, so order holds. Images queue with their text; an image over the per-image limit is refused with a notice and never queued. */
+	/** Queues a prompt the SDK refused as busy (CMD-08). A refused queued command returns to the head, so order holds. Images and audio queue with their text; an image over the per-image limit or audio over the per-message limit is refused with a notice and never queued. */
 	function queueBusyText(
 		entry: SessionEntry,
 		text: string,
 		images: Images,
+		audios: Audios,
 		err: unknown,
 		origin: PromptOrigin,
 	): boolean {
 		if (!(err instanceof AgentBusyError)) return false;
-		const notice = oversizedImageNotice(images);
+		const notice = oversizedImageNotice(images) ?? oversizedAudioNotice(audios);
 		if (notice) {
 			broadcast({ type: "error", error: notice });
 			return true;
 		}
-		const command: QueuedCommand = { text, images };
+		const command: QueuedCommand = { text, images, ...(audios?.length ? { audios } : {}) };
 		if (origin === "queue") entry.queuedCommands.commands.unshift(command);
 		else entry.queuedCommands.commands.push(command);
 		void drainCommands(entry);
@@ -690,13 +712,14 @@ export function createCollabSession(deps: CollabSessionDeps): CollabSession {
 		entry: SessionEntry,
 		text: string,
 		images: Images,
+		audios?: Audios,
 		origin: PromptOrigin = "direct",
 	): Promise<boolean> {
 		entry.activeCommand = text.startsWith("/") ? `/${text.slice(1).split(/\s/, 1)[0]}` : null;
 		const builtinResult = await deps.sessionLocks
 			.change(undefined, () => executeAcpBuiltinSlashCommand(text, entry.slashRuntime))
 			.catch((err: unknown) => {
-				if (queueBusyText(entry, text, images, err, origin)) return "queued" as const;
+				if (queueBusyText(entry, text, images, audios, err, origin)) return "queued" as const;
 				throw err;
 			})
 			.finally(() => {
@@ -705,7 +728,7 @@ export function createCollabSession(deps: CollabSessionDeps): CollabSession {
 		if (builtinResult === "queued") return true;
 		if (builtinResult === false) return false;
 		if ("prompt" in builtinResult) {
-			const started = fireAndForgetPrompt(entry, builtinResult.prompt, images, origin);
+			const started = fireAndForgetPrompt(entry, builtinResult.prompt, images, audios, origin);
 			if (origin === "queue") await started;
 			else void started;
 		}
@@ -748,8 +771,10 @@ export function createCollabSession(deps: CollabSessionDeps): CollabSession {
 	async function runCommandNow(entry: SessionEntry, command: QueuedCommand): Promise<void> {
 		if (command.compaction) return runQueuedCompaction(entry, command);
 		broadcastTo(entry.handle, { type: "command_echo", text: command.text });
-		if (!(await runBuiltinSlashCommand(entry, command.text, command.images, "queue")))
-			await fireAndForgetPrompt(entry, command.text, command.images, "queue");
+		if (
+			!(await runBuiltinSlashCommand(entry, command.text, command.images, command.audios, "queue"))
+		)
+			await fireAndForgetPrompt(entry, command.text, command.images, command.audios, "queue");
 	}
 
 	/** Runs queued slash commands in order while idle and not paused (see command-queue.ts). */

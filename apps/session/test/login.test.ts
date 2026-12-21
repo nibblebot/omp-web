@@ -450,7 +450,7 @@ test("login rows carry the vendor group, borrowed logo, connected label and stor
 	expect(ultra).toMatchObject({
 		loginGroup: { title: "Google", order: 1 },
 		logo: "google",
-		connectedName: "Google AI Ultra plan",
+		connectedName: "Google AI Ultra",
 		accountCount: 0,
 		signOut: { revokes: true, label: "Disconnect Google Account" },
 	});

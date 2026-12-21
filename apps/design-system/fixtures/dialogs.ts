@@ -520,6 +520,13 @@ export const approvalSessionParams: UiApprovalParams = {
 	session: "Approve mcp__linear__create_issue for this session",
 };
 
+/** A prompt for a call an eval cell dispatched: it names the call and the eval call, so the bar offers Show call. */
+export const approvalNestedCallParams: UiApprovalParams = {
+	...approvalSessionParams,
+	toolCallId: "call_linear_nested",
+	parentToolCallId: "call_eval_1",
+};
+
 /** An always-ask-cached prompt: session choice plus a directory grant and an exact-file grant. */
 export const approvalGrantsParams: UiApprovalParams = {
 	full: [
@@ -1389,7 +1396,7 @@ export const loginProviders: LoginProviderRow[] = [
 			order: 1,
 		},
 		logo: "google",
-		connectedName: "Google AI Ultra plan",
+		connectedName: "Google AI Ultra",
 		accountCount: 1,
 		signOut: { label: "Disconnect Google Account", revokes: true },
 	},

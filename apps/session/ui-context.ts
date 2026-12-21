@@ -917,6 +917,10 @@ export function buildUiContext(entry: SessionEntry): ExtensionUIContext {
 				full: prompt.full,
 				...(prompt.session ? { session: prompt.session } : {}),
 				...(prompt.grants?.length ? { grants: prompt.grants.map((grant) => ({ ...grant })) } : {}),
+				...(dialogOptions?.toolCallId ? { toolCallId: dialogOptions.toolCallId } : {}),
+				...(dialogOptions?.parentToolCallId
+					? { parentToolCallId: dialogOptions.parentToolCallId }
+					: {}),
 			};
 			return toApprovalAnswer(prompt, await uiRequest(entry, "approve", params, dialogOptions));
 		},

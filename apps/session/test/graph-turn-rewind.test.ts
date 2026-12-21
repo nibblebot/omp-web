@@ -24,11 +24,17 @@ function message(id: string, parentId: string | null, role: string, at: number, 
 	};
 }
 
-function setup(opts: { busy?: boolean } = {}) {
+const clip = { type: "audio" as const, data: "UklGRg==", mimeType: "audio/wav" };
+
+function setup(opts: { busy?: boolean; audioPrompt?: boolean } = {}) {
+	const second = message("u2", "a1", "user", 2000, "second question");
+	// A prompt sent with a clip: the SDK's draft restores its text and images, never the clip.
+	if (opts.audioPrompt)
+		second.message.content = [{ type: "text", text: "second question" }, clip] as never;
 	const entries = [
 		message("u1", null, "user", 1000, "first question"),
 		message("a1", "u1", "assistant", 1001, "first answer"),
-		message("u2", "a1", "user", 2000, "second question"),
+		second,
 		message("a2", "u2", "assistant", 2001, "second answer"),
 	] as unknown as SdkEntry[];
 	const drafts: Record<string, string> = { u1: "first question", u2: "second question" };
@@ -96,6 +102,18 @@ function setup(opts: { busy?: boolean } = {}) {
 }
 
 describe("transcript turn actions", () => {
+	test("a rewound prompt's audio comes back beside the SDK's draft, for Retry and Edit alike", async () => {
+		for (const act of ["retry", "edit"] as const) {
+			const t = setup({ audioPrompt: true });
+			const answer = await t.handlers.rewindTurn(t.entry, { role: "user", at: 2000 }, { act });
+			expect(answer).toMatchObject({ entryId: "u2", editorText: "second question" });
+			expect(answer.editorAudios).toEqual([clip]);
+		}
+		const plain = setup();
+		const answer = await plain.handlers.rewindTurn(plain.entry, { role: "user", at: 2000 });
+		expect(answer.editorAudios).toBeUndefined();
+	});
+
 	test("a prompt's rewind goes past it without a summary and reports what an Undo needs", async () => {
 		const t = setup();
 		const answer = await t.handlers.rewindTurn(t.entry, { role: "user", at: 1000 });

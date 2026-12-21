@@ -1198,6 +1198,11 @@ export const waitIdleTool: ToolItem = {
 	),
 	details: { op: "wait", jobs: [] },
 };
+/** WaitToolCard: call that timed out with nothing to report (SDK 19.7.0 `expired`); no body, the head icon struck through. */
+export const waitExpiredTool: ToolItem = {
+	...tool("wait", "done", {}, "Timed out after 30s: no job, service or agent reported anything."),
+	details: { op: "wait", jobs: [], expired: true },
+};
 /** WaitToolCard: eleven watched jobs; eight rows show and the rest are counted. */
 export const waitManyTool: ToolItem = {
 	...tool("wait", "done", {}, ""),

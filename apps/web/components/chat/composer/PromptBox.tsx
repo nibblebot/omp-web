@@ -6,6 +6,14 @@ import { PromptHistory } from "../../../prompt/history";
 import type { ImageArg } from "#lib/wire/protocol";
 import { composeTextAttachments, type TextAttachment } from "../../../prompt/attachments";
 import {
+	audioSendRefusal,
+	draftWeight,
+	toAudioArgs,
+	type AudioAttachment,
+} from "../../../prompt/audio";
+import { base64Chars } from "#lib/wire/audio-limits";
+import { messageTooLarge, messageTooLargeNotice } from "#lib/wire/command-limits";
+import {
 	connectionState,
 	dequeueLastQueued,
 	isReady,
@@ -39,6 +47,7 @@ const history = new PromptHistory();
 export const PromptBox: Component = () => {
 	const [message, setMessage] = createSignal("");
 	const [images, setImages] = createSignal<ImageArg[]>([]);
+	const [audios, setAudios] = createSignal<AudioAttachment[]>([]);
 	const [files, setFiles] = createSignal<TextAttachment[]>([]);
 	const [historyOpen, setHistoryOpen] = createSignal(false);
 	let textarea!: HTMLTextAreaElement;
@@ -71,8 +80,15 @@ export const PromptBox: Component = () => {
 		}
 		const text = message().trim();
 		const imgs = images();
+		const clips = audios();
 		const attached = files().filter((f) => f.text !== undefined);
-		if (!text && imgs.length === 0 && attached.length === 0) return;
+		if (!text && imgs.length === 0 && clips.length === 0 && attached.length === 0) return;
+		// The model may have changed since the clip was attached; the send waits until it takes audio again or the clip goes.
+		const unheard = audioSendRefusal(clips, state.model);
+		if (unheard) {
+			pushNotice("error", unheard);
+			return;
+		}
 		// Attached text is inlined into the message; a shell or slash command or a `?` side question
 		// would take it as arguments.
 		const kind = parseInput(text).kind;
@@ -86,15 +102,31 @@ export const PromptBox: Component = () => {
 			);
 			return;
 		}
+		// Audio only goes with messages: a shell command or a `?` side question has no place for it.
+		if (clips.length > 0 && (kind === "bash" || kind === "python" || kind === "btw")) {
+			pushNotice(
+				"error",
+				"Remove the attached audio to run this command; audio only goes with messages.",
+			);
+			return;
+		}
+		// The command cap refuses an oversize message after the draft is gone: ask first, so it stays here to be trimmed.
+		const weight = draftWeight(composeTextAttachments(text, attached), imgs, clips);
+		const audioChars = base64Chars(weight.audioBytes);
+		if (messageTooLarge(weight.otherBytes, audioChars)) {
+			pushNotice("error", messageTooLargeNotice(weight.otherBytes, audioChars));
+			return;
+		}
 		// A message can close the waiting ask form: the session gets the form's latest answers first.
 		flushUiGiven();
 		void expandChipsForSubmit(text).then((expanded) => {
-			dispatchInput(composeTextAttachments(expanded, attached), imgs, mode);
+			dispatchInput(composeTextAttachments(expanded, attached), imgs, mode, toAudioArgs(clips));
 		});
 		if (text) history.push(text);
 		setMessage("");
 		ghost.retire();
 		setImages([]);
+		setAudios([]);
 		setFiles([]);
 		ac.setToken(null);
 		const key = currentDraftKey();
@@ -228,6 +260,8 @@ export const PromptBox: Component = () => {
 				setMessage={setMessage}
 				images={images}
 				setImages={setImages}
+				audios={audios}
+				setAudios={setAudios}
 				files={files}
 				setFiles={setFiles}
 				ac={ac}
@@ -239,7 +273,15 @@ export const PromptBox: Component = () => {
 				historyOpen={historyOpen}
 				closeHistory={() => setHistoryOpen(false)}
 				openHistory={() => setHistoryOpen(true)}
-				actions={<PromptActions message={message} images={images} files={files} submit={submit} />}
+				actions={
+					<PromptActions
+						message={message}
+						images={images}
+						audios={audios}
+						files={files}
+						submit={submit}
+					/>
+				}
 			/>
 			<ExtensionUi placement="belowEditor" />
 		</div>

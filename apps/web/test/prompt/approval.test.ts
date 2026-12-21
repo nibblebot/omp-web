@@ -3,7 +3,12 @@
  * row sends back; plus the title/details split of the prompt text.
  */
 import { describe, expect, test } from "bun:test";
-import { approvalChoices, splitApprovalPrompt } from "../../prompt/approval";
+import {
+	approvalChoices,
+	hasApprovedCall,
+	showApprovedCall,
+	splitApprovalPrompt,
+} from "../../prompt/approval";
 
 describe("approvalChoices", () => {
 	test("a bare prompt offers Approve and Deny", () => {
@@ -61,5 +66,63 @@ describe("splitApprovalPrompt", () => {
 			title: "Allow tool: bash",
 			details: "",
 		});
+	});
+});
+
+describe("showApprovedCall", () => {
+	/** A jump that finds only the cards of `drawn`, recording each id it tried. */
+	const jumper = (drawn: string[]) => {
+		const tried: string[] = [];
+		return {
+			tried,
+			jump: async (id: string) => {
+				tried.push(id);
+				return drawn.includes(id);
+			},
+		};
+	};
+
+	test("a call with its own card is the jump target, the dispatcher is never tried", async () => {
+		const { tried, jump } = jumper(["call_1", "call_eval"]);
+		expect(
+			await showApprovedCall(
+				{ full: "Allow tool: write", toolCallId: "call_1", parentToolCallId: "call_eval" },
+				jump,
+			),
+		).toBe(true);
+		expect(tried).toEqual(["call_1"]);
+	});
+
+	test("a nested call with no card falls back to the eval or bash call that dispatched it", async () => {
+		const { tried, jump } = jumper(["call_eval"]);
+		expect(
+			await showApprovedCall(
+				{ full: "Allow tool: write", toolCallId: "nested_1", parentToolCallId: "call_eval" },
+				jump,
+			),
+		).toBe(true);
+		expect(tried).toEqual(["nested_1", "call_eval"]);
+	});
+
+	test("no card for either id, or no id at all, finds nothing", async () => {
+		const none = jumper([]);
+		expect(
+			await showApprovedCall(
+				{ full: "Allow tool: write", toolCallId: "a", parentToolCallId: "b" },
+				none.jump,
+			),
+		).toBe(false);
+		expect(none.tried).toEqual(["a", "b"]);
+		const bare = jumper(["a"]);
+		expect(await showApprovedCall({ full: "Allow tool: write" }, bare.jump)).toBe(false);
+		expect(bare.tried).toEqual([]);
+	});
+});
+
+describe("hasApprovedCall", () => {
+	test("the bar offers the control when either id is named", () => {
+		expect(hasApprovedCall({ full: "x" })).toBe(false);
+		expect(hasApprovedCall({ full: "x", toolCallId: "a" })).toBe(true);
+		expect(hasApprovedCall({ full: "x", parentToolCallId: "b" })).toBe(true);
 	});
 });

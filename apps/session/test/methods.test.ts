@@ -259,6 +259,35 @@ describe("getModelBrowser", () => {
 		expect(rows[1]!.locked).toBe("credentials");
 	});
 
+	test("carries each row's price: a card, a plan-included list price, a declared state", async () => {
+		const cost = { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 };
+		const base = { contextWindow: 1, reasoning: false };
+		const models = [
+			{ provider: "a", id: "card", ...base, cost },
+			{ provider: "a", id: "pass", ...base, cost, pricingStatus: "included" },
+			{ provider: "a", id: "varies", ...base, pricingStatus: "variable" },
+		];
+		const entry = {
+			session: {
+				settings: Settings.isolated(),
+				scopedModels: [],
+				modelRegistry: {
+					awaitBackgroundRefresh: async () => {},
+					getAll: () => models,
+					getAvailable: () => models,
+				},
+			},
+		} as unknown as SessionEntry;
+		const rows = (await methodsTable().getModelBrowser!(entry, [])) as Array<
+			Record<string, unknown>
+		>;
+		expect(rows.map((row) => row.price)).toEqual([
+			{ in: "3", out: "15" },
+			{ in: "3", out: "15", included: true },
+			{ status: "variable" },
+		]);
+	});
+
 	test("marks only in-scope rows when the session has a model scope", async () => {
 		const inScope = { provider: "anthropic", id: "opus", contextWindow: 1, reasoning: true };
 		const outOfScope = { provider: "openai", id: "gpt", contextWindow: 1, reasoning: false };
@@ -1410,6 +1439,7 @@ describe("READ_ONLY classification", () => {
 		runQueuedCommandNow: true,
 		runQueuedNow: true,
 		saveModelPreset: true,
+		savePasteFile: true,
 		setAutoCompaction: true,
 		setAutoRetry: true,
 		setFastMode: true,
@@ -1429,6 +1459,7 @@ describe("READ_ONLY classification", () => {
 		signOutProvider: true,
 		shake: true,
 		steer: true,
+		steerAside: true,
 		subagentAbort: true,
 		subagentSteer: true,
 		switchModel: true,
@@ -1473,7 +1504,13 @@ describe("READ_ONLY classification", () => {
 		expect(Object.keys(MUTATING).filter((name) => name in web.readOnly)).toEqual([]);
 	});
 
-	test("btwInject sends a user message, so it is a readiness-gated mutation", () => {
+	test("steerAside answers a message for the main session, so it is a readiness-gated mutation", () => {
+		const web = webMethods();
+		expect(web.notReadyGated).toHaveProperty("steerAside");
+		expect(web.readOnly).not.toHaveProperty("steerAside");
+	});
+
+	test("btwInject sends a message to the main session, so it is a readiness-gated mutation", () => {
 		const web = webMethods();
 		expect(web.notReadyGated).toHaveProperty("btwInject");
 		expect(web.readOnly).not.toHaveProperty("btwInject");

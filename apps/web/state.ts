@@ -15,6 +15,7 @@ import type { AgentMessageItem } from "./store/slices/agent-message";
 import type { CustomMessageItem } from "./store/slices/custom-message";
 import type { JobNotifyItem } from "./store/slices/job-notify";
 import type { UsageReport } from "@oh-my-pi/pi-ai";
+import type { AudioAttachment } from "./prompt/audio";
 import type { TextAttachment } from "./prompt/attachments";
 import { batch } from "solid-js";
 import { createStore, reconcile, unwrap } from "solid-js/store";
@@ -154,6 +155,7 @@ import {
 	createBtwState,
 	type BtwNoteItem,
 } from "./store/slices/btw";
+import { applyAsideHandBack } from "./store/aside";
 import {
 	applyBtwNoteDelta,
 	applyBtwRecordFrame,
@@ -875,6 +877,8 @@ drawerMedia?.addEventListener("change", (event) => {
 export interface PromptInsert {
 	text: string;
 	images?: ImageArg[];
+	/** Audio clips of the composer (never persisted); only an Undo or a stopped turn's merge carries them. */
+	audios?: AudioAttachment[];
 	files?: TextAttachment[];
 	selection?: { start: number; end: number };
 	/** Replace the composer's text, images and file chips instead of adding to them (a rewound turn's draft, its Undo). */
@@ -1985,6 +1989,9 @@ export function connect(): void {
 			}
 			case "btw_record":
 				applyBtwRecordFrame(frame);
+				break;
+			case "aside_handback":
+				applyAsideHandBack(frame.messages);
 				break;
 			case "call_result":
 				settleCallResult(frame);

@@ -40,7 +40,7 @@ const QUEUED = [
 	"add-dir",
 	"remove-dir",
 	"marketplace",
-	"reload-plugins",
+	"reload",
 	"perf",
 	"force",
 	"forget-approvals",

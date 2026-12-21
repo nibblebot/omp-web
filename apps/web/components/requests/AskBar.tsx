@@ -10,6 +10,7 @@ import {
 	Show,
 	Switch,
 	type Component,
+	type JSX,
 } from "solid-js";
 import { cancelUiRequest, sendUiResponse, state } from "../../state";
 import {
@@ -21,7 +22,12 @@ import {
 	tabLabel,
 	type AskAnswer,
 } from "../../prompt/ask-dialog";
-import { approvalChoices, splitApprovalPrompt } from "../../prompt/approval";
+import {
+	approvalChoices,
+	hasApprovedCall,
+	showApprovedCall,
+	splitApprovalPrompt,
+} from "../../prompt/approval";
 import type { AskOption, AskQuestion, UiRequest } from "../../prompt/ask-types";
 import type { UiApprovalParams } from "#lib/wire/protocol";
 import type { UiFormParams } from "#lib/wire/ask-form";
@@ -194,9 +200,10 @@ function rowKeys(k: Keys) {
 	};
 }
 
-const AskHeader: Component<{ id: string; title: string }> = (props) => (
+const AskHeader: Component<{ id: string; title: string; children?: JSX.Element }> = (props) => (
 	<header class="ask-bar-head">
 		<span class="ask-bar-title">{props.title}</span>
+		{props.children}
 		<button type="button" class="ask-bar-cancel" onClick={() => cancelUiRequest(props.id)}>
 			<kbd>esc</kbd> Cancel
 		</button>
@@ -611,7 +618,17 @@ const AskApproval: Component<{ id: string; prompt: UiApprovalParams }> = (props)
 			tabIndex={-1}
 			onKeyDown={onKey}
 		>
-			<AskHeader id={props.id} title={split().title} />
+			<AskHeader id={props.id} title={split().title}>
+				<Show when={hasApprovedCall(props.prompt)}>
+					<button
+						type="button"
+						class="ask-bar-cancel ask-approval-show"
+						onClick={() => void showApprovedCall(props.prompt)}
+					>
+						Show call
+					</button>
+				</Show>
+			</AskHeader>
 			<Show when={split().details}>
 				<pre class="ask-approval-details" ref={details}>
 					{split().details}

@@ -7,7 +7,11 @@
 import { AgentBusyError } from "@oh-my-pi/pi-agent-core";
 import { renderGuidedGoalInterview } from "@oh-my-pi/pi-coding-agent/goals/guided-interview";
 import { describeLoopCondition } from "@oh-my-pi/pi-coding-agent/modes/loop-condition";
-import { describeLoopLimit, parseLoopArgs } from "@oh-my-pi/pi-coding-agent/modes/loop-limit";
+import {
+	createLoopLimitRuntime,
+	describeLoopLimitRuntime,
+	parseLoopArgs,
+} from "@oh-my-pi/pi-coding-agent/modes/loop-limit";
 import type { SessionEntry } from "./session-entry";
 import { cfgGoalEnabled } from "@oh-my-pi/pi-coding-agent/goals/settings";
 import { getAutonomyAdapter } from "./autonomy-adapter";
@@ -197,7 +201,8 @@ export function previewLoop(argsText: string): LoopPreview {
 	const parsed = parseLoopArgs(argsText);
 	if (typeof parsed === "string") return { ok: false, error: parsed };
 	const parts: string[] = [];
-	if (parsed.limit) parts.push(`limit: ${describeLoopLimit(parsed.limit)}`);
+	const limit = createLoopLimitRuntime(parsed.limit);
+	if (limit) parts.push(`limit: ${describeLoopLimitRuntime(limit)}`);
 	if (parsed.condition) parts.push(`condition: ${describeLoopCondition(parsed.condition)}`);
 	if (parsed.prompt) parts.push(`prompt: ${parsed.prompt}`);
 	if (!parsed.limit && !parsed.condition)

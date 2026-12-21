@@ -565,7 +565,9 @@ describe("ask tool over the session's browser UI context", () => {
 					"User answers:",
 					JSON.stringify(REDIS_DATA, null, 2),
 					"Option notes:",
-					'- Pick a store?: Redis [store="redis"] — needs a service',
+					// A multiline note keeps its line breaks, indented under its bullet.
+					'- Pick a store?: Redis [store="redis"] — needs a',
+					"  service",
 					'- Checks: types [checks="types"] — strict',
 				].join("\n"),
 			]);

@@ -316,6 +316,9 @@ export const NEXT_SESSION_PATHS: Readonly<Record<string, true>> = {
 	// The Spotlight experiment starts once while the session is built (sdk.ts:3164-3168,
 	// spotlight/session.ts:208); no listener.
 	"spotlight.experiment.enabled": true,
+	// The subagent prompt-cache fanout is built once into the session's tool session
+	// (sdk.ts:3103); no listener.
+	"task.promptCacheFanout": true,
 };
 
 /**

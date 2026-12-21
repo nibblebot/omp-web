@@ -1,6 +1,7 @@
 import type { AgentToolResult } from "@oh-my-pi/pi-agent-core";
 import type { AskToolDetails } from "@oh-my-pi/pi-coding-agent/tools/details/ask";
 import type { ExtensionUIContext } from "@oh-my-pi/pi-coding-agent";
+import type { AudioContent } from "@oh-my-pi/pi-ai";
 import { isUserRequestEntry } from "@oh-my-pi/pi-coding-agent/session/transcript/transcript-entry";
 import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
 import { AskTool } from "@oh-my-pi/pi-coding-agent/tools/ask";
@@ -35,6 +36,7 @@ import type {
 	ModelPresetsAnswer,
 } from "#lib/wire/protocol";
 import { dropHeldQueue } from "./queue-hold";
+import { entryAudios } from "./queued-audio";
 import { loadedPresetRoles } from "./retired-speech-roles";
 import type { SessionEntry } from "./session-entry";
 
@@ -212,6 +214,8 @@ export type GraphNavigateOptions = Omit<
 export interface GraphNavigateAnswer {
 	editorText?: string;
 	editorImages?: NavigateTreeResult["editorImages"];
+	/** The rewound prompt's audio clips; the SDK's draft restores images only, so they come from the prompt's entry. */
+	editorAudios?: AudioContent[];
 	cancelled?: boolean;
 	aborted?: boolean;
 	summaryEntry?: { id: string };
@@ -569,6 +573,7 @@ export function createGraphModelHandlers(deps: {
 							: branch.slice(targetIsUserRequest ? at : at + 1).filter((e) => isUserRequestEntry(e))
 									.length;
 					committedAnswers.delete(session);
+					const editorAudios = targetIsUserRequest ? entryAudios(target) : undefined;
 					const result = await session.navigateTree(targetId, {
 						...navigation,
 						requireIdle: true,
@@ -585,6 +590,7 @@ export function createGraphModelHandlers(deps: {
 					else pendingAnswers.delete(session);
 					return {
 						...answer,
+						...(editorAudios ? { editorAudios } : {}),
 						previousLeafId,
 						rewoundTurns,
 						moved: session.sessionManager.getLeafId() !== previousLeafId || targetIsUserRequest,
@@ -704,6 +710,7 @@ export function createGraphModelHandlers(deps: {
 					const rewoundTurns = branch.slice(at).filter((e) => isUserRequestEntry(e)).length;
 					committedAnswers.delete(session);
 					pendingAnswers.delete(session);
+					const editorAudios = entryAudios(prompt);
 					const result = await session.navigateTree(prompt.id, {
 						summarize: false,
 						requireIdle: true,
@@ -712,6 +719,7 @@ export function createGraphModelHandlers(deps: {
 					if (options.act === "edit") warnAfterRewind(entry, result);
 					return {
 						...answer,
+						...(editorAudios ? { editorAudios } : {}),
 						entryId: prompt.id,
 						previousLeafId,
 						rewoundTurns,

@@ -2,6 +2,7 @@ import { AskBar } from "../../../web/components/requests/AskBar";
 import { setState } from "../../../web/state";
 import {
 	approvalGrantsParams,
+	approvalNestedCallParams,
 	approvalParams,
 	approvalSessionParams,
 	askChecksQuestion,
@@ -96,6 +97,18 @@ export default [
 						id: "appr_9",
 						method: "approve",
 						params: approvalSessionParams,
+					}),
+				render: () => <AskBar />,
+			},
+			{
+				name: "Tool approval linked to its call",
+				description:
+					"The prompt names the gated tool call: Show call scrolls to its card (or, for a call an eval cell dispatched, to the eval card).",
+				seed: () =>
+					setState("uiRequest", {
+						id: "appr_11",
+						method: "approve",
+						params: approvalNestedCallParams,
 					}),
 				render: () => <AskBar />,
 			},

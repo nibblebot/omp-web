@@ -11,8 +11,9 @@ import {
 	type JSX,
 	type Setter,
 } from "solid-js";
-import type { ImageArg } from "#lib/wire/protocol";
+import type { ImageArg, SavePasteFileReply } from "#lib/wire/protocol";
 import {
+	call,
 	isSwitching,
 	promptFocusRequest,
 	promptInsert,
@@ -37,14 +38,26 @@ import { expandMentionChips, getModelMentions, MODEL_MENTION_RE } from "../../..
 import {
 	ATTACH_ACCEPT,
 	foldedPreview,
+	PASTE_AUTO_FILE_DEFAULT,
 	PASTE_LARGE_MENU_DEFAULT,
 	clipboardImageCandidates,
+	insertAtSelection,
 	readImagePayload,
+	shouldAutoFilePaste,
 	shouldFoldPaste,
 	unsupportedImageReason,
 	validateImage,
 } from "../../../prompt/paste";
 import { importTextAttachment, type TextAttachment } from "../../../prompt/attachments";
+import {
+	AUDIO_ACCEPT,
+	draftWeight,
+	isAudioFile,
+	modelAcceptsAudio,
+	readAudioPayload,
+	validateAudio,
+	type AudioAttachment,
+} from "../../../prompt/audio";
 import {
 	type DraftIntegrationMention,
 	integrationMentionsInDraft,
@@ -62,6 +75,7 @@ import { enterSends } from "../../../prompt/enter-key";
 import { compactComposer, registerAttachPicker } from "../../../prompt/compact-composer";
 import { keepComposerFocus } from "./PromptActions";
 import { AttachmentChip } from "./AttachmentChip";
+import { AudioChip } from "./AudioChip";
 import { IntegrationMentionChip } from "./IntegrationMentionChip";
 import { AutocompletePopup } from "./AutocompletePopup";
 import { PromptHistoryPicker } from "./PromptHistoryPicker";
@@ -93,6 +107,9 @@ interface PromptComposerProps {
 	ariaLabel?: string;
 	images?: () => ImageArg[];
 	setImages?: Setter<ImageArg[]>;
+	/** WAV and MP3 clips for a model that takes audio; never saved with the draft. */
+	audios?: () => AudioAttachment[];
+	setAudios?: Setter<AudioAttachment[]>;
 	files?: () => TextAttachment[];
 	setFiles?: Setter<TextAttachment[]>;
 	ac?: PromptAutocomplete;
@@ -130,6 +147,7 @@ export const PromptComposer: Component<PromptComposerProps> = (props) => {
 		equals: (a, b) => (a && b ? draftKey(a) === draftKey(b) : a === b),
 	});
 	const images = () => props.images?.() ?? [];
+	const audios = () => props.audios?.() ?? [];
 	const files = () => props.files?.() ?? [];
 	const unsaved = createMemo(() => unsavedFileIds(files()));
 	// Magic keyword highlight and ghost text share one mirror behind the textarea.
@@ -195,7 +213,12 @@ export const PromptComposer: Component<PromptComposerProps> = (props) => {
 		if (props.textOnly) return;
 		onCleanup(registerAttachPicker(() => fileInput.click()));
 		onCleanup(
-			registerComposerContent(() => ({ text: props.message(), images: images(), files: files() })),
+			registerComposerContent(() => ({
+				text: props.message(),
+				images: images(),
+				audios: audios(),
+				files: files(),
+			})),
 		);
 	});
 	// A tapped suggestion chip is the touch route to Tab / ArrowRight.
@@ -220,11 +243,13 @@ export const PromptComposer: Component<PromptComposerProps> = (props) => {
 		if (insert.replace) {
 			props.setMessage(insert.text);
 			props.setImages?.(insert.images ?? []);
+			props.setAudios?.(insert.audios ?? []);
 			props.setFiles?.(insert.files ?? []);
 		} else {
 			if (insert.text)
 				props.setMessage((prev) => (prev.trim() ? `${prev}\n${insert.text}` : insert.text));
 			if (insert.images?.length) props.setImages?.((prev) => [...prev, ...insert.images!]);
+			if (insert.audios?.length) props.setAudios?.((prev) => [...prev, ...insert.audios!]);
 			if (insert.files?.length) props.setFiles?.((prev) => [...prev, ...insert.files!]);
 		}
 		requestAnimationFrame(() => {
@@ -267,6 +292,8 @@ export const PromptComposer: Component<PromptComposerProps> = (props) => {
 			if (!shown) return;
 			props.setMessage(shown.text);
 			props.setImages?.(shown.images);
+			// Drafts never store audio, so a clip stays with the session it was attached in.
+			props.setAudios?.([]);
 			props.setFiles?.(shown.files ?? []);
 			setPasteNote(null);
 			setPasteError(null);
@@ -345,6 +372,36 @@ export const PromptComposer: Component<PromptComposerProps> = (props) => {
 		);
 	};
 
+	// Clips read concurrently each count against the per-message audio budget before they land.
+	let reservedAudioBytes = 0;
+	/** Attach a WAV or MP3 when the model takes audio and the clip fits; the refusal otherwise. */
+	const attachAudio = async (file: File): Promise<void> => {
+		const weight = draftWeight(props.message(), images(), audios());
+		const check = validateAudio(
+			file.name,
+			file.type,
+			file.size,
+			{ ...weight, audioBytes: weight.audioBytes + reservedAudioBytes },
+			state.model,
+		);
+		if (!check.ok) {
+			setPasteError(check.reason);
+			return;
+		}
+		reservedAudioBytes += file.size;
+		try {
+			const data = await readAudioPayload(file);
+			props.setAudios?.((prev) => [
+				...prev,
+				{ type: "audio", data, mimeType: check.mimeType, name: file.name },
+			]);
+		} catch {
+			setPasteError(`"${file.name}" could not be read.`);
+		} finally {
+			reservedAudioBytes -= file.size;
+		}
+	};
+
 	const onPaste = (e: ClipboardEvent): void => {
 		setPasteError(null);
 		const items = [...(e.clipboardData?.items ?? [])];
@@ -368,19 +425,88 @@ export const PromptComposer: Component<PromptComposerProps> = (props) => {
 			const alternates = asFiles(convert);
 			if (alternates.length > 0) void attachImage(alternates, "Pasted image");
 		}
+		// Line endings normalized as the terminal does, before counting lines or saving.
+		const text = (e.clipboardData?.getData("text/plain") ?? "").replace(/\r\n?/g, "\n");
+		// Over `paste.autoFileThreshold` lines: the text never enters the draft; the session saves it
+		// to its `local://` store and the draft gets the reference.
+		if (text && !props.textOnly && shouldAutoFilePaste(text, autoFileThreshold())) {
+			e.preventDefault();
+			void saveLargePaste(text);
+			return;
+		}
 		// Large text paste: keep the EXACT payload, fold visually.
-		const text = e.clipboardData?.getData("text/plain") ?? "";
 		if (text && shouldFoldPaste(text, pasteThreshold())) {
 			// Let the paste land, then fold the view (payload untouched).
-			setFolded(true);
-			const { omittedLines, omittedChars } = foldedPreview(text);
-			setPasteNote(
-				`Large paste folded (${omittedLines} lines, ${omittedChars} chars hidden) — submit sends the full text; Raw shows all.`,
-			);
+			foldPaste(text);
+		}
+	};
+
+	const foldPaste = (text: string): void => {
+		setFolded(true);
+		const { omittedLines, omittedChars } = foldedPreview(text);
+		setPasteNote(
+			`Large paste folded (${omittedLines} lines, ${omittedChars} chars hidden) — submit sends the full text; Raw shows all.`,
+		);
+	};
+
+	/**
+	 * Save a paste to the session's `local://` store and write `local://paste-N.md ` over the selection
+	 * the paste replaced. Any failure puts the text itself into the draft instead, as a paste without
+	 * this setting would, so the content is never lost.
+	 */
+	const saveLargePaste = async (text: string): Promise<void> => {
+		const slot = draftSlot() && draftKey(draftSlot()!);
+		const before = props.message();
+		const start = textarea.selectionStart;
+		const end = textarea.selectionEnd;
+		/** Whether `insert` landed in the draft; false when the draft is another session's now. */
+		const place = (insert: string): boolean => {
+			// The draft moved on (typing or a session switch) while the save ran: a switch drops the
+			// insert (the reference names the other session's file), typing inserts at the live caret.
+			const current = draftSlot() && draftKey(draftSlot()!);
+			if (current !== slot) return false;
+			const same = props.message() === before;
+			const range = same
+				? { start, end }
+				: { start: textarea.selectionStart, end: textarea.selectionEnd };
+			const next = insertAtSelection(props.message(), range.start, range.end, insert);
+			props.setMessage(next.text);
+			requestAnimationFrame(() => {
+				textarea.focus();
+				textarea.setSelectionRange(next.caret, next.caret);
+				props.ac?.autoGrow();
+				persist(props.message(), images(), files());
+			});
+			return true;
+		};
+		const notInserted = "Paste not inserted: the session changed while saving.";
+		try {
+			const { url } = (await call("savePasteFile", [text])) as SavePasteFileReply;
+			if (place(`${url} `)) {
+				setPasteNote(
+					`Pasted ${text.split("\n").length} lines saved to ${url}; the agent reads it on demand.`,
+				);
+			} else {
+				setPasteError(notInserted);
+			}
+		} catch (error) {
+			const reason = error instanceof Error ? error.message : String(error);
+			if (place(text)) {
+				if (shouldFoldPaste(text, pasteThreshold())) foldPaste(text);
+				setPasteError(
+					`Could not save the paste to a file (${reason}); it was pasted into the message instead.`,
+				);
+			} else {
+				setPasteError(`${notInserted} (${reason})`);
+			}
 		}
 	};
 
 	const importFile = async (f: File): Promise<void> => {
+		if (isAudioFile(f.name, f.type)) {
+			await attachAudio(f);
+			return;
+		}
 		if (f.type.startsWith("image/")) {
 			await attachImage([f], `"${f.name}"`);
 			return;
@@ -448,6 +574,8 @@ export const PromptComposer: Component<PromptComposerProps> = (props) => {
 
 	const pasteThreshold = () =>
 		settingValue<number>("paste.largeMenuThreshold") ?? PASTE_LARGE_MENU_DEFAULT;
+	const autoFileThreshold = () =>
+		settingValue<number>("paste.autoFileThreshold") ?? PASTE_AUTO_FILE_DEFAULT;
 	const showFold = () =>
 		!props.textOnly && shouldFoldPaste(props.message(), pasteThreshold()) && folded();
 	const preview = () => foldedPreview(props.message()).head;
@@ -476,7 +604,10 @@ export const PromptComposer: Component<PromptComposerProps> = (props) => {
 					!props.textOnly &&
 					draftSkipsAsk(state.uiRequest, {
 						text: props.message(),
-						attachments: images().length > 0 || files().some((f) => f.text !== undefined),
+						attachments:
+							images().length > 0 ||
+							audios().length > 0 ||
+							files().some((f) => f.text !== undefined),
 					})
 				}
 			>
@@ -502,6 +633,19 @@ export const PromptComposer: Component<PromptComposerProps> = (props) => {
 					</For>
 				</div>
 			)}
+			<Show when={audios().length > 0}>
+				<div class="attachment-tray" role="group" aria-label="Attached audio">
+					<For each={audios()}>
+						{(audio) => (
+							<AudioChip
+								audio={audio}
+								unheard={!modelAcceptsAudio(state.model)}
+								onRemove={() => props.setAudios?.((prev) => prev.filter((x) => x !== audio))}
+							/>
+						)}
+					</For>
+				</div>
+			</Show>
 			<Show when={files().length > 0}>
 				<div class="attachment-tray" role="group" aria-label="Attached files">
 					<For each={files()}>
@@ -708,7 +852,7 @@ export const PromptComposer: Component<PromptComposerProps> = (props) => {
 						<input
 							ref={fileInput}
 							type="file"
-							accept={ATTACH_ACCEPT}
+							accept={`${ATTACH_ACCEPT},${AUDIO_ACCEPT}`}
 							multiple
 							hidden
 							aria-hidden="true"
@@ -728,7 +872,7 @@ export const PromptComposer: Component<PromptComposerProps> = (props) => {
 						<button
 							type="button"
 							class="prompt-attach"
-							title="Attach files (images + text, validated)"
+							title="Attach files (images, text, and WAV or MP3 audio for models that take audio; validated)"
 							aria-label="Attach files"
 							onMouseDown={keepComposerFocus}
 							onClick={() => fileInput.click()}

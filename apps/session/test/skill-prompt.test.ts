@@ -11,6 +11,7 @@ import { createCollabSession } from "../collab-session";
 import type { SessionEntry } from "../session-entry";
 
 const image = { type: "image", data: "AAAA", mimeType: "image/png" } as const;
+const clip = { type: "audio", data: "UklGRg==", mimeType: "audio/wav" } as const;
 
 interface CustomCall {
 	message: Record<string, unknown>;
@@ -26,7 +27,7 @@ function fakeSession(
 		buildError?: Error;
 	} = {},
 ) {
-	const prompts: Array<{ text: string; images: unknown }> = [];
+	const prompts: Array<{ text: string; images: unknown; audios?: unknown }> = [];
 	const customs: CustomCall[] = [];
 	const built: Array<{ name: string; args: string }> = [];
 	const session = {
@@ -42,8 +43,12 @@ function fakeSession(
 				details: { name: skill.name, args: input.args },
 			};
 		},
-		prompt: async (text: string, opts?: { images?: unknown }) => {
-			prompts.push({ text, images: opts?.images });
+		prompt: async (text: string, opts?: { images?: unknown; audios?: unknown }) => {
+			prompts.push({
+				text,
+				images: opts?.images,
+				...(opts?.audios ? { audios: opts.audios } : {}),
+			});
 			if (options.busy) throw new AgentBusyError();
 		},
 		promptCustomMessage: async (
@@ -110,6 +115,18 @@ describe("/skill: invocations reach the model expanded", () => {
 			{ type: "text", text: "EXPANDED probe: " },
 			image,
 		]);
+	});
+
+	test("audio cannot ride a custom message: the expanded skill text goes through prompt with the clip", async () => {
+		const { session, prompts, customs } = fakeSession();
+		await collab().fireAndForgetPrompt(
+			entryWith(session),
+			"/skill:probe hear",
+			[image] as never,
+			[clip] as never,
+		);
+		expect(customs).toEqual([]);
+		expect(prompts).toEqual([{ text: "EXPANDED probe: hear", images: [image], audios: [clip] }]);
 	});
 
 	test("the web prompt path (builtins first, then the prompt) expands the skill", async () => {
