@@ -117,9 +117,10 @@ export function syncRouteToAttached(replaceEntry = false): void {
 	if (workspaceId === "" || hash.kind === "analysis") return;
 	let base: Route = hash;
 	let pushedBase = false;
-	if (
-		!((hash.kind === "workspace" || hash.kind === "session") && hash.workspaceId === workspaceId)
-	) {
+	if (!(
+		(hash.kind === "workspace" || hash.kind === "session") &&
+		hash.workspaceId === workspaceId
+	)) {
 		base = { kind: "workspace", workspaceId };
 		pushedBase = true;
 		writeRoute(base, "push");
