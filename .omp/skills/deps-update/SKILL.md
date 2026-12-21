@@ -149,19 +149,17 @@ Fix failures caused by a bump, following the AGENTS.md editing workflows.
 
 ## Report
 
-End every run with this, and nothing after it:
+End every run with this report, and nothing after it. Write it as rendered Markdown, never inside a code block: a `## Deps update: <status>` heading, then one bold-labeled section per field below in this order. Use bullet lists for multi-item fields (one package per bullet as `name old → new`, one adaptation per bullet with its file as a `path` code span), a table for the gate (command, result), and code spans for commands, paths and SHAs. Fields with nothing to report say "none".
 
-```
-Deps update:  <current | updated | partial | blocked | skipped>
-Branch/WT:    <BRANCH> at <WT> (<commit SHAs | uncommitted>); other unmerged maint/deps-* branches: <list | none>
-In range:     <name old → new, ...>
-Majors:       <name old → new, ... | none>
-Deferred:     <name installed → latest: reason + evidence | none>
-Excluded:     <sdkExcluded count> @oh-my-pi/* (sdk-reconcile), skipped specs: <list | none>
-Changes:      <files/areas adapted and why; lint rule changes>
-Gate:         <each step-6 command → pass/fail; pre-existing failures named>
-Smoke:        <bundle --version output; UI smoke result or stated limit>
-Docs:         <docs pages touched>
-Follow-ups:   <new capabilities worth adopting; deprecations; blockers>
-Next:         git -C <invoking checkout> merge <BRANCH>   |   git worktree remove <WT> && git branch -D <BRANCH>
-```
+- **Status** (in the heading): `current`, `updated`, `partial`, `blocked` or `skipped`.
+- **Branch/worktree:** `<BRANCH>` at `<WT>`, its commit SHAs (or "uncommitted"), and other unmerged `maint/deps-*` branches.
+- **In range:** packages moved within their specs.
+- **Majors:** out-of-range packages taken.
+- **Deferred:** `name installed → latest`, the reason, and the evidence.
+- **Excluded:** the `sdkExcluded` count of `@oh-my-pi/*` (sdk-reconcile) and any skipped specs.
+- **Changes:** files or areas adapted and why; lint rule changes.
+- **Gate:** each step-6 command and its result; pre-existing failures named.
+- **Smoke:** the bundle `--version` output; the UI smoke result or its stated limit.
+- **Docs:** docs pages touched.
+- **Follow-ups:** new capabilities worth adopting, deprecations, blockers.
+- **Next:** two bullets with inline code spans. **Keep:** `git -C <invoking checkout> merge <BRANCH>`, then `git worktree remove <WT> && git branch -d <BRANCH>` (`-d` refuses if the merge did not land). **Discard:** `git worktree remove <WT> && git branch -D <BRANCH>`.
